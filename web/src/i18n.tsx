@@ -5,7 +5,7 @@ const tr = {
   themeToLight: "Gündüz temasına geç", themeToDark: "Gece temasına geç", switchLang: "Switch to English",
   heroTitle: "Düşünce kafese sığmaz.",
   heroBody: "Hürzeka, sorunu yargılamadan dinleyen ve lafı dolandırmadan yanıtlayan yapay zekâ. Belgeni yükle, görselini göster, aklındakini sor.",
-  heroCta: "Ücretsiz üye ol",
+  heroCta: "Üyelik başvurusu yap",
   s1Title: "Soruyu değil, cevabı tartar.",
   s1Body: "Siyaset, inanç, cinsellik, sağlık, argo. Yetişkin biri olarak sorduğun soruya vaaz değil, cevap alırsın. Emin olmadığı yerde bunu söyler.",
   s2Title: "Dosyanı bırak, gerisini sor.",
@@ -24,7 +24,7 @@ const tr = {
   menu: "Menü", close: "Kapat", hello: "Merhaba {name}, ne soracaksın?",
   emptyHint: "Yaz, dosya ekle ya da Word, PowerPoint, Excel, PDF hazırlamasını iste.",
   placeholder: "Bir şey sor", send: "Gönder", stop: "Durdur", attach: "Dosya ekle", removeFile: "Dosyayı kaldır",
-  think: "Derin düşün", thinkHint: "Zor sorularda daha iyi, ama daha yavaş", thinking: "Düşünüyor", reading: "Okunuyor",
+  think: "Düşün", thinkHint: "Yanıttan önce düşünür: daha isabetli, ama daha yavaş", thinking: "Hazırlanıyor", reading: "Okunuyor",
   disclaimer: "Hürzeka yanılabilir. Önemli bilgileri doğrula.",
   blocked: "Bu isteğe yardımcı olamıyorum. Çocuk istismarı, kitle imha silahları ve insanlara saldırı konuları hizmet dışıdır.",
   cut: "Yanıt uzunluk sınırına ulaştı. Sürdürmek için \"devam et\" yaz.", fileCut: "kısaltıldı",
@@ -32,6 +32,16 @@ const tr = {
   system: "Sistem", members: "Üyeler", gpu: "Ekran kartı", vram: "Ekran kartı belleği", temp: "Sıcaklık", power: "Güç", speed: "Üretim hızı", requests: "Süren / bekleyen istek", cpu: "İşlemci", ram: "Bellek", disk: "Dosya diski", unknown: "Veri yok",
   member: "Üye", load24: "Son 24 saat", total: "Toplam", answers: "yanıt", gen: "üretim", storage: "Depolama", lastSeen: "Son görülme", state: "Durum", now: "Şu an yazıyor", activeState: "Etkin", blockedState: "Engelli", adminState: "Yönetici", block: "Engelle", unblock: "Engeli kaldır", search: "Üye ara", never: "Hiç", noMembers: "Eşleşen üye yok.",
   confirmBlock: "{name} engellensin mi? Açık oturumları hemen kapanır.", adminPrivacy: "Bu panel kullanım miktarını gösterir; üyelerin sohbet içeriği görünmez. Token sayımı bu özellik eklendikten sonraki yanıtları kapsar.", chatsCount: "sohbet", toChat: "Sohbete dön",
+  captcha: "Robot değilim", captchaBusy: "Doğrulanıyor", captchaOk: "Doğrulandı", captchaBad: "Doğrulanamadı, tekrar dene", e_need_captcha: "Önce \"Robot değilim\" kutusunu işaretle.", e_bad_captcha: "Doğrulamanın süresi doldu. Kutuyu yeniden işaretle.",
+  pendingTitle: "Başvurun alındı", pendingNew: "Hesabın yönetici onayını bekliyor. Onaylandığında e-postan ve parolanla giriş yapabilirsin.", pendingLogin: "Hesabın henüz onaylanmadı. Biraz sonra tekrar dene.", approvalNote: "Yeni hesaplar yönetici onayından sonra açılır.",
+  settings: "Ayarlar", usage: "Kullanım", tokensLeft: "Kalan token", unlimited: "Sınırsız", used30: "Son 30 günde kullanılan", tokenNote: "Token, metnin yapay zekâ için ölçüsüdür. Soruların, belgelerin ve yanıtların bakiyenden düşer.", tokenNoteAdmin: "Yönetici hesaplarında token sınırı yoktur.",
+  appearance: "Görünüm", theme: "Tema", language: "Dil", mode_auto: "Otomatik", mode_light: "Gündüz", mode_dark: "Gece", autoNote: "Otomatik seçeneği cihazının temasını izler.", chat: "Sohbet", showThoughts: "Düşünceyi göster", thinkNote: "Düşünme açıkken yanıtlar daha isabetli olur, ama daha uzun sürer ve daha çok token harcar.",
+  security: "Güvenlik", changePassword: "Parolayı değiştir", currentPassword: "Şu anki", newPassword: "Yeni", passwordNote: "Parolan değişince diğer cihazlardaki oturumların kapanır.", logoutOthers: "Diğer cihazlardan çık", othersOut: "Diğer oturumlar kapatıldı.", about: "Hakkında", save: "Kaydet", saved: "Kaydedildi.", passwordChanged: "Parolan değiştirildi.",
+  deleteChats: "Tüm sohbetleri sil", confirmDeleteChats: "Bütün sohbetlerin ve dosyaların kalıcı olarak silinsin mi?", chatsDeleted: "Tüm sohbetler silindi.", e_wrong_password: "Parola hatalı.",
+  thoughtFor: "{n} sn düşündü", thoughtLive: "Düşünüyor", e_no_tokens: "Token bakiyen bitti. Yöneticiden ek token iste.", tokensShort: "{n} token kaldı",
+  pickPhoto: "Fotoğraf", pickCamera: "Kamerayla çek", pickPdf: "PDF", pickWord: "Word belgesi", pickExcel: "Excel tablosu", pickSlides: "Sunum", pickText: "Metin veya kod", pickAny: "Diğer dosyalar",
+  mic: "Sesle yaz", micStop: "Kaydı bitir", micCancel: "Kaydı iptal et", transcribing: "Yazıya çevriliyor", listening: "Dinliyor", e_mic_denied: "Mikrofona erişilemedi. Tarayıcının site izinlerinden mikrofona izin ver.", e_no_speech: "Ses algılanmadı. Mikrofona yaklaşıp tekrar dene.", e_audio_unreadable: "Kayıt okunamadı. Tekrar dene.", e_audio_too_long: "Kayıt çok uzun. En fazla 2 dakika konuş.", e_speech_unavailable: "Ses tanıma şu anda çalışmıyor. Birazdan tekrar dene.",
+  waitingMembers: "Onay bekleyenler", approve: "Onayla", reject: "Reddet", confirmReject: "{name} adlı başvuru silinsin mi?", balance: "Bakiye", addTokens: "Token ekle", addTokensAsk: "{name} için eklenecek token (azaltmak için eksi sayı yaz):", badAmount: "Geçerli bir sayı yaz.",
   copy: "Kopyala", copied: "Kopyalandı", deleteAccount: "Hesabımı sil",
   deleteAccountBody: "Hesabın, tüm sohbetlerin ve dosyaların kalıcı olarak silinir. Onaylamak için parolanı gir.", cancel: "Vazgeç", back: "Ana sayfa",
   e_bad_credentials: "E-posta veya parola hatalı.", e_email_taken: "Bu e-posta ile zaten bir hesap var. Giriş yapmayı dene.",
@@ -48,7 +58,7 @@ const en: Dict = {
   themeToLight: "Switch to day theme", themeToDark: "Switch to night theme", switchLang: "Türkçeye geç",
   heroTitle: "Thought doesn't fit in a cage.",
   heroBody: "Hürzeka is an AI that hears your question without judging it and answers without circling around it. Upload a document, show it an image, ask what's on your mind.",
-  heroCta: "Sign up free",
+  heroCta: "Request an account",
   s1Title: "It weighs the answer, not the question.",
   s1Body: "Politics, faith, sex, health, slang. Ask as an adult and you get an answer, not a sermon. When it isn't sure, it says so.",
   s2Title: "Drop the file, then just ask.",
@@ -67,7 +77,7 @@ const en: Dict = {
   menu: "Menu", close: "Close", hello: "Hi {name}, what's the question?",
   emptyHint: "Type, attach a file, or ask for a Word, PowerPoint, Excel or PDF file.",
   placeholder: "Ask anything", send: "Send", stop: "Stop", attach: "Attach files", removeFile: "Remove file",
-  think: "Think deeper", thinkHint: "Better on hard questions, but slower", thinking: "Thinking", reading: "Reading",
+  think: "Think", thinkHint: "Thinks before answering: more accurate, but slower", thinking: "Preparing", reading: "Reading",
   disclaimer: "Hürzeka can be wrong. Verify anything important.",
   blocked: "I can't help with this request. Child abuse, weapons of mass destruction and attacks on people are off limits.",
   cut: "The answer reached the length limit. Type \"continue\" to carry on.", fileCut: "shortened",
@@ -75,6 +85,16 @@ const en: Dict = {
   system: "System", members: "Members", gpu: "GPU", vram: "GPU memory", temp: "Temperature", power: "Power", speed: "Generation speed", requests: "Running / waiting requests", cpu: "CPU", ram: "Memory", disk: "File disk", unknown: "No data",
   member: "Member", load24: "Last 24 hours", total: "Total", answers: "answers", gen: "generating", storage: "Storage", lastSeen: "Last seen", state: "Status", now: "Generating now", activeState: "Active", blockedState: "Blocked", adminState: "Admin", block: "Block", unblock: "Unblock", search: "Search members", never: "Never", noMembers: "No matching members.",
   confirmBlock: "Block {name}? Their open sessions end immediately.", adminPrivacy: "This panel shows usage only; members' chat contents are not visible. Token counts cover answers given since this feature was added.", chatsCount: "chats", toChat: "Back to chat",
+  captcha: "I'm not a robot", captchaBusy: "Verifying", captchaOk: "Verified", captchaBad: "Couldn't verify, try again", e_need_captcha: "Tick \"I'm not a robot\" first.", e_bad_captcha: "The verification expired. Tick the box again.",
+  pendingTitle: "We have your request", pendingNew: "Your account is waiting for admin approval. Once approved, log in with your email and password.", pendingLogin: "Your account hasn't been approved yet. Try again later.", approvalNote: "New accounts open after admin approval.",
+  settings: "Settings", usage: "Usage", tokensLeft: "Tokens left", unlimited: "Unlimited", used30: "Used in the last 30 days", tokenNote: "Tokens measure text for the AI. Your questions, documents and answers are deducted from your balance.", tokenNoteAdmin: "Admin accounts have no token limit.",
+  appearance: "Appearance", theme: "Theme", language: "Language", mode_auto: "Automatic", mode_light: "Day", mode_dark: "Night", autoNote: "Automatic follows your device's theme.", chat: "Chat", showThoughts: "Show thoughts", thinkNote: "With thinking on, answers are more accurate but take longer and use more tokens.",
+  security: "Security", changePassword: "Change password", currentPassword: "Current", newPassword: "New", passwordNote: "Changing your password logs you out on other devices.", logoutOthers: "Log out other devices", othersOut: "Other sessions were closed.", about: "About", save: "Save", saved: "Saved.", passwordChanged: "Your password was changed.",
+  deleteChats: "Delete all chats", confirmDeleteChats: "Permanently delete all your chats and files?", chatsDeleted: "All chats were deleted.", e_wrong_password: "Wrong password.",
+  thoughtFor: "Thought for {n}s", thoughtLive: "Thinking", e_no_tokens: "You're out of tokens. Ask the admin for more.", tokensShort: "{n} tokens left",
+  pickPhoto: "Photo", pickCamera: "Take a photo", pickPdf: "PDF", pickWord: "Word document", pickExcel: "Excel spreadsheet", pickSlides: "Presentation", pickText: "Text or code", pickAny: "Other files",
+  mic: "Dictate", micStop: "Finish recording", micCancel: "Cancel recording", transcribing: "Transcribing", listening: "Listening", e_mic_denied: "Couldn't access the microphone. Allow it in your browser's site permissions.", e_no_speech: "No speech detected. Move closer to the microphone and try again.", e_audio_unreadable: "The recording couldn't be read. Try again.", e_audio_too_long: "The recording is too long. Speak for up to 2 minutes.", e_speech_unavailable: "Speech recognition isn't working right now. Try again shortly.",
+  waitingMembers: "Waiting for approval", approve: "Approve", reject: "Reject", confirmReject: "Delete the request from {name}?", balance: "Balance", addTokens: "Add tokens", addTokensAsk: "Tokens to add for {name} (use a negative number to reduce):", badAmount: "Enter a valid number.",
   copy: "Copy", copied: "Copied", deleteAccount: "Delete my account",
   deleteAccountBody: "Your account, all chats and files will be permanently deleted. Enter your password to confirm.", cancel: "Cancel", back: "Home",
   e_bad_credentials: "Wrong email or password.", e_email_taken: "An account with this email already exists. Try logging in.",
@@ -87,20 +107,29 @@ const en: Dict = {
 
 export type Lang = "tr" | "en";
 export type Theme = "light" | "dark";
-const root = document.documentElement;
-const save = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* depolama kapalı */ } };
-type Prefs = { lang: Lang; theme: Theme; t: (k: Key) => string; err: (code: string) => string; toggleLang(): void; toggleTheme(): void };
+export type Mode = Theme | "auto";
+const root = document.documentElement, light = matchMedia("(prefers-color-scheme: light)");
+const read = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
+const save = (k: string, v: string | null) => { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch { /* depolama kapalı */ } };
+type Prefs = {
+  lang: Lang; theme: Theme; mode: Mode; think: boolean; thoughts: boolean; t: (k: Key) => string; err: (code: string) => string;
+  setLang(v: Lang): void; setMode(v: Mode): void; setThink(v: boolean): void; setThoughts(v: boolean): void; toggleLang(): void; toggleTheme(): void;
+};
 const Ctx = createContext<Prefs>(null!);
 export const usePrefs = () => useContext(Ctx);
 
 export function PrefsProvider({ children }: { children: ReactNode }) {
-  const [lang, setLang] = useState<Lang>(root.lang === "en" ? "en" : "tr");
-  const [theme, setTheme] = useState<Theme>(root.dataset.theme === "light" ? "light" : "dark");
+  const [lang, lang_] = useState<Lang>(root.lang === "en" ? "en" : "tr"), saved = read("hz-theme");
+  const [mode, mode_] = useState<Mode>(saved === "light" || saved === "dark" ? saved : "auto"), [deviceLight, setDeviceLight] = useState(light.matches);
+  const [think, think_] = useState(read("hz-think") !== "0"), [thoughts, thoughts_] = useState(read("hz-thoughts") !== "0");
+  const theme: Theme = mode === "auto" ? (deviceLight ? "light" : "dark") : mode;
+  useEffect(() => { const f = () => setDeviceLight(light.matches); light.addEventListener("change", f); return () => light.removeEventListener("change", f); }, []);
   useEffect(() => { root.lang = lang; root.dataset.theme = theme; }, [lang, theme]);
   const d = lang === "tr" ? tr : en;
+  const setLang = (v: Lang) => { save("hz-lang", v); lang_(v); }, setMode = (v: Mode) => { save("hz-theme", v === "auto" ? null : v); mode_(v); };
   return <Ctx.Provider value={{
-    lang, theme, t: k => d[k], err: c => (d as Record<string, string>)["e_" + c] ?? d.e_generic,
-    toggleLang: () => { const v = lang === "tr" ? "en" : "tr"; save("hz-lang", v); setLang(v); },
-    toggleTheme: () => { const v = theme === "dark" ? "light" : "dark"; save("hz-theme", v); setTheme(v); },
+    lang, theme, mode, think, thoughts, setLang, setMode, t: k => d[k], err: c => (d as Record<string, string>)["e_" + c] ?? d.e_generic,
+    setThink: v => { save("hz-think", v ? "1" : "0"); think_(v); }, setThoughts: v => { save("hz-thoughts", v ? "1" : "0"); thoughts_(v); },
+    toggleLang: () => setLang(lang === "tr" ? "en" : "tr"), toggleTheme: () => setMode(theme === "dark" ? "light" : "dark"),
   }}>{children}</Ctx.Provider>;
 }

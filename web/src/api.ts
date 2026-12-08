@@ -1,6 +1,6 @@
-export type User = { email: string; name: string; admin: boolean };
+export type User = { email: string; name: string; admin: boolean; tokens: number | null };
 export type FileInfo = { id: string; name: string; kind: "image" | "document"; size: number; truncated: boolean };
-export type Msg = { id?: number; role: "user" | "assistant"; content: string; blocked?: boolean; files?: FileInfo[]; note?: "length"; error?: string; thinking?: boolean };
+export type Msg = { id?: number; role: "user" | "assistant"; content: string; blocked?: boolean; files?: FileInfo[]; note?: "length"; error?: string; thinking?: boolean; reasoning?: string; think_seconds?: number };
 export class ApiError extends Error { constructor(public code: string, public status: number) { super(code); } }
 
 async function check(r: Response) {
@@ -25,9 +25,12 @@ export async function logout() {
   try { localStorage.setItem("hz-logout", String(Date.now())); } catch { /* depolama kapalı */ }
   location.replace("/");
 }
-export const codeOf = (e: unknown) => (e instanceof ApiError ? e.code : "generic");
+export async function transcribe(audio: Blob, lang: string) {
+  return ((await (await check(await fetch("/api/speech?lang=" + lang, { method: "POST", body: audio }))).json()) as { text: string }).text;
+}
+export const codeOf = (e: unknown) => (typeof e === "string" ? e : e instanceof ApiError ? e.code : "generic");
 
-export type ChatEvent = { type: "start"; conversation_id: string; title: string | null } | { type: "delta"; text: string } | { type: "thinking" | "blocked" | "length" | "done" } | { type: "error"; code: string } | { type: "saved"; id: number };
+export type ChatEvent = { type: "start"; conversation_id: string; title: string | null } | { type: "delta"; text: string } | { type: "blocked" | "length" | "done" } | { type: "error"; code: string } | { type: "saved"; id: number; seconds: number } | { type: "think"; text: string } | { type: "balance"; tokens: number };
 export async function chat(body: unknown, signal: AbortSignal, on: (e: ChatEvent) => void) {
   const r = await check(await fetch("/api/chat", { method: "POST", signal, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }));
   const reader = r.body!.pipeThrough(new TextDecoderStream()).getReader();

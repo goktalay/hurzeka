@@ -10,6 +10,7 @@ import Auth from "./Auth";
 import Landing from "./Landing";
 import Legal from "./Legal";
 const ChatPage = lazy(() => import("./ChatPage"));
+const SettingsPage = lazy(() => import("./SettingsPage"));
 const AdminPage = lazy(() => import("./AdminPage"));
 
 type Session = { user: User | null | undefined; setUser(u: User | null): void };
@@ -49,6 +50,7 @@ function App() {
     <Route path="/giris" element={<Auth mode="login" key="l" />} />
     <Route path="/kayit" element={<Auth mode="register" key="r" />} />
     <Route path="/sohbet/:id?" element={<Guarded><ChatPage /></Guarded>} />
+    <Route path="/ayarlar" element={<Guarded><SettingsPage /></Guarded>} />
     <Route path="/yonetim" element={<Guarded><AdminPage /></Guarded>} />
     <Route path="/sartlar" element={<Legal doc="terms" />} />
     <Route path="/gizlilik" element={<Legal doc="privacy" />} />

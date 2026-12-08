@@ -17,6 +17,7 @@ sudo test -x /opt/hurzeka/.venv/bin/python || sudo python3 -m venv /opt/hurzeka/
 sudo /opt/hurzeka/.venv/bin/pip install -q -r server/requirements.txt
 sudo cp deploy/hurzeka-*.service /etc/systemd/system/
 sudo systemctl daemon-reload
-sudo systemctl enable -q hurzeka-web hurzeka-llm
+sudo systemctl enable -q hurzeka-web hurzeka-llm hurzeka-stt
 sudo systemctl restart hurzeka-web
 sudo systemctl start --no-block hurzeka-llm
+sudo systemctl restart --no-block hurzeka-stt

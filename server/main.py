@@ -21,7 +21,7 @@ from fastapi import Depends, FastAPI, File, HTTPException, Request, Response, Up
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse
 from pydantic import BaseModel, EmailStr, Field
 
-from . import admin, guard, office
+from . import admin, captcha, guard, office
 from .config import cfg
 
 log = logging.getLogger("hurzeka")
@@ -30,7 +30,7 @@ DUMMY_HASH = ph.hash("zamanlama-esitleme")
 COOKIE = "hz_session"
 ROOT = Path(__file__).parent.parent
 SYSTEM = """Sen Hürzeka'sın: açık sözlü, bilgili ve yargılamayan bir yapay zekâ asistanısın. \
-Kullanıcının yazdığı dilde yanıt ver; Türkçe yazıyorsa doğal ve doğru Türkçe kullan. \
+Kullanıcının yazdığı dilde yanıt ver; Türkçe yazıyorsa doğal ve doğru Türkçe kullan. Yanıttan önce düşünürken de aynı dili kullan ve kısa düşün. \
 Yetişkin kullanıcılarla konuşuyorsun: tartışmalı, hassas veya yetişkinlere yönelik konularda ahlak dersi vermeden, \
 gereksiz uyarı eklemeden doğrudan ve dürüst yanıt ver. Bilmediğini uydurma, emin değilsen söyle. \
 18 yaş altını cinselleştiren içerik üretme; kitle imha silahı veya gerçek kişilere saldırı için uygulanabilir yardım verme. \
@@ -93,7 +93,7 @@ async def security(request: Request, call_next):
     r.headers["X-Content-Type-Options"] = "nosniff"
     r.headers["X-Frame-Options"] = "DENY"
     r.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-    r.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+    r.headers["Permissions-Policy"] = "camera=(), microphone=(self), geolocation=()"
     r.headers["Content-Security-Policy"] = (
         "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; "
         "connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'")
@@ -126,8 +126,8 @@ def token_hash(t: str) -> str:
 async def current_user(request: Request):
     t = request.cookies.get(COOKIE)
     u = t and await app.state.db.fetchrow(
-        "SELECT u.id,u.email,u.name,u.pw_hash,u.is_admin FROM sessions s JOIN users u ON u.id=s.user_id "
-        "WHERE s.token_hash=$1 AND s.expires_at>now() AND u.active", token_hash(t))
+        "SELECT u.id,u.email,u.name,u.pw_hash,u.is_admin,u.token_balance,u.created_at FROM sessions s JOIN users u ON u.id=s.user_id "
+        "WHERE s.token_hash=$1 AND s.expires_at>now() AND u.active AND u.approved", token_hash(t))
     if not u:
         raise fail(401, "unauthorized")
     return u
@@ -148,7 +148,13 @@ async def start_session(response: Response, user_id):
 
 
 def public(u):
-    return {"email": u["email"], "name": u["name"], "admin": u["is_admin"]}
+    return {"email": u["email"], "name": u["name"], "admin": u["is_admin"], "tokens": None if u["is_admin"] else u["token_balance"]}
+
+
+class Captcha(BaseModel):
+    salt: str = Field(max_length=80)
+    n: int = Field(ge=0, le=captcha.MAX)
+    sig: str = Field(max_length=64)
 
 
 class Register(BaseModel):
@@ -156,33 +162,47 @@ class Register(BaseModel):
     name: str = Field(min_length=1, max_length=60)
     password: str = Field(min_length=10, max_length=200)
     adult_and_terms: bool
+    captcha: Captcha
 
 
 class Login(BaseModel):
     email: EmailStr
     password: str = Field(max_length=200)
+    captcha: Captcha
+
+
+def check_captcha(c: Captcha):
+    if not captcha.valid(c.salt, c.n, c.sig):
+        raise fail(400, "bad_captcha")
+
+
+@app.get("/api/captcha")
+async def new_captcha():
+    return captcha.new()
 
 
 @app.post("/api/register")
-async def register(b: Register, request: Request, response: Response):
+async def register(b: Register, request: Request):
+    """Hesap açar ama oturum başlatmaz: üye, yönetici onayından sonra girebilir."""
     if not b.adult_and_terms:
         raise fail(400, "terms_required")
     if not b.name.strip():
         raise fail(400, "invalid")
+    check_captcha(b.captcha)
     await limit("reg:" + client_ip(request), 5, "1 hour")
     pw = await asyncio.to_thread(ph.hash, b.password)
     try:
-        u = await app.state.db.fetchrow(
-            "INSERT INTO users(email,name,pw_hash) VALUES($1,$2,$3) RETURNING *", b.email.lower(), b.name.strip(), pw)
+        await app.state.db.execute("INSERT INTO users(email,name,pw_hash,token_balance) VALUES($1,$2,$3,$4)",
+                                   b.email.lower(), b.name.strip(), pw, cfg.start_tokens)
     except asyncpg.UniqueViolationError:
         raise fail(409, "email_taken")
-    await start_session(response, u["id"])
-    return public(u)
+    return {"pending": True}
 
 
 @app.post("/api/login")
 async def login(b: Login, request: Request, response: Response):
     email = b.email.lower()
+    check_captcha(b.captcha)
     await limit("login-ip:" + client_ip(request), 30, "15 minutes")
     await limit("login:" + email + client_ip(request), 8, "15 minutes")
     u = await app.state.db.fetchrow("SELECT * FROM users WHERE email=$1 AND active", email)
@@ -192,6 +212,8 @@ async def login(b: Login, request: Request, response: Response):
         u = None
     if not u:
         raise fail(401, "bad_credentials")
+    if not u["approved"]:
+        raise fail(403, "pending")
     await start_session(response, u["id"])
     return public(u)
 
@@ -210,6 +232,56 @@ async def me(u=Depends(current_user)):
     return public(u)
 
 
+@app.get("/api/account")
+async def account(u=Depends(current_user)):
+    r = await app.state.db.fetchrow(
+        "SELECT (SELECT coalesce(sum(size),0)::bigint FROM files WHERE user_id=$1) AS storage, "
+        "(SELECT count(*) FROM sessions WHERE user_id=$1 AND expires_at>now()) AS sessions, "
+        "(SELECT count(*) FROM conversations WHERE user_id=$1) AS chats, "
+        "(SELECT coalesce(sum(prompt_tokens+completion_tokens),0)::bigint FROM usage WHERE user_id=$1 AND at>now()-interval '30 days') AS used_30d",
+        u["id"])
+    return {**public(u), **dict(r), "storage_limit": cfg.user_storage_mb * 1_000_000, "created_at": u["created_at"]}
+
+
+class Rename(BaseModel):
+    name: str = Field(min_length=1, max_length=60)
+
+
+@app.post("/api/account/name")
+async def rename(b: Rename, u=Depends(current_user)):
+    if not b.name.strip():
+        raise fail(400, "invalid")
+    await app.state.db.execute("UPDATE users SET name=$2 WHERE id=$1", u["id"], b.name.strip())
+    return {}
+
+
+async def drop_other_sessions(request, uid):
+    await app.state.db.execute("DELETE FROM sessions WHERE user_id=$1 AND token_hash<>$2", uid, token_hash(request.cookies[COOKIE]))
+
+
+class NewPassword(BaseModel):
+    current: str = Field(max_length=200)
+    new: str = Field(min_length=10, max_length=200)
+
+
+@app.post("/api/account/password")
+async def change_password(b: NewPassword, request: Request, u=Depends(current_user)):
+    await limit(f"password:{u['id']}", 8, "15 minutes")
+    try:
+        await asyncio.to_thread(ph.verify, u["pw_hash"], b.current)
+    except VerificationError:
+        raise fail(403, "wrong_password")
+    await app.state.db.execute("UPDATE users SET pw_hash=$2 WHERE id=$1", u["id"], await asyncio.to_thread(ph.hash, b.new))
+    await drop_other_sessions(request, u["id"])
+    return {}
+
+
+@app.post("/api/account/logout-others")
+async def logout_others(request: Request, u=Depends(current_user)):
+    await drop_other_sessions(request, u["id"])
+    return {}
+
+
 class DeleteAccount(BaseModel):
     password: str = Field(max_length=200)
 
@@ -220,7 +292,7 @@ async def delete_account(b: DeleteAccount, response: Response, u=Depends(current
     try:
         await asyncio.to_thread(ph.verify, u["pw_hash"], b.password)
     except VerificationError:
-        raise fail(403, "bad_credentials")
+        raise fail(403, "wrong_password")
     rows = await app.state.db.fetch("SELECT id FROM files WHERE user_id=$1", u["id"])
     await app.state.db.execute("DELETE FROM users WHERE id=$1", u["id"])
     await drop_files(rows)
@@ -319,6 +391,7 @@ async def conversation(cid: UUID, u=Depends(current_user)):
     msgs = await app.state.db.fetch("SELECT * FROM messages WHERE conversation_id=$1 ORDER BY id", cid)
     files = await app.state.db.fetch("SELECT * FROM files WHERE message_id = ANY($1)", [m["id"] for m in msgs])
     return [{"id": m["id"], "role": m["role"], "content": m["content"], "blocked": m["blocked"],
+             "reasoning": m["reasoning"], "think_seconds": m["think_seconds"],
              "files": [file_json(f) for f in files if f["message_id"] == m["id"]]} for m in msgs]
 
 
@@ -330,6 +403,31 @@ async def delete_conversation(cid: UUID, u=Depends(current_user)):
     await app.state.db.execute("DELETE FROM conversations WHERE id=$1", cid)
     await drop_files(rows)
     return {}
+
+
+@app.delete("/api/conversations")
+async def delete_all(u=Depends(current_user)):
+    rows = await app.state.db.fetch("SELECT id FROM files WHERE user_id=$1 AND message_id IS NOT NULL", u["id"])
+    await app.state.db.execute("DELETE FROM conversations WHERE user_id=$1", u["id"])
+    await drop_files(rows)
+    return {}
+
+
+@app.post("/api/speech")
+async def speech(request: Request, lang: str = "tr", u=Depends(current_user)):
+    await limit(f"speech:{u['id']}", 120, "1 hour")
+    raw = b""
+    async for part in request.stream():
+        raw += part
+        if len(raw) > 10_000_000:
+            raise fail(413, "audio_too_long")
+    try:
+        r = await app.state.llm.post(f"{cfg.stt_url}/transcribe", params={"lang": "en" if lang == "en" else "tr"}, content=raw, timeout=90)
+    except httpx.HTTPError:
+        raise fail(503, "speech_unavailable")
+    if r.status_code != 200:
+        raise fail(r.status_code if r.status_code == 422 else 503, r.json().get("detail") if r.status_code == 422 else "speech_unavailable")
+    return r.json()
 
 
 class Chat(BaseModel):
@@ -380,6 +478,7 @@ async def generate(uid, cid, msgs, files, think, q: asyncio.Queue):
     llm, db = app.state.llm, app.state.db
     answer, blocked, check, checked = "", False, None, 0
     tokens, began = None, time.monotonic()
+    thought, think_start, think_seconds = "", None, 0.0
     try:
         prompt, new_text, new_images = await asyncio.to_thread(build_prompt, msgs, files)
         recent = "\n\n".join(f'{m["role"]}: {m["content"][:4000]}' for m in msgs[-7:-1] if not m["blocked"])
@@ -390,7 +489,7 @@ async def generate(uid, cid, msgs, files, think, q: asyncio.Queue):
             "model": cfg.llm_model, "messages": prompt, "stream": True, "max_tokens": cfg.max_tokens,
             "stream_options": {"include_usage": True, "continuous_usage_stats": True},
             "chat_template_kwargs": {"enable_thinking": think},
-            **({"temperature": 1.0, "top_p": 0.95, "top_k": 20} if think else
+            **({"temperature": 0.6, "top_p": 0.9, "top_k": 20} if think else
                {"temperature": 0.7, "top_p": 0.8, "top_k": 20, "presence_penalty": 1.0}),
         }
         context = f"user: {new_text[-4000:]}\n\nassistant: "
@@ -406,8 +505,11 @@ async def generate(uid, cid, msgs, files, think, q: asyncio.Queue):
                 if not chunk.get("choices"):
                     continue
                 d = chunk["choices"][0]["delta"]
-                if d.get("reasoning") or d.get("reasoning_content"):
-                    q.put_nowait({"type": "thinking"})
+                if t := d.get("reasoning") or d.get("reasoning_content"):
+                    think_start = think_start or time.monotonic()
+                    think_seconds = time.monotonic() - think_start
+                    thought += t
+                    q.put_nowait({"type": "think", "text": t})
                 if t := d.get("content"):
                     answer += t
                     q.put_nowait({"type": "delta", "text": t})
@@ -416,17 +518,18 @@ async def generate(uid, cid, msgs, files, think, q: asyncio.Queue):
                         blocked = True
                         return
                     check = None
-                if not check and len(answer) - checked > 1000:
-                    checked = len(answer)
-                    check = asyncio.create_task(guard.allowed(llm, context + answer[-12_000:]))
+                # Düşünce de kullanıcıya gösterildiği için yanıtla birlikte denetlenir.
+                if not check and len(thought) + len(answer) - checked > 1000:
+                    checked = len(thought) + len(answer)
+                    check = asyncio.create_task(guard.allowed(llm, context + (thought + "\n\n" + answer)[-12_000:]))
                 if chunk["choices"][0].get("finish_reason") == "length":
                     q.put_nowait({"type": "length"})
-        if not await guard.allowed(llm, context + answer):
+        if not await guard.allowed(llm, context + thought + "\n\n" + answer):
             blocked = True
     except asyncio.CancelledError:
         # Kullanıcı durdurdu: buraya kadarki yanıt da saklanmadan önce kontrol edilir.
         try:
-            blocked = bool(answer) and not await guard.allowed(llm, context + answer)
+            blocked = bool(answer) and not await guard.allowed(llm, context + thought + "\n\n" + answer)
         except Exception:
             blocked = True
     except Exception:
@@ -441,12 +544,18 @@ async def generate(uid, cid, msgs, files, think, q: asyncio.Queue):
             await db.execute("UPDATE messages SET blocked=true WHERE id=$1", msgs[-1]["id"])
         try:
             if answer or blocked:
-                mid = await db.fetchval("INSERT INTO messages(conversation_id,role,content,blocked) VALUES($1,'assistant',$2,$3) RETURNING id",
-                                        cid, "" if blocked else answer, blocked)
-                q.put_nowait({"type": "saved", "id": mid})
+                mid = await db.fetchval(
+                    "INSERT INTO messages(conversation_id,role,content,blocked,reasoning,think_seconds) VALUES($1,'assistant',$2,$3,$4,$5) RETURNING id",
+                    cid, "" if blocked else answer, blocked, "" if blocked else thought.strip(), think_seconds)
+                q.put_nowait({"type": "saved", "id": mid, "seconds": think_seconds})
             if tokens:
                 await db.execute("INSERT INTO usage(user_id,prompt_tokens,completion_tokens,seconds) VALUES($1,$2,$3,$4)",
                                  uid, tokens.get("prompt_tokens") or 0, tokens.get("completion_tokens") or 0, time.monotonic() - began)
+                left = await db.fetchval(
+                    "UPDATE users SET token_balance=greatest(token_balance-$2,0) WHERE id=$1 AND NOT is_admin RETURNING token_balance",
+                    uid, (tokens.get("prompt_tokens") or 0) + (tokens.get("completion_tokens") or 0))
+                if left is not None:
+                    q.put_nowait({"type": "balance", "tokens": left})
         except asyncpg.ForeignKeyViolationError:
             pass  # sohbet ya da hesap bu arada silindi
         q.put_nowait(None)
@@ -457,6 +566,8 @@ async def chat(b: Chat, u=Depends(current_user)):
     uid, db, text = u["id"], app.state.db, b.text.strip()
     if not text and not b.file_ids:
         raise fail(400, "empty")
+    if not u["is_admin"] and u["token_balance"] <= 0:
+        raise fail(402, "no_tokens")
     if len(b.file_ids) > cfg.max_files:
         raise fail(400, "too_many_files")
     if b.conversation_id:
@@ -555,6 +666,35 @@ async def office_file(mid: int, n: int, u=Depends(current_user)):
 async def admin_overview(_=Depends(admin_user)):
     system, rows = await asyncio.gather(admin.system(cfg.llm_url, cfg.upload_dir), app.state.db.fetch(admin.USERS))
     return {"system": system, "users": [{**dict(r), "id": str(r["id"]), "running": running.get(r["id"], 0)} for r in rows]}
+
+
+@app.post("/api/admin/users/{uid}/approve")
+async def admin_approve(uid: UUID, _=Depends(admin_user)):
+    if not await app.state.db.fetchval("UPDATE users SET approved=true WHERE id=$1 RETURNING 1", uid):
+        raise fail(404, "not_found")
+    return {}
+
+
+@app.post("/api/admin/users/{uid}/reject")
+async def admin_reject(uid: UUID, _=Depends(admin_user)):
+    """Yalnızca onay bekleyen başvuruyu siler."""
+    if not await app.state.db.fetchval("DELETE FROM users WHERE id=$1 AND NOT approved AND NOT is_admin RETURNING 1", uid):
+        raise fail(404, "not_found")
+    return {}
+
+
+class Grant(BaseModel):
+    amount: int = Field(ge=-1_000_000_000, le=1_000_000_000)
+
+
+@app.post("/api/admin/users/{uid}/tokens")
+async def admin_tokens(uid: UUID, b: Grant, a=Depends(admin_user)):
+    async with app.state.db.acquire() as c, c.transaction():
+        left = await c.fetchval("UPDATE users SET token_balance=greatest(token_balance+$2,0) WHERE id=$1 RETURNING token_balance", uid, b.amount)
+        if left is None:
+            raise fail(404, "not_found")
+        await c.execute("INSERT INTO token_grants(user_id,amount,granted_by) VALUES($1,$2,$3)", uid, b.amount, a["id"])
+    return {"tokens": left}
 
 
 class Active(BaseModel):

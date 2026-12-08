@@ -1,0 +1,24 @@
+[Unit]
+Description=Hurzeka ses tanima (Whisper)
+# Once buyuk model bellegini ayirsin.
+After=hurzeka-llm.service
+RequiresMountsFor=/nvme0n1-disk
+StartLimitIntervalSec=0
+
+[Service]
+User=hurzeka
+WorkingDirectory=/opt/hurzeka
+Environment=HOME=/tmp HF_HUB_OFFLINE=1 STT_PATH=/nvme0n1-disk/hurzeka/models/whisper-turbo OMP_NUM_THREADS=8
+ExecStart=/nvme0n1-disk/hurzeka/vllm-env/bin/python -m uvicorn server.stt:app --host 127.0.0.1 --port 8002 --no-access-log
+Restart=always
+RestartSec=10
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+CapabilityBoundingSet=
+IPAddressDeny=any
+IPAddressAllow=localhost
+
+[Install]
+WantedBy=multi-user.target

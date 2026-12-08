@@ -9,6 +9,16 @@ CREATE TABLE IF NOT EXISTS users (
 );
 ALTER TABLE users ADD COLUMN IF NOT EXISTS is_admin boolean NOT NULL DEFAULT false;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS last_seen timestamptz;
+-- Sütun eklendiğinde var olan üyeler onaylı kalır; sonraki kayıtlar yönetici onayı bekler.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS approved boolean NOT NULL DEFAULT true;
+ALTER TABLE users ALTER COLUMN approved SET DEFAULT false;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS token_balance bigint NOT NULL DEFAULT 200000;
+CREATE TABLE IF NOT EXISTS token_grants (
+  user_id uuid NOT NULL REFERENCES users ON DELETE CASCADE,
+  amount bigint NOT NULL,
+  granted_by uuid REFERENCES users ON DELETE SET NULL,
+  at timestamptz NOT NULL DEFAULT now()
+);
 -- Üye başına yük; mesaj içeriği tutmaz, sohbet silinse de kalır, hesapla birlikte silinir.
 CREATE TABLE IF NOT EXISTS usage (
   user_id uuid NOT NULL REFERENCES users ON DELETE CASCADE,
@@ -38,6 +48,8 @@ CREATE TABLE IF NOT EXISTS messages (
   blocked boolean NOT NULL DEFAULT false,
   created_at timestamptz NOT NULL DEFAULT now()
 );
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS reasoning text NOT NULL DEFAULT '';
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS think_seconds real NOT NULL DEFAULT 0;
 CREATE INDEX IF NOT EXISTS msg_conv ON messages (conversation_id, id);
 CREATE TABLE IF NOT EXISTS files (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),

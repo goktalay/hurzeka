@@ -3,6 +3,7 @@ import Markdown from "react-markdown";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import rehypeHighlight from "rehype-highlight";
 import remarkGfm from "remark-gfm";
+import Composer from "./ComposerTools";
 import { api, chat, codeOf, download, logout, type FileInfo, type Msg } from "./api";
 import { usePrefs } from "./i18n";
 import { Logo, PrefButtons, useSession } from "./main";
@@ -37,18 +38,27 @@ function Reply({ m, live }: { m: Msg; live: boolean }) {
   return <>{out}</>;
 }
 
+/** Modelin düşüncesi: yanıttan ayrı stilde, tek tek açılıp kapanabilir. */
+function Thoughts({ m, live }: { m: Msg; live: boolean }) {
+  const { t, lang } = usePrefs(); const [open, setOpen] = useState<boolean | null>(null), box = useRef<HTMLDivElement>(null);
+  const on = open ?? live; // düşünürken açık, yanıt başlayınca kendiliğinden kapanır; kullanıcının seçimi önceliklidir
+  useEffect(() => { if (live && box.current) box.current.scrollTop = box.current.scrollHeight; }, [m.reasoning, live]);
+  return <div className={"thoughts" + (live ? " live" : "")}><button aria-expanded={on} onClick={() => setOpen(!on)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M8.5 14.5a6 6 0 1 1 7 0V16h-7z" /></svg>{live ? t("thoughtLive") : t("thoughtFor").replace("{n}", Math.max(1, Math.round(m.think_seconds ?? 0)).toLocaleString(lang))}<svg className="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></button>
+    {on && <div ref={box}>{m.reasoning}</div>}</div>;
+}
+
 function Copy({ text }: { text: string }) {
   const { t } = usePrefs(); const [ok, setOk] = useState(false);
   return <button className="text-btn" onClick={() => navigator.clipboard.writeText(text).then(() => { setOk(true); setTimeout(() => setOk(false), 1500); }, () => {})}>{t(ok ? "copied" : "copy")}</button>;
 }
 
 export default function ChatPage() {
-  const { t, err } = usePrefs(), { user, setUser } = useSession(), nav = useNavigate(), { id } = useParams();
+  const { t, err, lang, think, thoughts, setThink } = usePrefs(), { user, setUser } = useSession(), nav = useNavigate(), { id } = useParams();
   const [convs, setConvs] = useState<Conv[]>([]), [msgs, setMsgs] = useState<Msg[]>([]), [text, setText] = useState("");
-  const [pending, setPending] = useState<Pending[]>([]), [think, setThink] = useState(false), [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState<Pending[]>([]), [busy, setBusy] = useState(false);
   const [error, setError] = useState(""), [side, setSide] = useState(false), [drag, setDrag] = useState(false);
   const abort = useRef<AbortController>(null), shown = useRef<string | undefined>(undefined), list = useRef<HTMLDivElement>(null), stick = useRef(true);
-  const picker = useRef<HTMLInputElement>(null), box = useRef<HTMLTextAreaElement>(null), dlg = useRef<HTMLDialogElement>(null);
+  const box = useRef<HTMLTextAreaElement>(null);
   const uploading = pending.some(p => !p.info);
 
   const problem = (e: unknown) => { const c = codeOf(e); if (c === "unauthorized") setUser(null); else setError(c); };
@@ -91,8 +101,10 @@ export default function ChatPage() {
           setConvs(c => [{ id: ev.conversation_id, title: ev.title ?? c.find(x => x.id === ev.conversation_id)?.title ?? "" }, ...c.filter(x => x.id !== ev.conversation_id)]);
           if (!id) { shown.current = ev.conversation_id; nav("/sohbet/" + ev.conversation_id, { replace: true }); }
         } else if (ev.type === "delta") last(m => ({ ...m, thinking: false, content: m.content + ev.text }));
-        else if (ev.type === "blocked") last(m => ({ ...m, thinking: false, content: "", blocked: true }));
-        else if (ev.type === "saved") last(m => ({ ...m, id: ev.id }));
+        else if (ev.type === "blocked") last(m => ({ ...m, thinking: false, content: "", reasoning: "", blocked: true }));
+        else if (ev.type === "think") last(m => ({ ...m, reasoning: (m.reasoning ?? "") + ev.text }));
+        else if (ev.type === "saved") last(m => ({ ...m, id: ev.id, think_seconds: ev.seconds }));
+        else if (ev.type === "balance") setUser({ ...user!, tokens: ev.tokens });
         else if (ev.type === "length") last(m => ({ ...m, note: "length" }));
         else if (ev.type === "error") last(m => ({ ...m, thinking: false, error: ev.code }));
       });
@@ -108,10 +120,6 @@ export default function ChatPage() {
     if (!confirm(t("confirmDeleteChat"))) return;
     try { await api("/conversations/" + c.id, "DELETE"); setConvs(x => x.filter(y => y.id !== c.id)); if (c.id === id) nav("/sohbet"); } catch (e) { problem(e); }
   }
-  async function deleteAccount(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault(); const password = new FormData(e.currentTarget).get("password");
-    try { await api("/account/delete", "POST", { password }); setUser(null); } catch (x) { dlg.current?.close(); problem(x); }
-  }
   const open = (to: string) => { setSide(false); nav(to); };
   const drop = (e: DragEvent) => { e.preventDefault(); setDrag(false); if (e.dataTransfer.files.length) void add([...e.dataTransfer.files]); };
 
@@ -120,7 +128,7 @@ export default function ChatPage() {
       <div className="side-top"><Logo /><button className="icon-btn mobile" onClick={() => setSide(false)} aria-label={t("close")}><Icon d="M6 6l12 12M18 6 6 18" /></button></div>
       <button className="btn new" onClick={() => open("/sohbet")}><Icon d="M12 5v14M5 12h14" />{t("newChat")}</button>
       <div className="convs">{convs.length ? convs.map(c => <div key={c.id} className={"conv" + (c.id === id ? " on" : "")}><button onClick={() => open("/sohbet/" + c.id)} aria-current={c.id === id}>{c.title}</button><button className="del" onClick={() => remove(c)} aria-label={t("deleteChat") + ": " + c.title}><Icon d="M5 7h14M10 7V4.5h4V7M7 7l.8 12.5h8.4L17 7" /></button></div>) : <p className="small">{t("noChats")}</p>}</div>
-      <div className="account"><span title={user?.email}>{user?.name}</span><button className="text-btn" onClick={logout}>{t("logout")}</button><button className="text-btn" onClick={() => dlg.current?.showModal()}>{t("deleteAccount")}</button></div>
+      <div className="account"><span title={user?.email}>{user?.name}</span><button className="text-btn" onClick={logout}>{t("logout")}</button><Link className="text-btn" to="/ayarlar">{t("settings")}</Link></div>
     </aside>
     <div className="shade" onClick={() => setSide(false)} />
     <main>
@@ -130,7 +138,8 @@ export default function ChatPage() {
           : <div className="col" aria-live="polite" aria-busy={busy}>{msgs.map((m, i) => <article key={i} className={m.role}>
             {!!m.files?.length && <div className="files">{m.files.map(f => f.kind === "image" ? <img key={f.id} src={"/api/files/" + f.id} alt={f.name} /> : <span className="chip" key={f.id}>{f.name}{f.truncated && ` (${t("fileCut")})`}</span>)}</div>}
             {m.role === "user" ? m.content && <div className="bubble">{m.content}</div> : <>
-              {m.thinking && <p className="wait"><i />{t("thinking")}</p>}
+              {m.reasoning && thoughts && <Thoughts m={m} live={!!m.thinking} />}
+              {m.thinking && !(m.reasoning && thoughts) && <p className="wait"><i />{t(m.reasoning ? "thoughtLive" : "thinking")}</p>}
               {m.blocked ? <p className="notice">{t("blocked")}</p> : m.content && <Reply m={m} live={busy && i === msgs.length - 1} />}
               {m.error && <p className="error">{err(m.error)}</p>}{m.note && <p className="notice">{t("cut")}</p>}
               {m.content && !(busy && i === msgs.length - 1) && <Copy text={m.content} />}</>}
@@ -143,15 +152,13 @@ export default function ChatPage() {
           onPaste={e => { if (e.clipboardData.files.length) { e.preventDefault(); void add([...e.clipboardData.files]); } }}
           onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && matchMedia("(pointer: fine)").matches) { e.preventDefault(); void send(); } }} />
         <div className="tools">
-          <input ref={picker} type="file" multiple hidden onChange={e => { void add([...e.target.files!]); e.target.value = ""; }} />
-          <button type="button" className="icon-btn" onClick={() => picker.current?.click()} aria-label={t("attach")} title={t("attach")}><Icon d="M19 11.5l-7.2 7.2a4.6 4.6 0 0 1-6.5-6.5l7.7-7.7a3.1 3.1 0 0 1 4.4 4.4l-7.7 7.7a1.5 1.5 0 0 1-2.2-2.2l7-7" /></button>
+          <Composer onFiles={f => void add(f)} onError={problem} onText={x => { setText(v => (v.trim() ? v.trimEnd() + " " : "") + x); box.current?.focus(); }} />
           <button type="button" className={"toggle" + (think ? " on" : "")} aria-pressed={think} title={t("thinkHint")} onClick={() => setThink(!think)}>{t("think")}</button>
           {busy ? <button type="button" className="send" onClick={stop} aria-label={t("stop")} title={t("stop")}><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7.5" y="7.5" width="9" height="9" rx="1.5" fill="currentColor" /></svg></button>
             : <button className="send" disabled={uploading || (!text.trim() && !pending.length)} aria-label={t("send")} title={t("send")}><Icon d="M12 19V5M6 11l6-6 6 6" /></button>}
         </div>
       </form>
-      <p className="disclaimer">{t("disclaimer")}</p>
+      <p className="disclaimer">{t("disclaimer")}{user?.tokens != null && <> <Link to="/ayarlar">{t("tokensShort").replace("{n}", user.tokens.toLocaleString(lang))}</Link></>}</p>
     </main>
-    <dialog ref={dlg}><form onSubmit={deleteAccount}><h2>{t("deleteAccount")}</h2><p>{t("deleteAccountBody")}</p><label>{t("password")}<input type="password" name="password" required autoComplete="current-password" /></label><div className="row"><button type="button" className="btn" onClick={() => dlg.current?.close()}>{t("cancel")}</button><button className="btn danger">{t("deleteAccount")}</button></div></form></dialog>
   </div>;
 }

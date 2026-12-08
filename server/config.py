@@ -13,6 +13,8 @@ class Settings(BaseSettings):
     origins: str = "https://hurzeka.com,https://www.hurzeka.com"
     cookie_secure: bool = True
     session_days: int = 30
+    start_tokens: int = 200_000  # yeni üyenin başlangıç bakiyesi
+    stt_url: str = "http://127.0.0.1:8002"
     max_file_mb: int = 25
     max_files: int = 6
     user_storage_mb: int = 500
