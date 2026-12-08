@@ -4,11 +4,12 @@ import { api, codeOf, logout } from "./api";
 import { usePrefs, type Key } from "./i18n";
 import { useSession } from "./main";
 
-type Account = { email: string; name: string; tokens: number | null; storage: number; storage_limit: number; sessions: number; chats: number; used_30d: number; created_at: string };
+type Account = { email: string; name: string; tokens: number | null; storage: number; storage_limit: number; sessions: number; chats: number; used_30d: number; plan: "daily" | "weekly" | "monthly" | null; renews_at: string | null; created_at: string };
 type View = "main" | "name" | "password" | "theme" | "language" | "delete";
 const P = {
   token: "M12 4v16M8 8h6a2.5 2.5 0 0 1 0 5H9.5a2.5 2.5 0 0 0 0 5H16", chart: "M6 19v-6M12 19V5M18 19v-9", disk: "M5 6h14v5H5zM5 13h14v5H5zM8 8.5h.01M8 15.5h.01",
   theme: "M20 14.5A8.3 8.3 0 0 1 9.5 4a8.3 8.3 0 1 0 10.5 10.5Z", lang: "M4 12h16M12 4c5 5 5 11 0 16M12 4c-5 5-5 11 0 16M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16", think: "M9 18h6M10 21h4M8.5 14.5a6 6 0 1 1 7 0V16h-7z", eye: "M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6ZM12 14.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5",
+  renew: "M19 12a7 7 0 1 1-2-5l2 2M19 4v5h-5",
   key: "M14 10a4 4 0 1 0-3.2 3.9L13 16h2v2h2v2h3v-3l-6.2-6.2", devices: "M4 6h11v8H4zM2.5 17H13M17 9h4v10h-4z", trash: "M5 7h14M10 7V4.5h4V7M7 7l.8 12.5h8.4L17 7", doc: "M7 4h7l4 4v12H7zM14 4v4h4", lock: "M7 11h10v8H7zM9 11V8a3 3 0 0 1 6 0v3",
 };
 function Row({ icon, color, label, value, onClick, to, danger, children }: { icon?: keyof typeof P; color?: string; label: string; value?: string; onClick?(): void; to?: string; danger?: boolean; children?: ReactNode }) {
@@ -37,8 +38,10 @@ export default function SettingsPage() {
       {error && <p className="error" role="alert">{err(error)}</p>}{done && <p className="okmsg" role="status">{done}</p>}
       {view === "main" && <>
         <Group><button className="row-i who" onClick={() => go("name")}><span className="avatar">{(user?.name ?? "?").slice(0, 1).toLocaleUpperCase(lang)}</span><span className="cell"><span className="lbl"><strong>{user?.name}</strong><small>{user?.email}</small></span><svg className="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg></span></button></Group>
-        {acc && <Group title={t("usage")} note={t(acc.tokens === null ? "tokenNoteAdmin" : "tokenNote")}>
+        {acc && <Group title={t("usage")} note={t(acc.tokens === null ? "tokenNoteFree" : "tokenNote")}>
+          {acc.plan && <Row icon="doc" color="#4b4fc4" label={t("plan")} value={t(`plan_${acc.plan}`)} />}
           <Row icon="token" color="#e5860b" label={t("tokensLeft")} value={acc.tokens === null ? t("unlimited") : num(acc.tokens)} />
+          {acc.renews_at && <Row icon="renew" color="#1277d6" label={t("renews")} value={new Date(acc.renews_at).toLocaleString(lang, { dateStyle: "medium", timeStyle: "short" })} />}
           <Row icon="chart" color="#2f9e51" label={t("used30")} value={num(acc.used_30d)} />
           <Row icon="disk" color="#6b7480" label={t("storage")} value={`${mb(acc.storage)} / ${mb(acc.storage_limit)}`} /></Group>}
         <Group title={t("appearance")}><Row icon="theme" color="#4b4fc4" label={t("theme")} value={t(("mode_" + mode) as Key)} onClick={() => go("theme")} /><Row icon="lang" color="#1277d6" label={t("language")} value={lang === "tr" ? "Türkçe" : "English"} onClick={() => go("language")} /></Group>

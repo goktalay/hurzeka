@@ -13,6 +13,16 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS last_seen timestamptz;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS approved boolean NOT NULL DEFAULT true;
 ALTER TABLE users ALTER COLUMN approved SET DEFAULT false;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS token_balance bigint NOT NULL DEFAULT 200000;
+-- Yenilenen paketler. Token miktarı yönetim panelinden değişir. Paketi olmayan üye (plan NULL) sınırsızdır.
+CREATE TABLE IF NOT EXISTS plans (
+  id text PRIMARY KEY,
+  period interval NOT NULL,
+  tokens bigint NOT NULL
+);
+INSERT INTO plans VALUES ('daily','1 day',100000), ('weekly','7 days',500000), ('monthly','1 month',2000000) ON CONFLICT DO NOTHING;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS plan text REFERENCES plans;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS renews_at timestamptz;
+ALTER TABLE users ALTER COLUMN token_balance SET DEFAULT 0;
 CREATE TABLE IF NOT EXISTS token_grants (
   user_id uuid NOT NULL REFERENCES users ON DELETE CASCADE,
   amount bigint NOT NULL,

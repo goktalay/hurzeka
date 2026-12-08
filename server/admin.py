@@ -49,7 +49,7 @@ async def system(llm_url, upload_dir):
 
 
 USERS = """
-SELECT u.id, u.email, u.name, u.active, u.is_admin, u.approved, u.token_balance, u.created_at, u.last_seen,
+SELECT u.id, u.email, u.name, u.active, u.is_admin, u.approved, u.token_balance, u.plan, u.renews_at, u.created_at, u.last_seen,
   coalesce(x.n,0) AS answers, coalesce(x.n24,0) AS answers_24h, coalesce(x.tok,0) AS tokens, coalesce(x.tok24,0) AS tokens_24h,
   coalesce(x.sec24,0) AS seconds_24h,
   (SELECT count(*) FROM conversations c WHERE c.user_id=u.id) AS chats,

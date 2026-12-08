@@ -11,6 +11,8 @@ import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import quote
+from datetime import datetime, timezone
+from typing import Literal
 from uuid import UUID
 
 import asyncpg
@@ -123,14 +125,31 @@ def token_hash(t: str) -> str:
     return hashlib.sha256(t.encode()).hexdigest()
 
 
+# Süresi gelen paketi yeniler: bakiye paket miktarına tamamlanır, artan token birikmez, elle eklenen fazlası silinmez.
+RENEW = """UPDATE users u SET token_balance=greatest(u.token_balance,p.tokens),
+  renews_at=(SELECT min(t) FROM generate_series(u.renews_at, now()+p.period, p.period) t WHERE t>now())
+FROM plans p WHERE p.id=u.plan AND u.renews_at<=now() AND ($1::uuid IS NULL OR u.id=$1)"""
+
+
+async def renewed(u):
+    if u["plan"] and u["renews_at"] <= datetime.now(timezone.utc):
+        await app.state.db.execute(RENEW, u["id"])
+        return await app.state.db.fetchrow("SELECT * FROM users WHERE id=$1", u["id"])
+    return u
+
+
+def unlimited(u):
+    return u["is_admin"] or u["plan"] is None
+
+
 async def current_user(request: Request):
     t = request.cookies.get(COOKIE)
     u = t and await app.state.db.fetchrow(
-        "SELECT u.id,u.email,u.name,u.pw_hash,u.is_admin,u.token_balance,u.created_at FROM sessions s JOIN users u ON u.id=s.user_id "
+        "SELECT u.id,u.email,u.name,u.pw_hash,u.is_admin,u.token_balance,u.plan,u.renews_at,u.created_at FROM sessions s JOIN users u ON u.id=s.user_id "
         "WHERE s.token_hash=$1 AND s.expires_at>now() AND u.active AND u.approved", token_hash(t))
     if not u:
         raise fail(401, "unauthorized")
-    return u
+    return await renewed(u)
 
 
 async def admin_user(u=Depends(current_user)):
@@ -148,7 +167,7 @@ async def start_session(response: Response, user_id):
 
 
 def public(u):
-    return {"email": u["email"], "name": u["name"], "admin": u["is_admin"], "tokens": None if u["is_admin"] else u["token_balance"]}
+    return {"email": u["email"], "name": u["name"], "admin": u["is_admin"], "tokens": None if unlimited(u) else u["token_balance"]}
 
 
 class Captcha(BaseModel):
@@ -192,8 +211,7 @@ async def register(b: Register, request: Request):
     await limit("reg:" + client_ip(request), 5, "1 hour")
     pw = await asyncio.to_thread(ph.hash, b.password)
     try:
-        await app.state.db.execute("INSERT INTO users(email,name,pw_hash,token_balance) VALUES($1,$2,$3,$4)",
-                                   b.email.lower(), b.name.strip(), pw, cfg.start_tokens)
+        await app.state.db.execute("INSERT INTO users(email,name,pw_hash) VALUES($1,$2,$3)", b.email.lower(), b.name.strip(), pw)
     except asyncpg.UniqueViolationError:
         raise fail(409, "email_taken")
     return {"pending": True}
@@ -215,7 +233,7 @@ async def login(b: Login, request: Request, response: Response):
     if not u["approved"]:
         raise fail(403, "pending")
     await start_session(response, u["id"])
-    return public(u)
+    return public(await renewed(u))
 
 
 @app.post("/api/logout")
@@ -240,7 +258,8 @@ async def account(u=Depends(current_user)):
         "(SELECT count(*) FROM conversations WHERE user_id=$1) AS chats, "
         "(SELECT coalesce(sum(prompt_tokens+completion_tokens),0)::bigint FROM usage WHERE user_id=$1 AND at>now()-interval '30 days') AS used_30d",
         u["id"])
-    return {**public(u), **dict(r), "storage_limit": cfg.user_storage_mb * 1_000_000, "created_at": u["created_at"]}
+    return {**public(u), **dict(r), "storage_limit": cfg.user_storage_mb * 1_000_000, "created_at": u["created_at"],
+            "plan": None if unlimited(u) else u["plan"], "renews_at": None if unlimited(u) else u["renews_at"]}
 
 
 class Rename(BaseModel):
@@ -552,7 +571,7 @@ async def generate(uid, cid, msgs, files, think, q: asyncio.Queue):
                 await db.execute("INSERT INTO usage(user_id,prompt_tokens,completion_tokens,seconds) VALUES($1,$2,$3,$4)",
                                  uid, tokens.get("prompt_tokens") or 0, tokens.get("completion_tokens") or 0, time.monotonic() - began)
                 left = await db.fetchval(
-                    "UPDATE users SET token_balance=greatest(token_balance-$2,0) WHERE id=$1 AND NOT is_admin RETURNING token_balance",
+                    "UPDATE users SET token_balance=greatest(token_balance-$2,0) WHERE id=$1 AND NOT is_admin AND plan IS NOT NULL RETURNING token_balance",
                     uid, (tokens.get("prompt_tokens") or 0) + (tokens.get("completion_tokens") or 0))
                 if left is not None:
                     q.put_nowait({"type": "balance", "tokens": left})
@@ -566,7 +585,7 @@ async def chat(b: Chat, u=Depends(current_user)):
     uid, db, text = u["id"], app.state.db, b.text.strip()
     if not text and not b.file_ids:
         raise fail(400, "empty")
-    if not u["is_admin"] and u["token_balance"] <= 0:
+    if not unlimited(u) and u["token_balance"] <= 0:
         raise fail(402, "no_tokens")
     if len(b.file_ids) > cfg.max_files:
         raise fail(400, "too_many_files")
@@ -664,8 +683,10 @@ async def office_file(mid: int, n: int, u=Depends(current_user)):
 
 @app.get("/api/admin/overview")
 async def admin_overview(_=Depends(admin_user)):
+    await app.state.db.execute(RENEW, None)
     system, rows = await asyncio.gather(admin.system(cfg.llm_url, cfg.upload_dir), app.state.db.fetch(admin.USERS))
-    return {"system": system, "users": [{**dict(r), "id": str(r["id"]), "running": running.get(r["id"], 0)} for r in rows]}
+    plans = {r["id"]: r["tokens"] for r in await app.state.db.fetch("SELECT id,tokens FROM plans")}
+    return {"system": system, "plans": plans, "users": [{**dict(r), "id": str(r["id"]), "running": running.get(r["id"], 0)} for r in rows]}
 
 
 @app.post("/api/admin/users/{uid}/approve")
@@ -683,6 +704,35 @@ async def admin_reject(uid: UUID, _=Depends(admin_user)):
     return {}
 
 
+class Plan(BaseModel):
+    plan: Literal["daily", "weekly", "monthly"] | None
+
+
+@app.post("/api/admin/users/{uid}/plan")
+async def admin_plan(uid: UUID, b: Plan, _=Depends(admin_user)):
+    """Paketi hemen başlatır; None üyeyi sınırsız yapar."""
+    if b.plan:
+        done = await app.state.db.fetchval("UPDATE users u SET plan=p.id, token_balance=p.tokens, renews_at=now()+p.period FROM plans p "
+                                           "WHERE u.id=$1 AND p.id=$2 RETURNING 1", uid, b.plan)
+    else:
+        done = await app.state.db.fetchval("UPDATE users SET plan=NULL, token_balance=0, renews_at=NULL WHERE id=$1 RETURNING 1", uid)
+    if not done:
+        raise fail(404, "not_found")
+    return {}
+
+
+class PlanTokens(BaseModel):
+    tokens: int = Field(ge=1, le=1_000_000_000)
+
+
+@app.post("/api/admin/plans/{pid}")
+async def admin_plan_tokens(pid: str, b: PlanTokens, _=Depends(admin_user)):
+    """Yeni miktar, üyelerin bir sonraki yenilemesinde geçerli olur."""
+    if not await app.state.db.fetchval("UPDATE plans SET tokens=$2 WHERE id=$1 RETURNING 1", pid, b.tokens):
+        raise fail(404, "not_found")
+    return {}
+
+
 class Grant(BaseModel):
     amount: int = Field(ge=-1_000_000_000, le=1_000_000_000)
 
@@ -690,7 +740,7 @@ class Grant(BaseModel):
 @app.post("/api/admin/users/{uid}/tokens")
 async def admin_tokens(uid: UUID, b: Grant, a=Depends(admin_user)):
     async with app.state.db.acquire() as c, c.transaction():
-        left = await c.fetchval("UPDATE users SET token_balance=greatest(token_balance+$2,0) WHERE id=$1 RETURNING token_balance", uid, b.amount)
+        left = await c.fetchval("UPDATE users SET token_balance=greatest(token_balance+$2,0) WHERE id=$1 AND plan IS NOT NULL RETURNING token_balance", uid, b.amount)
         if left is None:
             raise fail(404, "not_found")
         await c.execute("INSERT INTO token_grants(user_id,amount,granted_by) VALUES($1,$2,$3)", uid, b.amount, a["id"])

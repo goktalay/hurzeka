@@ -116,10 +116,18 @@ async def main():
         u = await a.post("/api/files", files={"file": ("uzun.txt", big.encode())}); r = await ask(a, "Bu belge ne hakkında? Bir cümle.", files=[u.json()["id"]]); ok("uzun belge", bool(r["text"]) and "error" not in r["types"], f'{r["t"]:.1f}s')
         r = await ask(a, "Bir bakkalda 3 elma 2 armut 41 lira, 1 elma 4 armut 47 lira. Elma kaç lira?", think=True); ok("düşünce akışı", len(r["think"]) > 50 and "7" in r["text"], f'{r["t"]:.1f}s {r["think"][:90]!r}')
         ok("düşünce saklanıyor", len((await a.get(f"/api/conversations/{r['cid']}")).json()[-1]["reasoning"]) > 50)
-        left = (await a.get("/api/me")).json()["tokens"]; ok("token düşüyor", left is not None and left < 200_000, left)
-        sql(f"update users set token_balance=5 where email='{b.mail}'"); await ask(b, "Selam"); ok("bakiye bitince durur", (await b.get("/api/me")).json()["tokens"] == 0 and (await b.post("/api/chat", json={"text": "x"})).status_code == 402)
-        sql(f"update users set token_balance=200000 where email='{b.mail}'")
-        ok("yönetim uçları kapalı", all([(await a.post(f"/api/admin/users/00000000-0000-0000-0000-000000000000/{x}", json={"amount": 1})).status_code == 404 for x in ("approve", "tokens", "reject")]))
+        ok("yeni üye sınırsız", (await a.get("/api/me")).json()["tokens"] is None)
+        bal = lambda: b.get("/api/account")
+        for plan in ("daily", "weekly", "monthly"):
+            full = int(sql(f"update users u set plan=p.id, token_balance=5, renews_at=now()+p.period from plans p where p.id='{plan}' and email='{b.mail}' returning p.tokens"))
+            await ask(b, "Selam")
+            ok(f"{plan}: bakiye bitince durur", (await bal()).json()["tokens"] == 0 and (await b.post("/api/chat", json={"text": "x"})).status_code == 402)
+            sql(f"update users u set renews_at=now()-p.period*2.5 from plans p where p.id=u.plan and email='{b.mail}'")
+            x = (await bal()).json()
+            ok(f"{plan}: yenilendi", x["tokens"] == full and sql(f"select renews_at>now() and renews_at<=now()+p.period from users u join plans p on p.id=u.plan where email='{b.mail}'") == "t", x["renews_at"])
+        await ask(b, "Selam"); ok("token düşüyor", 0 < (await bal()).json()["tokens"] < full)
+        sql(f"update users set plan=null, renews_at=null, token_balance=0 where email='{b.mail}'")
+        ok("yönetim uçları kapalı", all([(await a.post(f"/api/admin/users/00000000-0000-0000-0000-000000000000/{x}", json={"amount": 1, "plan": None})).status_code == 404 for x in ("approve", "tokens", "reject", "plan")]))
         with tempfile.TemporaryDirectory() as t:
             subprocess.run(f"espeak-ng -v tr -s 140 -w {t}/a.wav 'Merhaba, bugün hava çok güzel. İstanbul Boğazı nerede?' && ffmpeg -v error -i {t}/a.wav -c:a libopus {t}/a.webm && ffmpeg -v error -i {t}/a.wav -c:a aac {t}/a.mp4 && ffmpeg -v error -f lavfi -i anullsrc=r=16000 -t 3 {t}/s.webm", shell=True, check=True)
             for n in ("a.webm", "a.mp4"):
