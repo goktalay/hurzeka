@@ -160,7 +160,7 @@ async def main():
         ok("eski oturum kapandı", (await b.get("/api/me")).status_code == 401)
         x = await b.post("/api/login", json={"email": b.mail, "password": PW, "captcha": await solve(b)}); b.headers["Cookie"] = x.headers["set-cookie"].split(";")[0]; b.cookies.clear()
         ok("yönetim uçları kapalı", all([(await a.post(f"/api/admin/users/00000000-0000-0000-0000-000000000000/{x}", json={"amount": 1, "plan": None})).status_code == 404 for x in ("approve", "tokens", "reject", "plan", "logout", "reset-link")])
-           and all([(await a.get("/api/admin/" + x)).status_code == 404 for x in ("dashboard", "users", "users/00000000-0000-0000-0000-000000000000", "server", "processes", "cash", "rules", "plans")]))
+           and all([(await a.get("/api/admin/" + x)).status_code == 404 for x in ("dashboard", "live", "users", "users/00000000-0000-0000-0000-000000000000", "server", "processes", "cash", "rules", "plans")]))
         ok("giriş kaydı tutuluyor", int(sql(f"select count(*) from logs l join users u on u.id=l.user_id where u.email='{b.mail}' and l.kind in ('login','reset','reset_request')")) >= 3)
         ok("son görülme güncel", sql(f"select last_seen>now()-interval '5 minutes' from users where email='{a.mail}'") == "t")
         with tempfile.TemporaryDirectory() as t:

@@ -1147,8 +1147,14 @@ async def office_file(mid: int, n: int, u=Depends(current_user)):
 @app.get("/api/admin/dashboard")
 async def admin_dashboard(span: Literal["hour", "day", "week"] = "hour", _=Depends(admin_user)):
     step, points = await admin.history(app.state.db, span)
-    return {"step": step, "fields": admin.FIELDS, "points": points, "now": admin.recent[-1] if admin.recent else None, "totals": admin.totals,
-            "counts": dict(await app.state.db.fetchrow(admin.COUNTS))}
+    return {"step": step, "fields": admin.FIELDS, "points": points, "counts": dict(await app.state.db.fetchrow(admin.COUNTS))}
+
+
+@app.get("/api/admin/live")
+async def admin_live(after: float = 0, _=Depends(admin_user)):
+    """Saniyelik ölçümlerden verilen andan sonrakiler."""
+    admin.watch()
+    return {"fields": admin.FIELDS, "points": [p for p in list(admin.live) if p[0] > max(after, time.time() - 130)], "totals": admin.totals}
 
 
 @app.get("/api/admin/users")

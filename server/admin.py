@@ -16,6 +16,9 @@ log = logging.getLogger("hurzeka")
 FIELDS = ("gpu", "vram", "temp", "power", "cpu", "ram", "speed", "running")
 STEP = 10
 recent: deque = deque(maxlen=3600 // STEP)  # son bir saat: (zaman, *FIELDS)
+live: deque = deque(maxlen=180)  # panel açıkken saniyelik ölçümler
+watched = asyncio.Event()
+watch_until = 0.0
 totals: dict = {}
 
 
@@ -31,15 +34,33 @@ async def scrape(client, url):
         return ""
 
 
+def watch():
+    """Panel açık kaldıkça çağrılır; ölçüm 15 saniye boyunca saniyede bire çıkar."""
+    global watch_until
+    watch_until = time.time() + 15
+    watched.set()
+
+
+def mean(rows):
+    return [sum(v) / len(v) if (v := [x for x in c if x is not None]) else None for c in zip(*rows)]
+
+
 async def sampler(db):
-    """Her 10 saniyede ölçer; dakikalık ortalamaları 8 gün saklanır."""
+    """Panel açıkken saniyede, kapalıyken 10 saniyede bir ölçer; dakikalık ortalamaları 8 gün saklanır."""
     for r in await db.fetch("SELECT * FROM metrics WHERE at>now()-interval '1 hour' ORDER BY at"):
         recent.append((r["at"].timestamp(), *(r[f] for f in FIELDS)))
     psutil.cpu_percent()
-    last, minute, wait = None, [], STEP
+    last, minute, bucket, wait, closed = None, [], [], STEP, time.time()
     async with httpx.AsyncClient(timeout=5) as client:
         while True:
-            await asyncio.sleep(wait)
+            watched.clear()
+            if time.time() < watch_until:
+                await asyncio.sleep(wait)
+            else:
+                try:
+                    await asyncio.wait_for(watched.wait(), wait)
+                except asyncio.TimeoutError:
+                    pass
             began = time.time()
             try:
                 gpu, llm = await asyncio.gather(scrape(client, "http://127.0.0.1:9835/metrics"), scrape(client, cfg.llm_url.removesuffix("/v1") + "/metrics"))
@@ -54,20 +75,23 @@ async def sampler(db):
                 row = (None if util is None else util * 100, used / total * 100 if used and total else None, g("temperature_gpu"), g("power_draw_watts"),
                        psutil.cpu_percent(), (mem.total - mem.available) / mem.total * 100, speed, metric(llm, "vllm:num_requests_running"))
                 totals.update(vram_used=used, vram_total=total, ram_used=mem.total - mem.available, ram_total=mem.total, waiting=metric(llm, "vllm:num_requests_waiting"))
-                recent.append((began, *row))
-                minute.append(row)
+                live.append((began, *row))
+                bucket.append(row)
+                if began - closed >= STEP - 0.5:
+                    minute.append(mean(bucket))
+                    recent.append((began, *minute[-1]))
+                    bucket, closed = [], began
                 if len(minute) * STEP >= 60:
-                    avg = [sum(v) / len(v) if (v := [x for x in c if x is not None]) else None for c in zip(*minute)]
-                    minute = []
+                    avg, minute = mean(minute), []
                     await db.execute(f"INSERT INTO metrics({','.join(FIELDS)}) VALUES({','.join(f'${i + 1}' for i in range(len(FIELDS)))})", *avg)
             except Exception:
                 log.exception("sampler")
-            wait = max(1, STEP - (time.time() - began))
+            wait = max(0.2, (1 if began < watch_until else STEP) - (time.time() - began))
 
 
 async def history(db, span):
     if span == "hour":
-        return STEP, list(recent)
+        return STEP, [p for p in list(recent) if p[0] > time.time() - 3600]
     step, keep = {"day": (300, "24 hours"), "week": (1800, "7 days")}[span]
     rows = await db.fetch(f"SELECT floor(extract(epoch FROM at)/{step})*{step} AS t, {','.join(f'avg({f}) AS {f}' for f in FIELDS)} "
                           f"FROM metrics WHERE at>now()-interval '{keep}' GROUP BY 1 ORDER BY 1")
@@ -162,7 +186,7 @@ def device(agent: str) -> str:
 
 
 USERS = """
-SELECT u.id, u.email, u.name, u.active, u.is_admin, u.approved, u.email_verified, u.token_balance, p.name AS plan, u.renews_at, u.created_at, u.last_seen, u.avatar,
+SELECT u.id, u.email, u.name, u.active, u.is_admin, u.approved, u.email_verified, u.token_balance, p.name AS plan, u.plan AS plan_id, u.renews_at, u.created_at, u.last_seen, u.avatar,
   coalesce(x.tok,0) AS tokens, coalesce(x.tok24,0) AS tokens_24h
 FROM users u LEFT JOIN plans p ON p.id=u.plan LEFT JOIN (
   SELECT user_id, sum(prompt_tokens+completion_tokens)::bigint tok,

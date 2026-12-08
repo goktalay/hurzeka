@@ -9,9 +9,9 @@ import { BarChart } from "./Chart";
 import { Avatar, Segments } from "./UserMenu";
 
 type Base = { id: string; email: string; name: string; active: boolean; is_admin: boolean; approved: boolean; email_verified: boolean; token_balance: number; plan: string | null; avatar: number | null; renews_at: string | null; created_at: string; last_seen: string | null; running: number };
-type Row = Base & { tokens: number; tokens_24h: number };
+export type Row = Base & { plan_id: string | null; tokens: number; tokens_24h: number };
 const stateOf = (u: Base) => !u.active ? "st_blocked" : !u.approved ? (u.email_verified ? "st_waiting" : "st_unverified") : u.running ? "st_now" : u.is_admin ? "st_admin" : "st_active";
-function State({ u }: { u: Base }) { const { a } = useAdmin(), s = stateOf(u); return <span className={"state " + s}>{a[s]}</span>; }
+export function State({ u }: { u: Base }) { const { a } = useAdmin(), s = stateOf(u); return <span className={"state " + s}>{a[s]}</span>; }
 
 export function UserList() {
   const { a, err, lang, num, when } = useAdmin(), { data, error, fail, reload } = useData<Row[]>("/users", 15_000), [params, setParams] = useSearchParams(), [q, setQ] = useState("");

@@ -7,7 +7,7 @@ import Composer from "./ComposerTools";
 import Drawer, { type Tab } from "./Drawer";
 import SettingsDialog, { type Section } from "./SettingsDialog";
 import UserMenu from "./UserMenu";
-import { api, chat, codeOf, download, OFFICE, type Conf, type FileInfo, type Msg } from "./api";
+import { api, chat, codeOf, download, OFFICE, type Conf, type FileInfo, type Msg, upload } from "./api";
 import { usePrefs, type Key } from "./i18n";
 import { Logo, useSession } from "./main";
 
@@ -22,7 +22,7 @@ function grouped(convs: Conv[]) {
   for (const c of convs) { const d = new Date(c.at).getTime(); out[d >= today ? 0 : d >= today - day ? 1 : d >= today - 7 * day ? 2 : 3][1].push(c); }
   return out.filter(g => g[1].length);
 }
-type Pending = { key: number; name: string; info?: FileInfo; work?: FileInfo };
+type Pending = { key: number; name: string; size: number; sent: number; stop: AbortController; info?: FileInfo; work?: FileInfo };
 type Hit = { id: string; title: string; at: string; message: number | null; role: string | null; file: string | null; before: string; match: string; after: string };
 const MEDIA = /\.(mp4|mov|m4v|webm|mkv|avi|3gp|mpe?g|wmv|mp3|m4a|wav|og[ga]|opus|aac|flac|wma|amr)$/i;
 let seq = 0;
@@ -121,11 +121,11 @@ export default function ChatPage() {
     setError("");
     if (pending.length + files.length > 6) return setError("too_many_files");
     await Promise.all(files.map(async f => {
-      const key = ++seq; setPending(p => [...p, { key, name: f.name }]);
+      const key = ++seq, stop = new AbortController(); setPending(p => [...p, { key, name: f.name, size: f.size, sent: 0, stop }]);
       try {
         const media = MEDIA.test(f.name); if (f.size > (media ? 95e6 : 25e6)) throw media ? "media_too_large" : "file_too_large";
         const fd = new FormData(); fd.append("file", f); if (faces) fd.append("faces", "true");
-        let info = await api<FileInfo>("/files", "POST", fd);
+        let info = await upload<FileInfo>("/files", fd, stop.signal, sent => setPending(p => p.map(x => (x.key === key ? { ...x, sent } : x))));
         while (info.state === "working") { // video ve ses arka planda işlenir
           const now = info; setPending(p => p.map(x => (x.key === key ? { ...x, work: now } : x)));
           await new Promise(r => setTimeout(r, 1500));
@@ -172,12 +172,18 @@ export default function ChatPage() {
       if (!ctl.signal.aborted) {
         if (started) last(m => ({ ...m, thinking: false, error: codeOf(x) }));
         else if (accept) { last(m => ({ ...m, confirm: true })); problem(x); }
-        else { setMsgs(m => m.slice(0, -2)); setText(body); setPending(files.map(info => ({ key: ++seq, name: info.name, info }))); problem(x); }
+        else { setMsgs(m => m.slice(0, -2)); setText(body); setPending(files.map(info => ({ key: ++seq, name: info.name, size: 0, sent: 1, stop: new AbortController(), info }))); problem(x); }
       }
     } finally { if (abort.current === ctl) { abort.current = null; } setBusy(false); last(m => ({ ...m, thinking: false })); }
   }
   function stop() { abort.current?.abort(); setMsgs(m => { const l = m[m.length - 1]; return l?.content ? [...m.slice(0, -1), { ...l, thinking: false }] : m.slice(0, -1); }); }
-  function unpick(p: Pending) { dropped.current.add(p.key); const f = p.info ?? p.work; if (f) void api("/files/" + f.id, "DELETE").catch(() => {}); setPending(x => x.filter(y => y !== p && y.key !== p.key)); }
+  /** Yükleme, ardından video ve seste işleme ilerlemesi. */
+  function status(p: Pending) {
+    const pct = (v: number) => (Math.floor(v * 100) / 100).toLocaleString(lang, { style: "percent" }), mb = (v: number) => (v / 1e6).toLocaleString(lang, { maximumFractionDigits: 1, minimumFractionDigits: 1 });
+    if (p.sent < 1) return { text: `${t("uploading")} ${pct(p.sent)}` + (p.size > 1e6 ? ` (${mb(p.sent * p.size)} / ${mb(p.size)} MB)` : ""), value: p.sent };
+    return p.work ? { text: `${t("working")} ${pct(p.work.progress)}`, value: p.work.progress } : { text: t("reading"), value: undefined };
+  }
+  function unpick(p: Pending) { dropped.current.add(p.key); p.stop.abort(); const f = p.info ?? p.work; if (f) void api("/files/" + f.id, "DELETE").catch(() => {}); setPending(x => x.filter(y => y !== p && y.key !== p.key)); }
   async function remove(c: Conv) {
     if (!confirm(t("confirmDeleteChat"))) return;
     try { if (unsaved.current?.id === c.id) unsaved.current = null; await api("/conversations/" + c.id, "DELETE"); setConvs(x => x.filter(y => y.id !== c.id)); if (c.id === id) nav("/sohbet"); } catch (e) { problem(e); }
@@ -213,7 +219,7 @@ export default function ChatPage() {
       </div>
       <form className={"composer" + (drag ? " drag" : "")} onSubmit={send}>
         {error && <p className="error" role="alert">{err(error)}</p>}
-        {!!pending.length && <div className="files">{pending.map(p => <span className="chip" key={p.key}>{p.info?.kind === "image" && <img src={"/api/files/" + p.info.id} alt="" />}{p.name}{!p.info ? ` · ${p.work ? `${t("working")} ${p.work.progress.toLocaleString(lang, { style: "percent" })}` : t("reading")}` : p.info.truncated ? ` (${t("fileCut")})` : ""}{<button type="button" onClick={() => unpick(p)} aria-label={t("removeFile") + ": " + p.name}><Icon d="M7 7l10 10M17 7 7 17" /></button>}</span>)}</div>}
+        {!!pending.length && <div className="files">{pending.map(p => <span className="chip" key={p.key}>{p.info?.kind === "image" && <img src={"/api/files/" + p.info.id} alt="" />}{p.info ? p.name + (p.info.truncated ? ` (${t("fileCut")})` : "") : <span className="load"><span>{p.name}</span><small>{status(p).text}</small><progress value={status(p).value} aria-label={`${p.name}: ${status(p).text}`} /></span>}{<button type="button" onClick={() => unpick(p)} aria-label={t("removeFile") + ": " + p.name}><Icon d="M7 7l10 10M17 7 7 17" /></button>}</span>)}</div>}
         <textarea ref={box} rows={1} value={text} maxLength={60000} placeholder={t("placeholder")} aria-label={t("placeholder")} autoFocus={matchMedia("(pointer: fine)").matches} onChange={e => setText(e.target.value)}
           onPaste={e => { if (e.clipboardData.files.length) { e.preventDefault(); void add([...e.clipboardData.files]); } }}
           onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && matchMedia("(pointer: fine)").matches) { e.preventDefault(); void send(); } }} />

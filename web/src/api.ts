@@ -19,6 +19,19 @@ export async function api<T>(path: string, method = "GET", body?: unknown): Prom
   const r = await fetch("/api" + path, { method, body: form ? body : body === undefined ? undefined : JSON.stringify(body), headers: form || body === undefined ? {} : { "Content-Type": "application/json" } });
   return (await check(r)).json();
 }
+/** fetch yükleme ilerlemesini bildirmediği için XMLHttpRequest. */
+export function upload<T>(path: string, body: FormData, signal: AbortSignal, on: (sent: number) => void) {
+  return new Promise<T>((resolve, reject) => {
+    const x = new XMLHttpRequest(), stop = () => x.abort();
+    x.open("POST", "/api" + path);
+    x.upload.onprogress = e => { if (e.lengthComputable) on(e.loaded / e.total); };
+    x.upload.onload = () => on(1);
+    x.onload = () => { check(new Response(x.responseText, { status: x.status })).then(r => r.json()).then(resolve, reject); };
+    x.onerror = x.onabort = () => reject(new ApiError("generic", 0));
+    x.onloadend = () => signal.removeEventListener("abort", stop);
+    signal.addEventListener("abort", stop); x.send(body);
+  });
+}
 export async function download(path: string, name: string) {
   const url = URL.createObjectURL(await (await check(await fetch("/api" + path))).blob());
   const a = Object.assign(document.createElement("a"), { href: url, download: name });

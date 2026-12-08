@@ -26,27 +26,48 @@ export function useData<D>(path: string, every = 0) {
   return { data, error, fail, setError, reload: () => setN(x => x + 1) };
 }
 
-type Dash = { step: number; fields: string[]; points: (number | null)[][]; now: (number | null)[] | null; totals: Partial<Record<"vram_used" | "vram_total" | "ram_used" | "ram_total" | "waiting", number | null>>; counts: Record<"members" | "waiting" | "online" | "answers" | "tokens", number> };
-type Span = "hour" | "day" | "week";
+type Dash = { step: number; fields: string[]; points: (number | null)[][]; counts: Record<"members" | "waiting" | "online" | "answers" | "tokens", number> };
+type Live = { fields: string[]; points: (number | null)[][]; totals: Partial<Record<"vram_used" | "vram_total" | "ram_used" | "ram_total" | "waiting", number | null>> };
+type Span = "live" | "hour" | "day" | "week";
+const WINDOW = 120;
+/** Saniyelik ölçümler: yalnızca yeni noktalar istenir, sekme gizliyken durur. */
+function useLive() {
+  const { setUser } = useSession(), [s, setS] = useState<Live & { ok: boolean }>();
+  useEffect(() => {
+    let on = true, timer = 0, last = 0;
+    const tick = async () => {
+      const began = performance.now();
+      if (!document.hidden) try {
+        const r = await api<Live>("/admin/live?after=" + last); if (!on) return;
+        if (r.points.length) last = r.points[r.points.length - 1][0]!;
+        setS(o => ({ ...r, ok: true, points: [...(o?.points ?? []), ...r.points].filter(p => p[0]! > last - WINDOW - 15) }));
+      } catch (e) { if (!on) return; if (codeOf(e) === "unauthorized") return setUser(null); setS(o => o && { ...o, ok: false }); }
+      timer = window.setTimeout(tick, Math.max(250, 1000 - (performance.now() - began)));
+    };
+    void tick(); return () => { on = false; clearTimeout(timer); };
+  }, []);
+  return s;
+}
 function Dashboard() {
-  const { a, err, lang, num, pct, bytes } = useAdmin(), [span, setSpan] = useState<Span>("hour"), [table, setTable] = useState(false);
-  const { data: d, error } = useData<Dash>("/dashboard?span=" + span, span === "hour" ? 10_000 : 60_000);
-  const to = Date.now() / 1000, from = to - { hour: 3600, day: 86400, week: 604800 }[span];
-  const clock = (t: number) => new Date(t * 1000).toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" }), date = (t: number) => new Date(t * 1000).toLocaleDateString(lang, { day: "numeric", month: "short" });
-  const full = (t: number) => (span === "hour" ? clock(t) : `${date(t)} ${clock(t)}`), col = (k: string) => d ? d.fields.indexOf(k) + 1 : 0;
+  const { a, err, lang, num, pct, bytes } = useAdmin(), [span, setSpan] = useState<Span>("live"), [table, setTable] = useState(false);
+  const { data: base, error } = useData<Dash>("/dashboard?span=" + (span === "live" ? "hour" : span), 10_000), live = useLive(), isLive = span === "live";
+  const now = live?.points[live.points.length - 1], totals = live?.totals ?? {}, d = base && (isLive ? { ...base, step: 1, points: live?.points ?? [] } : base);
+  const to = now?.[0] ?? Date.now() / 1000, from = to - { live: WINDOW, hour: 3600, day: 86400, week: 604800 }[span];
+  const clock = (t: number) => new Date(t * 1000).toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit", ...(isLive && { second: "2-digit" }) }), date = (t: number) => new Date(t * 1000).toLocaleDateString(lang, { day: "numeric", month: "short" });
+  const full = (t: number) => (isLive || span === "hour" ? clock(t) : `${date(t)} ${clock(t)}`), col = (k: string) => d ? d.fields.indexOf(k) + 1 : 0;
   const pair = (u?: number | null, v?: number | null) => (u && v ? `${bytes(u)} / ${bytes(v)}` : "");
   const top = d ? nice(Math.max(50, ...d.points.map(p => p[col("speed")] ?? 0))) : 100;
   const cards = [
-    { k: "gpu", max: 100, f: (v: number) => pct(v), note: d?.now ? a.running.replace("{a}", num(d.now[col("running")] ?? 0)).replace("{b}", num(d.totals.waiting ?? 0)) : "" },
-    { k: "cpu", max: 100, f: (v: number) => pct(v), note: "" }, { k: "ram", max: 100, f: (v: number) => pct(v), note: pair(d?.totals.ram_used, d?.totals.ram_total) },
-    { k: "vram", max: 100, f: (v: number) => pct(v), note: pair(d?.totals.vram_used, d?.totals.vram_total), title: a.vramNote }, { k: "temp", max: 100, f: (v: number) => num(v) + " °C", note: "" }, { k: "speed", max: top, f: (v: number) => num(v), unit: " token/s", note: "" },
+    { k: "gpu", max: 100, f: (v: number) => pct(v), note: now && d ? a.running.replace("{a}", num(now[col("running")] ?? 0)).replace("{b}", num(totals.waiting ?? 0)) : "" },
+    { k: "cpu", max: 100, f: (v: number) => pct(v), note: "" }, { k: "ram", max: 100, f: (v: number) => pct(v), note: pair(totals.ram_used, totals.ram_total) },
+    { k: "vram", max: 100, f: (v: number) => pct(v), note: pair(totals.vram_used, totals.vram_total), title: a.vramNote }, { k: "temp", max: 100, f: (v: number) => num(v) + " °C", note: "" }, { k: "speed", max: top, f: (v: number) => num(v), unit: " token/s", note: "" },
   ] as { k: "gpu" | "cpu" | "ram" | "vram" | "temp" | "speed"; max: number; f(v: number): string; unit?: string; note: string; title?: string }[];
   const every = d ? Math.max(1, Math.ceil(d.points.length / 60)) : 1;
   return <><h1>{a.dashboard}</h1>{error && <p className="error" role="alert">{err(error)}</p>}
     {d && <dl className="counts">{([["members", d.counts.members], ["waiting", d.counts.waiting], ["online", d.counts.online], ["answers24", d.counts.answers], ["tokens24", d.counts.tokens]] as const).map(([k, v]) => <div key={k}><dt>{a[k]}</dt><dd>{k === "waiting" && v ? <Link to="/yonetim/kullanicilar?durum=bekleyen">{num(v)}</Link> : num(v)}</dd></div>)}</dl>}
-    <div className="filters"><Segments<Span> label={a.range} value={span} options={[["hour", a.hour], ["day", a.day], ["week", a.week]]} onChange={setSpan} /><button className="btn" aria-pressed={table} onClick={() => setTable(!table)}>{table ? a.asChart : a.asTable}</button></div>
+    <div className="filters"><Segments<Span> label={a.range} value={span} options={[["live", a.live], ["hour", a.hour], ["day", a.day], ["week", a.week]]} onChange={setSpan} /><button className="btn" aria-pressed={table} onClick={() => setTable(!table)}>{table ? a.asChart : a.asTable}</button>{live && <span className={"pulse" + (live.ok ? "" : " off")} role="status">{live.ok ? a.ticking : a.paused}</span>}</div>
     {!d ? !error && <p className="small">{a.loading}</p> : table ? <div className="scroll"><table className="data"><thead><tr><th>{a.time}</th>{cards.map(c => <th key={c.k}>{a[c.k]}</th>)}</tr></thead><tbody>{d.points.filter((_, i) => (d.points.length - 1 - i) % every === 0).reverse().map(p => <tr key={p[0]}><td>{full(p[0]!)}</td>{cards.map(c => { const v = p[col(c.k)]; return <td key={c.k}>{v === null ? "" : c.f(v) + (c.unit ?? "")}</td>; })}</tr>)}</tbody></table></div>
-      : <div className="charts">{cards.map(c => { const v = d.now?.[col(c.k)]; return <section key={c.k}><header><h2>{a[c.k]}</h2><p className="figure">{v == null ? a.none : c.f(v)}{v != null && c.unit && <span>{c.unit}</span>}</p></header>
+      : <div className="charts">{cards.map(c => { const v = now?.[col(c.k)]; return <section key={c.k}><header><h2>{a[c.k]}</h2><p className="figure">{v == null ? a.none : c.f(v)}{v != null && c.unit && <span>{c.unit}</span>}</p></header>
         <TimeChart label={a[c.k]} points={d.points.map(p => [p[0]!, p[col(c.k)]])} max={c.max} step={d.step} from={from} to={to} format={c.f} time={full} tick={span === "week" ? date : clock} /><p className="small" title={c.title}>{c.note || " "}</p></section>; })}</div>}</>;
 }
 
@@ -62,6 +83,6 @@ export default function AdminPage() {
     <nav aria-label={t("admin")}><div className="side-top"><Logo /><button className="icon-btn close" onClick={() => setOpen(false)} aria-label={a.close}><Icon d="M6 6l12 12M18 6 6 18" /></button></div>
       {MENU.map(([to, key, d]) => <NavLink key={key} to={"/yonetim" + (to && "/" + to)} end={!to}><Icon d={d} />{a[key]}</NavLink>)}
       <Link className="back" to="/sohbet"><Icon d="M15 5l-7 7 7 7" />{t("toChat")}</Link></nav>
-    <main><Routes><Route index element={<Dashboard />} /><Route path="kullanicilar" element={<UserList />} /><Route path="kullanicilar/:id" element={<UserDetail />} /><Route path="paketler" element={<Packages />} /><Route path="sunucu" element={<Server />} /><Route path="islemler" element={<Processes />} /><Route path="kurallar" element={<Rules />} /><Route path="kasa" element={<Cash />} /><Route path="*" element={<Navigate to="/yonetim" replace />} /></Routes></main>
+    <main><Routes><Route index element={<Dashboard />} /><Route path="kullanicilar" element={<UserList />} /><Route path="kullanicilar/:id" element={<UserDetail />} /><Route path="paketler/:id?" element={<Packages />} /><Route path="sunucu" element={<Server />} /><Route path="islemler" element={<Processes />} /><Route path="kurallar" element={<Rules />} /><Route path="kasa" element={<Cash />} /><Route path="*" element={<Navigate to="/yonetim" replace />} /></Routes></main>
   </div>;
 }
