@@ -31,6 +31,10 @@ Güncellemede yalnızca `./deploy/deploy.sh` yeterlidir. Model ayarı değişirs
 
 `https://hurzeka.com/yonetim`: sistem yükü, üye başına kullanım, engelleme. Yetki vermek için `./deploy/admin.sh` (geri almak için `./deploy/admin.sh remove`).
 
+## Mail
+
+Metinler `server/mail.py`, gönderim `hurzeka-mail` servisi (`server/mailer.py`). Google Workspace SMTP geçişi sunucunun IP adresine izin verir, parola yoktur: **sunucu bırakılırsa Google Yönetici konsolundaki IP izni silinmelidir.** IP değişirse orada da güncellenmelidir.
+
 Word, PowerPoint, Excel ve PDF üretimi `server/office.py` içindedir: model Markdown yazar, sunucu dosyaya çevirir.
 
 ## Test ve günlükler
@@ -38,5 +42,5 @@ Word, PowerPoint, Excel ve PDF üretimi `server/office.py` içindedir: model Mar
 ```bash
 .venv/bin/python tests/e2e.py    # uçtan uca
 .venv/bin/python tests/stop.py   # yanıtı durdurma
-journalctl -u hurzeka-web -u hurzeka-llm -f
+journalctl -u hurzeka-web -u hurzeka-llm -u hurzeka-mail -f
 ```

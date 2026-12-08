@@ -6,9 +6,9 @@ import { usePrefs } from "./i18n";
 import { Logo, PrefButtons, useSession } from "./main";
 
 export default function Auth({ mode }: { mode: "login" | "register" }) {
-  const { t, err } = usePrefs();
+  const { t, err, lang } = usePrefs();
   const { user, setUser } = useSession();
-  const [error, setError] = useState(""), [busy, setBusy] = useState(false), [pending, setPending] = useState(false);
+  const [error, setError] = useState(""), [busy, setBusy] = useState(false), [pending, setPending] = useState<"" | "mail" | "mailAgain" | "admin">("");
   const [captcha, setCaptcha] = useState<Solved | null>(null), [round, setRound] = useState(0);
   const reg = mode === "register";
   if (user) return <Navigate to="/sohbet" replace />;
@@ -18,12 +18,12 @@ export default function Auth({ mode }: { mode: "login" | "register" }) {
     const f = new FormData(e.currentTarget), body = { email: f.get("email"), password: f.get("password"), captcha };
     setBusy(true); setError("");
     try {
-      if (reg) { await api("/register", "POST", { ...body, name: f.get("name"), adult_and_terms: f.get("ok") === "on" }); setPending(true); }
+      if (reg) { await api("/register", "POST", { ...body, name: f.get("name"), adult_and_terms: f.get("ok") === "on", lang }); setPending("mail"); }
       else setUser(await api<User>("/login", "POST", body));
-    } catch (x) { if (codeOf(x) === "pending") setPending(true); else setError(codeOf(x)); setCaptcha(null); setRound(r => r + 1); setBusy(false); }
+    } catch (x) { if (codeOf(x) === "pending") setPending("admin"); else if (codeOf(x) === "unverified") setPending("mailAgain"); else setError(codeOf(x)); setCaptcha(null); setRound(r => r + 1); setBusy(false); }
   }
   const top = <header className="top"><Logo /><nav><PrefButtons /></nav></header>;
-  if (pending) return <div className="page">{top}<main className="auth" role="status"><h1>{t("pendingTitle")}</h1><p>{t(reg ? "pendingNew" : "pendingLogin")}</p><Link className="btn" to="/">{t("back")}</Link></main></div>;
+  if (pending) return <div className="page">{top}<main className="auth" role="status"><h1>{t(pending === "admin" ? "pendingTitle" : "checkMail")}</h1><p>{t(pending === "admin" ? "pendingLogin" : pending === "mail" ? "pendingNew" : "pendingMail")}</p><Link className="btn" to="/">{t("back")}</Link></main></div>;
   return <div className="page">{top}
     <main className="auth"><h1>{t(reg ? "registerTitle" : "loginTitle")}</h1>
       <form onSubmit={submit}>
@@ -36,6 +36,7 @@ export default function Auth({ mode }: { mode: "login" | "register" }) {
         <button className="btn primary big" disabled={busy}>{t(mode)}</button>
         {reg && <p className="small">{t("approvalNote")}</p>}
       </form>
+      {!reg && <p><Link to="/parolami-unuttum">{t("forgot")}</Link></p>}
       <p>{t(reg ? "haveAccount" : "noAccount")} <Link to={reg ? "/giris" : "/kayit"}>{t(reg ? "login" : "register")}</Link></p>
     </main></div>;
 }

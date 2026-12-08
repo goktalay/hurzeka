@@ -13,6 +13,10 @@ class Settings(BaseSettings):
     origins: str = "https://hurzeka.com,https://www.hurzeka.com"
     cookie_secure: bool = True
     session_days: int = 30
+    site: str = "https://hurzeka.com"
+    smtp_host: str = "smtp-relay.gmail.com"  # sunucu IP adresiyle yetkili, parola yok
+    mail_from: str = "register@hurzeka.com"
+    mails_per_day: int = 1500  # Google sınırının altında kalır
     stt_url: str = "http://127.0.0.1:8002"
     max_file_mb: int = 25
     max_files: int = 6

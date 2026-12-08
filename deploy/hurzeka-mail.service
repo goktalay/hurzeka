@@ -1,0 +1,26 @@
+[Unit]
+Description=Hurzeka mail gonderimi
+After=network-online.target postgresql.service hurzeka-web.service
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+User=hurzeka-mail
+WorkingDirectory=/opt/hurzeka
+Environment=HOME=/tmp HZ_DATABASE_URL=postgresql:///hurzeka?host=/var/run/postgresql
+ExecStart=/opt/hurzeka/.venv/bin/python -m server.mailer
+Restart=always
+RestartSec=10
+MemoryMax=512M
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+InaccessiblePaths=/nvme0n1-disk
+CapabilityBoundingSet=
+# Google gecisi yalnizca sunucunun IPv4 adresine izin verir.
+RestrictAddressFamilies=AF_UNIX AF_INET
+
+[Install]
+WantedBy=multi-user.target

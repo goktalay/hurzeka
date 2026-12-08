@@ -24,6 +24,12 @@ def sql(q):
     return subprocess.run(["sudo", "-u", "postgres", "psql", "hurzeka", "-qtAc", q], check=True, capture_output=True, text=True).stdout.strip()
 
 
+def link(mail, kind):
+    """Kuyruktaki son maildeki anahtar. example.com adreslerine gerçek gönderim yapılmaz."""
+    body = sql(f"select body from mails where rcpt='{mail}' order by id desc limit 1")
+    return body.split(f"/{kind}#")[1].split()[0]
+
+
 async def solve(c):
     p = (await c.get("/api/captcha")).json()
     n = next(i for i in range(p["max"]) if hashlib.sha256(f"{p['salt']}{i}".encode()).hexdigest() == p["challenge"])
@@ -43,7 +49,16 @@ async def member(ip, checks=False):
     if checks:
         ok("kayıt oturum açmıyor", "set-cookie" not in r.headers)
         ok("captcha tek kullanımlık", (await c.post("/api/login", json={"email": mail, "password": PW, "captcha": cap})).json()["detail"] == "bad_captcha")
+        ok("doğrulamasız giriş yok", (await c.post("/api/login", json={"email": mail, "password": PW, "captcha": await solve(c)})).json()["detail"] == "unverified")
+        tok = link(mail, "dogrula")
+        ok("geçersiz bağlantı", (await c.post("/api/verify", json={"token": "x" * 43})).json()["detail"] == "bad_link")
+        # Yöneticilere test bildirimi gitmesin diye doğrulama sırasında hesap onaylı tutulur.
+        sql(f"update users set approved=true where email='{mail}'")
+        ok("e-posta doğrulama", (await c.post("/api/verify", json={"token": tok})).status_code == 200 and sql(f"select email_verified from users where email='{mail}'") == "t")
+        ok("bağlantı tek kullanımlık", (await c.post("/api/verify", json={"token": tok})).status_code == 400)
+        sql(f"update users set approved=false where email='{mail}'")
         ok("onaysız giriş yok", (await c.post("/api/login", json={"email": mail, "password": PW, "captcha": await solve(c)})).json()["detail"] == "pending")
+        ok("doğrulanmış adres alınamaz", (await c.post("/api/register", json={**body, "captcha": await solve(c)})).status_code == 409)
     sql(f"update users set approved=true where email='{mail}'")
     r = await c.post("/api/login", json={"email": mail, "password": PW, "captcha": await solve(c)})
     assert r.status_code == 200, r.text
@@ -127,6 +142,13 @@ async def main():
             ok(f"{plan}: yenilendi", x["tokens"] == full and sql(f"select renews_at>now() and renews_at<=now()+p.period from users u join plans p on p.id=u.plan where email='{b.mail}'") == "t", x["renews_at"])
         await ask(b, "Selam"); ok("token düşüyor", 0 < (await bal()).json()["tokens"] < full)
         sql(f"update users set plan=null, renews_at=null, token_balance=0 where email='{b.mail}'")
+        f1, f2 = [await b.post("/api/forgot", json={"email": m, "captcha": await solve(b)}) for m in (b.mail, "test-yok@example.com")]
+        ok("parola isteği hesabı belli etmiyor", f1.status_code == f2.status_code == 200 and f1.text == f2.text and sql("select count(*) from mails where rcpt='test-yok@example.com'") == "0")
+        tok = link(b.mail, "parola-yenile")
+        ok("sıfırlama anahtarı doğrulamada geçmez", (await b.post("/api/verify", json={"token": tok})).status_code == 400)
+        ok("parola yenileme", (await b.post("/api/reset", json={"token": tok, "password": PW})).status_code == 200 and (await b.post("/api/reset", json={"token": tok, "password": PW})).status_code == 400)
+        ok("eski oturum kapandı", (await b.get("/api/me")).status_code == 401)
+        x = await b.post("/api/login", json={"email": b.mail, "password": PW, "captcha": await solve(b)}); b.headers["Cookie"] = x.headers["set-cookie"].split(";")[0]; b.cookies.clear()
         ok("yönetim uçları kapalı", all([(await a.post(f"/api/admin/users/00000000-0000-0000-0000-000000000000/{x}", json={"amount": 1, "plan": None})).status_code == 404 for x in ("approve", "tokens", "reject", "plan")]))
         with tempfile.TemporaryDirectory() as t:
             subprocess.run(f"espeak-ng -v tr -s 140 -w {t}/a.wav 'Merhaba, bugün hava çok güzel. İstanbul Boğazı nerede?' && ffmpeg -v error -i {t}/a.wav -c:a libopus {t}/a.webm && ffmpeg -v error -i {t}/a.wav -c:a aac {t}/a.mp4 && ffmpeg -v error -f lavfi -i anullsrc=r=16000 -t 3 {t}/s.webm", shell=True, check=True)
@@ -149,6 +171,7 @@ async def main():
     finally:
         for c in (a, b): r = await c.post("/api/account/delete", json={"password": PW})
         ok("hesap silme", r.status_code == 200 and (await b.get("/api/me")).status_code == 401)
+    sql("delete from mails where rcpt like 'test-%@example.com'")
     sys.exit(bool(bad))
 
 asyncio.run(main())

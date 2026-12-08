@@ -7,7 +7,7 @@ import { Logo, PrefButtons, useSession } from "./main";
 type N = number | null;
 const PLANS = ["daily", "weekly", "monthly"] as const;
 type PlanId = (typeof PLANS)[number];
-type Row = { id: string; email: string; name: string; active: boolean; is_admin: boolean; approved: boolean; token_balance: number; plan: PlanId | null; renews_at: string | null; created_at: string; last_seen: string | null; answers: number; answers_24h: number; tokens: number; tokens_24h: number; seconds_24h: number; chats: number; storage: number; running: number };
+type Row = { id: string; email: string; name: string; active: boolean; is_admin: boolean; approved: boolean; email_verified: boolean; token_balance: number; plan: PlanId | null; renews_at: string | null; created_at: string; last_seen: string | null; answers: number; answers_24h: number; tokens: number; tokens_24h: number; seconds_24h: number; chats: number; storage: number; running: number };
 type Data = { users: Row[]; plans: Record<PlanId, number>; system: { gpu: { util: N; temp: N; power: N; mem_used: N; mem_total: N }; model: { running: N; waiting: N; tokens_per_s: N }; cpu: number; cores: number; ram_used: number; ram_total: number; disk_used: number; disk_total: number } };
 
 export default function AdminPage() {
@@ -48,7 +48,7 @@ export default function AdminPage() {
   const rows = data?.users.filter(u => u.approved && (u.name + " " + u.email).toLocaleLowerCase(lang).includes(needle)) ?? [];
   return <div className="page"><header className="top"><Logo /><nav><PrefButtons /><Link className="btn" to="/sohbet">{t("toChat")}</Link></nav></header>
     <main className="admin"><h1>{t("admin")}</h1>{error && <p className="error" role="alert">{err(error)}</p>}
-      {!!waiting.length && <section><h2>{t("waitingMembers")} ({num(waiting.length)})</h2><ul className="waiting">{waiting.map(u => <li key={u.id}><span>{u.name}<small>{u.email}</small><small>{time(u.created_at)}</small></span><button className="btn" onClick={() => { if (confirm(t("confirmReject").replace("{name}", u.name))) void post(`users/${u.id}/reject`); }}>{t("reject")}</button><button className="btn primary" onClick={() => post(`users/${u.id}/approve`)}>{t("approve")}</button></li>)}</ul></section>}
+      {!!waiting.length && <section><h2>{t("waitingMembers")} ({num(waiting.length)})</h2><ul className="waiting">{waiting.map(u => <li key={u.id}><span>{u.name}<small>{u.email}</small><small>{time(u.created_at)}{!u.email_verified && <> · {t("notVerified")}</>}</small></span><button className="btn" onClick={() => { if (confirm(t("confirmReject").replace("{name}", u.name))) void post(`users/${u.id}/reject`); }}>{t("reject")}</button><button className="btn primary" onClick={() => post(`users/${u.id}/approve`)}>{t("approve")}</button></li>)}</ul></section>}
       {s && <section><h2>{t("system")}</h2><dl className="stats">{([
         ["gpu", or(s.gpu.util, pct)], ["temp", or(s.gpu.temp, v => num(v) + " °C")], ["power", or(s.gpu.power, v => num(v) + " W")],
         ["vram", s.gpu.mem_used === null || s.gpu.mem_total === null ? t("unknown") : `${gb(s.gpu.mem_used)} / ${gb(s.gpu.mem_total)} GB`],

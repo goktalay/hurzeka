@@ -23,7 +23,7 @@ from fastapi import Depends, FastAPI, File, HTTPException, Request, Response, Up
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse
 from pydantic import BaseModel, EmailStr, Field
 
-from . import admin, captcha, guard, office
+from . import admin, captcha, guard, mail, office
 from .config import cfg
 
 log = logging.getLogger("hurzeka")
@@ -67,6 +67,9 @@ async def cleanup(app):
             db = app.state.db
             await db.execute("DELETE FROM sessions WHERE expires_at < now()")
             await db.execute("DELETE FROM events WHERE at < now() - interval '1 day'")
+            await db.execute("DELETE FROM links WHERE expires_at < now()")
+            await db.execute("DELETE FROM mails WHERE created_at < now() - interval '1 day'")
+            await db.execute("DELETE FROM users WHERE NOT email_verified AND NOT approved AND NOT is_admin AND created_at < now() - interval '7 days'")
             # Gönderilmemiş yüklemeler bir gün sonra silinir.
             await drop_files(await db.fetch(
                 "DELETE FROM files WHERE message_id IS NULL AND created_at < now() - interval '1 day' RETURNING id"))
@@ -119,6 +122,38 @@ async def limit(key: str, count: int, window: str):
         if n >= count:
             raise fail(429, "rate_limited")
         await c.execute("INSERT INTO events(key) VALUES($1)", key)
+
+
+async def within(key: str, count: int, window: str) -> bool:
+    try:
+        await limit(key, count, window)
+        return True
+    except HTTPException:
+        return False
+
+
+async def mail_allowed(email: str) -> bool:
+    """Bir adres mail yağmuruna tutulamasın, toplam gönderim Google sınırını aşmasın."""
+    return await within("mail:" + email, 4, "1 hour") and await within("mail-all", cfg.mails_per_day, "1 day")
+
+
+async def queue_mail(db, to: str, kind: str, lang: str, **data):
+    await db.execute("INSERT INTO mails(rcpt,subject,body,html) VALUES($1,$2,$3,$4)", to, *mail.render(kind, lang, **data))
+
+
+async def send_link(db, uid, email: str, kind: str, lang: str, hours: int):
+    """Yeni bağlantı gönderir; aynı türden eskiler geçersiz olur."""
+    token = secrets.token_urlsafe(32)
+    await db.execute("DELETE FROM links WHERE user_id=$1 AND kind=$2", uid, kind)
+    await db.execute("INSERT INTO links VALUES($1,$2,$3,now()+$4*interval '1 hour')", token_hash(token), uid, kind, hours)
+    await queue_mail(db, email, kind, lang, token=token)
+
+
+async def use_link(db, token: str, kind: str):
+    uid = await db.fetchval("DELETE FROM links WHERE token_hash=$1 AND kind=$2 AND expires_at>now() RETURNING user_id", token_hash(token), kind)
+    if not uid:
+        raise fail(400, "bad_link")
+    return uid
 
 
 def token_hash(t: str) -> str:
@@ -182,6 +217,7 @@ class Register(BaseModel):
     password: str = Field(min_length=10, max_length=200)
     adult_and_terms: bool
     captcha: Captcha
+    lang: Literal["tr", "en"] = "tr"
 
 
 class Login(BaseModel):
@@ -209,12 +245,70 @@ async def register(b: Register, request: Request):
         raise fail(400, "invalid")
     check_captcha(b.captcha)
     await limit("reg:" + client_ip(request), 5, "1 hour")
-    pw = await asyncio.to_thread(ph.hash, b.password)
-    try:
-        await app.state.db.execute("INSERT INTO users(email,name,pw_hash) VALUES($1,$2,$3)", b.email.lower(), b.name.strip(), pw)
-    except asyncpg.UniqueViolationError:
-        raise fail(409, "email_taken")
+    email, pw = b.email.lower(), await asyncio.to_thread(ph.hash, b.password)
+    if not await mail_allowed(email):
+        raise fail(429, "rate_limited")
+    async with app.state.db.acquire() as c, c.transaction():
+        # Doğrulanmamış başvuru adresi kilitlemez: aynı adresle yeniden başvurulabilir.
+        uid = await c.fetchval(
+            "INSERT INTO users(email,name,pw_hash,lang) VALUES($1,$2,$3,$4) ON CONFLICT (email) DO UPDATE "
+            "SET name=excluded.name, pw_hash=excluded.pw_hash, lang=excluded.lang, created_at=now(), terms_accepted_at=now() "
+            "WHERE NOT users.email_verified AND NOT users.approved AND users.active RETURNING id", email, b.name.strip(), pw, b.lang)
+        if not uid:
+            raise fail(409, "email_taken")
+        await send_link(c, uid, email, "verify", b.lang, 48)
     return {"pending": True}
+
+
+class Token(BaseModel):
+    token: str = Field(min_length=20, max_length=100)
+
+
+@app.post("/api/verify")
+async def verify(b: Token, request: Request):
+    await limit("link:" + client_ip(request), 30, "1 hour")
+    async with app.state.db.acquire() as c, c.transaction():
+        uid = await use_link(c, b.token, "verify")
+        u = await c.fetchrow("UPDATE users SET email_verified=true WHERE id=$1 RETURNING name, approved", uid)
+        admins = [] if u["approved"] else await c.fetch("SELECT email, lang FROM users WHERE is_admin AND active")
+        if admins and await within("mail-admins", 10, "1 hour"):
+            for a in admins:
+                await queue_mail(c, a["email"], "applied", a["lang"], name=u["name"])
+    return {"approved": u["approved"]}
+
+
+class Forgot(BaseModel):
+    email: EmailStr
+    captcha: Captcha
+    lang: Literal["tr", "en"] = "tr"
+
+
+@app.post("/api/forgot")
+async def forgot(b: Forgot, request: Request):
+    """Adresin kayıtlı olup olmadığını belli etmemek için yanıt hep aynıdır."""
+    check_captcha(b.captcha)
+    await limit("forgot:" + client_ip(request), 10, "1 hour")
+    email = b.email.lower()
+    uid = await app.state.db.fetchval("SELECT id FROM users WHERE email=$1 AND active AND (approved OR email_verified)", email)
+    if uid and await mail_allowed(email):
+        async with app.state.db.acquire() as c, c.transaction():
+            await send_link(c, uid, email, "reset", b.lang, 1)
+    return {}
+
+
+class Reset(Token):
+    password: str = Field(min_length=10, max_length=200)
+
+
+@app.post("/api/reset")
+async def reset(b: Reset, request: Request):
+    await limit("link:" + client_ip(request), 30, "1 hour")
+    pw = await asyncio.to_thread(ph.hash, b.password)
+    async with app.state.db.acquire() as c, c.transaction():
+        uid = await use_link(c, b.token, "reset")
+        await c.execute("UPDATE users SET pw_hash=$2, email_verified=true WHERE id=$1", uid, pw)
+        await c.execute("DELETE FROM sessions WHERE user_id=$1", uid)
+    return {}
 
 
 @app.post("/api/login")
@@ -231,7 +325,12 @@ async def login(b: Login, request: Request, response: Response):
     if not u:
         raise fail(401, "bad_credentials")
     if not u["approved"]:
-        raise fail(403, "pending")
+        if u["email_verified"]:
+            raise fail(403, "pending")
+        if await mail_allowed(email):  # bağlantı kaybolduysa yenisi gider
+            async with app.state.db.acquire() as c, c.transaction():
+                await send_link(c, u["id"], email, "verify", u["lang"], 48)
+        raise fail(403, "unverified")
     await start_session(response, u["id"])
     return public(await renewed(u))
 
@@ -291,6 +390,7 @@ async def change_password(b: NewPassword, request: Request, u=Depends(current_us
     except VerificationError:
         raise fail(403, "wrong_password")
     await app.state.db.execute("UPDATE users SET pw_hash=$2 WHERE id=$1", u["id"], await asyncio.to_thread(ph.hash, b.new))
+    await app.state.db.execute("DELETE FROM links WHERE user_id=$1", u["id"])
     await drop_other_sessions(request, u["id"])
     return {}
 
@@ -691,8 +791,11 @@ async def admin_overview(_=Depends(admin_user)):
 
 @app.post("/api/admin/users/{uid}/approve")
 async def admin_approve(uid: UUID, _=Depends(admin_user)):
-    if not await app.state.db.fetchval("UPDATE users SET approved=true WHERE id=$1 RETURNING 1", uid):
-        raise fail(404, "not_found")
+    async with app.state.db.acquire() as c, c.transaction():
+        u = await c.fetchrow("UPDATE users SET approved=true WHERE id=$1 AND NOT approved RETURNING email, lang", uid)
+        if not u:
+            raise fail(404, "not_found")
+        await queue_mail(c, u["email"], "approved", u["lang"])
     return {}
 
 

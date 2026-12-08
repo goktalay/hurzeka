@@ -13,6 +13,33 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS last_seen timestamptz;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS approved boolean NOT NULL DEFAULT true;
 ALTER TABLE users ALTER COLUMN approved SET DEFAULT false;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS token_balance bigint NOT NULL DEFAULT 200000;
+-- approved ile aynı yöntem: eski üyeler doğrulanmış sayılır.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified boolean NOT NULL DEFAULT true;
+ALTER TABLE users ALTER COLUMN email_verified SET DEFAULT false;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS lang text NOT NULL DEFAULT 'tr';
+-- Maillerdeki tek kullanımlık bağlantılar; yalnızca özeti saklanır.
+CREATE TABLE IF NOT EXISTS links (
+  token_hash text PRIMARY KEY,
+  user_id uuid NOT NULL REFERENCES users ON DELETE CASCADE,
+  kind text NOT NULL,
+  expires_at timestamptz NOT NULL
+);
+-- Gönderim kuyruğu; satır gönderilince silinir.
+CREATE TABLE IF NOT EXISTS mails (
+  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  rcpt text NOT NULL,
+  subject text NOT NULL,
+  body text NOT NULL,
+  html text NOT NULL,
+  tries int NOT NULL DEFAULT 0,
+  next_try timestamptz NOT NULL DEFAULT now(),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname='hurzeka-mail') THEN
+    GRANT SELECT, UPDATE, DELETE ON mails TO "hurzeka-mail";
+  END IF;
+END $$;
 -- Yenilenen paketler. Token miktarı yönetim panelinden değişir. Paketi olmayan üye (plan NULL) sınırsızdır.
 CREATE TABLE IF NOT EXISTS plans (
   id text PRIMARY KEY,

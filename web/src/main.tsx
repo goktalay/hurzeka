@@ -7,6 +7,7 @@ import "./style.css";
 import { api, type User } from "./api";
 import { PrefsProvider, usePrefs } from "./i18n";
 import Auth from "./Auth";
+import { Forgot, Reset, Verify } from "./Recover";
 import Landing from "./Landing";
 import Legal from "./Legal";
 const ChatPage = lazy(() => import("./ChatPage"));
@@ -18,7 +19,7 @@ const Ctx = createContext<Session>(null!);
 export const useSession = () => useContext(Ctx);
 
 export function Logo() {
-  return <Link to="/" className="logo"><svg viewBox="0 0 32 32" aria-hidden="true"><g fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><path d="M9 5a13 13 0 0 0 0 22M23 5a13 13 0 0 1 0 22" /></g><circle cx="16" cy="16" r="5.5" fill="var(--accent)" /></svg>Hürzeka</Link>;
+  return <Link to="/" className="logo"><img src="/hurzeka.svg" alt="" width="30" height="30" />Hürzeka</Link>;
 }
 export function PrefButtons() {
   const { lang, theme, t, toggleLang, toggleTheme } = usePrefs();
@@ -49,6 +50,9 @@ function App() {
     <Route path="/" element={<Landing />} />
     <Route path="/giris" element={<Auth mode="login" key="l" />} />
     <Route path="/kayit" element={<Auth mode="register" key="r" />} />
+    <Route path="/dogrula" element={<Verify />} />
+    <Route path="/parolami-unuttum" element={<Forgot />} />
+    <Route path="/parola-yenile" element={<Reset />} />
     <Route path="/sohbet/:id?" element={<Guarded><ChatPage /></Guarded>} />
     <Route path="/ayarlar" element={<Guarded><SettingsPage /></Guarded>} />
     <Route path="/yonetim" element={<Guarded><AdminPage /></Guarded>} />
