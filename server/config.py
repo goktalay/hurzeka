@@ -1,0 +1,26 @@
+from pathlib import Path
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="HZ_", env_file=".env", extra="ignore")
+    database_url: str = "postgresql:///hurzeka"
+    llm_url: str = "http://127.0.0.1:8001/v1"
+    llm_key: str = "local"
+    llm_model: str = "hurzeka"
+    upload_dir: Path = Path("/nvme0n1-disk/hurzeka/uploads")
+    web_dir: Path = Path(__file__).parent.parent / "web" / "dist"
+    origins: str = "https://hurzeka.com,https://www.hurzeka.com"
+    cookie_secure: bool = True
+    session_days: int = 30
+    max_file_mb: int = 25
+    max_files: int = 6
+    user_storage_mb: int = 500
+    max_images: int = 12          # vLLM --limit-mm-per-prompt ile aynı olmalı
+    context_chars: int = 110_000  # geçmiş + belgeler için yaklaşık bütçe
+    max_tokens: int = 8192
+    messages_per_hour: int = 60
+    concurrent_per_user: int = 2
+
+
+cfg = Settings()

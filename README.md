@@ -1,0 +1,34 @@
+# Hürzeka
+
+[hurzeka.com](https://hurzeka.com): kendi sunucusunda çalışan, iki dilli (TR/EN), belge ve görsel destekli sohbet servisi.
+
+| Parça | Yer |
+|---|---|
+| Arayüz (React, Three.js) | `web/` |
+| API (FastAPI, PostgreSQL) | `server/` |
+| Yasal filtre | `server/guard.py` |
+| Belge ve görsel işleme | `server/extract.py` |
+| systemd servisleri, kurulum | `deploy/` |
+
+Model: `huihui-ai/Huihui-Qwen3.8-27B-abliterated` (Apache-2.0), vLLM ile FP8. Trafik Cloudflare Tunnel üzerinden gelir; web, model ve veritabanı yalnızca yerel adresi dinler.
+
+## Kurulum
+
+Ubuntu 24.04, NVIDIA sürücüsü, `postgresql nodejs(24) rsync python3-venv python3-dev gcc libreoffice-{writer,calc,impress}` gerekir.
+
+```bash
+python3 -m venv /nvme0n1-disk/hurzeka/vllm-env
+/nvme0n1-disk/hurzeka/vllm-env/bin/pip install vllm==0.34.0 "nvidia-cuda-nvcc==13.0.*" "nvidia-cuda-crt==13.0.*" "nvidia-nvvm==13.0.*"
+/nvme0n1-disk/hurzeka/vllm-env/bin/hf download huihui-ai/Huihui-Qwen3.8-27B-abliterated --local-dir /nvme0n1-disk/hurzeka/models/qwen3.8-27b
+./deploy/deploy.sh
+```
+
+Güncellemede yalnızca `./deploy/deploy.sh` yeterlidir. Model ayarı değişirse `sudo systemctl restart hurzeka-llm` (yaklaşık 5 dakika). Ayarlar `/etc/hurzeka.env` içindedir, seçenekler `server/config.py` dosyasında.
+
+## Test ve günlükler
+
+```bash
+.venv/bin/python tests/e2e.py    # uçtan uca
+.venv/bin/python tests/stop.py   # yanıtı durdurma
+journalctl -u hurzeka-web -u hurzeka-llm -f
+```

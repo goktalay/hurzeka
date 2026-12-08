@@ -1,0 +1,35 @@
+[Unit]
+Description=Hurzeka web ve API
+After=network-online.target postgresql.service
+Wants=hurzeka-llm.service
+RequiresMountsFor=/nvme0n1-disk
+
+[Service]
+User=hurzeka
+WorkingDirectory=/opt/hurzeka
+EnvironmentFile=/etc/hurzeka.env
+Environment=HOME=/tmp
+# Eşzamanlılık sayacı bellekte tutulduğu için tek işçi.
+ExecStart=/opt/hurzeka/.venv/bin/uvicorn server.main:app --host 127.0.0.1 --port 8000 --no-access-log --no-proxy-headers --timeout-graceful-shutdown 20
+Restart=always
+RestartSec=3
+MemoryMax=32G
+TasksMax=1000
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+CapabilityBoundingSet=
+# Yüklenen belgeler dışarıya bağlantı açamasın.
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+IPAddressDeny=any
+IPAddressAllow=localhost
+ReadWritePaths=/nvme0n1-disk/hurzeka/uploads
+
+[Install]
+WantedBy=multi-user.target

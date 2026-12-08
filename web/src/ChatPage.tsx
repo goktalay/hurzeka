@@ -1,0 +1,137 @@
+import { memo, useEffect, useRef, useState, type DragEvent, type FormEvent } from "react";
+import Markdown from "react-markdown";
+import { useNavigate, useParams } from "react-router-dom";
+import rehypeHighlight from "rehype-highlight";
+import remarkGfm from "remark-gfm";
+import { api, chat, codeOf, type FileInfo, type Msg } from "./api";
+import { usePrefs } from "./i18n";
+import { Logo, PrefButtons, useSession } from "./main";
+
+type Conv = { id: string; title: string };
+type Pending = { key: number; name: string; info?: FileInfo };
+let seq = 0;
+const Icon = ({ d }: { d: string }) => <svg viewBox="0 0 24 24" aria-hidden="true"><path d={d} /></svg>;
+
+// Modelin yazdığı uzak görseller yüklenmez: adres üzerinden veri sızdırılabilir.
+const Answer = memo(({ text }: { text: string }) => <div className="md"><Markdown remarkPlugins={[remarkGfm]} rehypePlugins={[[rehypeHighlight, { detect: false }]]} components={{
+  img: ({ alt }) => <em>{alt}</em>, a: ({ href, children }) => <a href={href} target="_blank" rel="noopener noreferrer nofollow">{children}</a>,
+  table: ({ children }) => <div className="scroll"><table>{children}</table></div>,
+}}>{text}</Markdown></div>);
+
+function Copy({ text }: { text: string }) {
+  const { t } = usePrefs(); const [ok, setOk] = useState(false);
+  return <button className="text-btn" onClick={() => navigator.clipboard.writeText(text).then(() => { setOk(true); setTimeout(() => setOk(false), 1500); }, () => {})}>{t(ok ? "copied" : "copy")}</button>;
+}
+
+export default function ChatPage() {
+  const { t, err } = usePrefs(), { user, setUser } = useSession(), nav = useNavigate(), { id } = useParams();
+  const [convs, setConvs] = useState<Conv[]>([]), [msgs, setMsgs] = useState<Msg[]>([]), [text, setText] = useState("");
+  const [pending, setPending] = useState<Pending[]>([]), [think, setThink] = useState(false), [busy, setBusy] = useState(false);
+  const [error, setError] = useState(""), [side, setSide] = useState(false), [drag, setDrag] = useState(false);
+  const abort = useRef<AbortController>(null), shown = useRef<string | undefined>(undefined), list = useRef<HTMLDivElement>(null), stick = useRef(true);
+  const picker = useRef<HTMLInputElement>(null), box = useRef<HTMLTextAreaElement>(null), dlg = useRef<HTMLDialogElement>(null);
+  const uploading = pending.some(p => !p.info);
+
+  const problem = (e: unknown) => { const c = codeOf(e); if (c === "unauthorized") setUser(null); else setError(c); };
+  useEffect(() => { api<Conv[]>("/conversations").then(setConvs, problem); return () => abort.current?.abort(); }, []);
+  useEffect(() => {
+    if (shown.current === id) return; // akış sırasında açılan yeni sohbet
+    abort.current?.abort(); shown.current = id; setMsgs([]); setError(""); stick.current = true;
+    if (id) { let live = true; api<Msg[]>("/conversations/" + id).then(m => live && setMsgs(m), e => { if (codeOf(e) === "not_found" || codeOf(e) === "invalid") nav("/sohbet", { replace: true }); else problem(e); }); return () => { live = false; }; }
+  }, [id]);
+  useEffect(() => { if (stick.current && list.current) list.current.scrollTop = list.current.scrollHeight; }, [msgs]);
+  useEffect(() => { const b = box.current!; b.style.height = "auto"; b.style.height = Math.min(b.scrollHeight, 220) + "px"; }, [text]);
+
+  async function add(files: File[]) {
+    setError("");
+    if (pending.length + files.length > 6) return setError("too_many_files");
+    await Promise.all(files.map(async f => {
+      const key = ++seq; setPending(p => [...p, { key, name: f.name }]);
+      try {
+        if (f.size > 25e6) throw Object.assign(new Error(), { big: true });
+        const fd = new FormData(); fd.append("file", f);
+        const info = await api<FileInfo>("/files", "POST", fd);
+        setPending(p => p.map(x => (x.key === key ? { ...x, info } : x)));
+      } catch (e) { setPending(p => p.filter(x => x.key !== key)); if ((e as { big?: boolean }).big) setError("file_too_large"); else problem(e); }
+    }));
+  }
+  async function send(e?: FormEvent) {
+    e?.preventDefault();
+    const body = text.trim(), files = pending.flatMap(p => p.info ?? []);
+    if (busy || uploading || (!body && !files.length)) return;
+    const ctl = new AbortController(); abort.current = ctl; stick.current = true;
+    setBusy(true); setError(""); setText(""); setPending([]);
+    setMsgs(m => [...m, { role: "user", content: body, files }, { role: "assistant", content: "", thinking: true }]);
+    const last = (f: (m: Msg) => Msg) => { if (!ctl.signal.aborted) setMsgs(m => (m.length ? [...m.slice(0, -1), f(m[m.length - 1])] : m)); };
+    let started = false;
+    try {
+      await chat({ conversation_id: id ?? null, text: body, file_ids: files.map(f => f.id), think }, ctl.signal, ev => {
+        if (ctl.signal.aborted) return;
+        if (ev.type === "start") {
+          started = true;
+          setConvs(c => [{ id: ev.conversation_id, title: ev.title ?? c.find(x => x.id === ev.conversation_id)?.title ?? "" }, ...c.filter(x => x.id !== ev.conversation_id)]);
+          if (!id) { shown.current = ev.conversation_id; nav("/sohbet/" + ev.conversation_id, { replace: true }); }
+        } else if (ev.type === "delta") last(m => ({ ...m, thinking: false, content: m.content + ev.text }));
+        else if (ev.type === "blocked") last(m => ({ ...m, thinking: false, content: "", blocked: true }));
+        else if (ev.type === "length") last(m => ({ ...m, note: "length" }));
+        else if (ev.type === "error") last(m => ({ ...m, thinking: false, error: ev.code }));
+      });
+    } catch (x) {
+      if (!ctl.signal.aborted) {
+        if (started) last(m => ({ ...m, thinking: false, error: codeOf(x) }));
+        else { setMsgs(m => m.slice(0, -2)); setText(body); setPending(files.map(info => ({ key: ++seq, name: info.name, info }))); problem(x); }
+      }
+    } finally { if (abort.current === ctl) { abort.current = null; } setBusy(false); last(m => ({ ...m, thinking: false })); }
+  }
+  function stop() { abort.current?.abort(); setMsgs(m => { const l = m[m.length - 1]; return l?.content ? [...m.slice(0, -1), { ...l, thinking: false }] : m.slice(0, -1); }); }
+  async function remove(c: Conv) {
+    if (!confirm(t("confirmDeleteChat"))) return;
+    try { await api("/conversations/" + c.id, "DELETE"); setConvs(x => x.filter(y => y.id !== c.id)); if (c.id === id) nav("/sohbet"); } catch (e) { problem(e); }
+  }
+  async function deleteAccount(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault(); const password = new FormData(e.currentTarget).get("password");
+    try { await api("/account/delete", "POST", { password }); setUser(null); } catch (x) { dlg.current?.close(); problem(x); }
+  }
+  const open = (to: string) => { setSide(false); nav(to); };
+  const drop = (e: DragEvent) => { e.preventDefault(); setDrag(false); if (e.dataTransfer.files.length) void add([...e.dataTransfer.files]); };
+
+  return <div className={"chat" + (side ? " side-open" : "")} onDragOver={e => { e.preventDefault(); setDrag(true); }} onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDrag(false); }} onDrop={drop}>
+    <aside aria-label={t("chats")}>
+      <div className="side-top"><Logo /><button className="icon-btn mobile" onClick={() => setSide(false)} aria-label={t("close")}><Icon d="M6 6l12 12M18 6 6 18" /></button></div>
+      <button className="btn new" onClick={() => open("/sohbet")}><Icon d="M12 5v14M5 12h14" />{t("newChat")}</button>
+      <div className="convs">{convs.length ? convs.map(c => <div key={c.id} className={"conv" + (c.id === id ? " on" : "")}><button onClick={() => open("/sohbet/" + c.id)} aria-current={c.id === id}>{c.title}</button><button className="del" onClick={() => remove(c)} aria-label={t("deleteChat") + ": " + c.title}><Icon d="M5 7h14M10 7V4.5h4V7M7 7l.8 12.5h8.4L17 7" /></button></div>) : <p className="small">{t("noChats")}</p>}</div>
+      <div className="account"><span title={user?.email}>{user?.name}</span><button className="text-btn" onClick={() => api("/logout", "POST").then(() => setUser(null), problem)}>{t("logout")}</button><button className="text-btn" onClick={() => dlg.current?.showModal()}>{t("deleteAccount")}</button></div>
+    </aside>
+    <div className="shade" onClick={() => setSide(false)} />
+    <main>
+      <header><button className="icon-btn mobile" onClick={() => setSide(true)} aria-label={t("menu")}><Icon d="M4 7h16M4 12h16M4 17h16" /></button><nav><PrefButtons /></nav></header>
+      <div className="list" ref={list} onScroll={e => { const l = e.currentTarget; stick.current = l.scrollHeight - l.scrollTop - l.clientHeight < 60; }}>
+        {!msgs.length && !id ? <div className="empty"><h1>{t("hello").replace("{name}", user?.name ?? "")}</h1><p>{t("emptyHint")}</p></div>
+          : <div className="col" aria-live="polite" aria-busy={busy}>{msgs.map((m, i) => <article key={i} className={m.role}>
+            {!!m.files?.length && <div className="files">{m.files.map(f => f.kind === "image" ? <img key={f.id} src={"/api/files/" + f.id} alt={f.name} /> : <span className="chip" key={f.id}>{f.name}{f.truncated && ` (${t("fileCut")})`}</span>)}</div>}
+            {m.role === "user" ? m.content && <div className="bubble">{m.content}</div> : <>
+              {m.thinking && <p className="wait"><i />{t("thinking")}</p>}
+              {m.blocked ? <p className="notice">{t("blocked")}</p> : m.content && <Answer text={m.content} />}
+              {m.error && <p className="error">{err(m.error)}</p>}{m.note && <p className="notice">{t("cut")}</p>}
+              {m.content && !(busy && i === msgs.length - 1) && <Copy text={m.content} />}</>}
+          </article>)}</div>}
+      </div>
+      <form className={"composer" + (drag ? " drag" : "")} onSubmit={send}>
+        {error && <p className="error" role="alert">{err(error)}</p>}
+        {!!pending.length && <div className="files">{pending.map(p => <span className="chip" key={p.key}>{p.info?.kind === "image" && <img src={"/api/files/" + p.info.id} alt="" />}{p.name}{!p.info ? ` · ${t("reading")}` : p.info.truncated ? ` (${t("fileCut")})` : ""}{p.info && <button type="button" onClick={() => setPending(x => x.filter(y => y !== p))} aria-label={t("removeFile") + ": " + p.name}><Icon d="M7 7l10 10M17 7 7 17" /></button>}</span>)}</div>}
+        <textarea ref={box} rows={1} value={text} maxLength={60000} placeholder={t("placeholder")} aria-label={t("placeholder")} autoFocus={matchMedia("(pointer: fine)").matches} onChange={e => setText(e.target.value)}
+          onPaste={e => { if (e.clipboardData.files.length) { e.preventDefault(); void add([...e.clipboardData.files]); } }}
+          onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && matchMedia("(pointer: fine)").matches) { e.preventDefault(); void send(); } }} />
+        <div className="tools">
+          <input ref={picker} type="file" multiple hidden onChange={e => { void add([...e.target.files!]); e.target.value = ""; }} />
+          <button type="button" className="icon-btn" onClick={() => picker.current?.click()} aria-label={t("attach")} title={t("attach")}><Icon d="M19 11.5l-7.2 7.2a4.6 4.6 0 0 1-6.5-6.5l7.7-7.7a3.1 3.1 0 0 1 4.4 4.4l-7.7 7.7a1.5 1.5 0 0 1-2.2-2.2l7-7" /></button>
+          <button type="button" className={"toggle" + (think ? " on" : "")} aria-pressed={think} title={t("thinkHint")} onClick={() => setThink(!think)}>{t("think")}</button>
+          {busy ? <button type="button" className="send" onClick={stop} aria-label={t("stop")} title={t("stop")}><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7.5" y="7.5" width="9" height="9" rx="1.5" fill="currentColor" /></svg></button>
+            : <button className="send" disabled={uploading || (!text.trim() && !pending.length)} aria-label={t("send")} title={t("send")}><Icon d="M12 19V5M6 11l6-6 6 6" /></button>}
+        </div>
+      </form>
+      <p className="disclaimer">{t("disclaimer")}</p>
+    </main>
+    <dialog ref={dlg}><form onSubmit={deleteAccount}><h2>{t("deleteAccount")}</h2><p>{t("deleteAccountBody")}</p><label>{t("password")}<input type="password" name="password" required autoComplete="current-password" /></label><div className="row"><button type="button" className="btn" onClick={() => dlg.current?.close()}>{t("cancel")}</button><button className="btn danger">{t("deleteAccount")}</button></div></form></dialog>
+  </div>;
+}

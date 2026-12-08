@@ -1,0 +1,24 @@
+import { lazy, Suspense } from "react";
+import { Link } from "react-router-dom";
+import { usePrefs } from "./i18n";
+import { Logo, PrefButtons, useSession } from "./main";
+const Scene = lazy(() => import("./Scene"));
+
+export default function Landing() {
+  const { t, theme } = usePrefs();
+  const { user } = useSession();
+  const cta = <Link className="btn primary big" to={user ? "/sohbet" : "/kayit"}>{t(user ? "openChat" : "heroCta")}</Link>;
+  return <div className="landing">
+    <Suspense fallback={null}><Scene theme={theme} /></Suspense>
+    <header className="top"><Logo /><nav><PrefButtons /><Link className="btn" to={user ? "/sohbet" : "/giris"}>{t(user ? "openChat" : "login")}</Link></nav></header>
+    <main>
+      <section className="hero"><h1>{t("heroTitle")}</h1><p>{t("heroBody")}</p>{cta}</section>
+      <section className="panel"><h2>{t("s1Title")}</h2><p>{t("s1Body")}</p></section>
+      <section className="panel"><h2>{t("s2Title")}</h2><p>{t("s2Body")}</p><p className="small">{t("formats")}</p></section>
+      <section className="panel"><h2>{t("s3Title")}</h2><p>{t("s3Body")}</p></section>
+      <section className="panel"><h2>{t("limitTitle")}</h2><p>{t("limitBody")}</p></section>
+      <section className="hero end"><h2>{t("endTitle")}</h2>{cta}</section>
+    </main>
+    <footer><span>{t("adults")}</span><Link to="/sartlar">{t("terms")}</Link><Link to="/gizlilik">{t("privacy")}</Link></footer>
+  </div>;
+}
