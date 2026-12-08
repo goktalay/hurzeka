@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { logout } from "./api";
 import { usePrefs } from "./i18n";
 import { Logo, PrefButtons, useSession } from "./main";
+import Showcase from "./Showcase";
 const Scene = lazy(() => import("./Scene"));
 
 export default function Landing() {
@@ -17,9 +18,10 @@ export default function Landing() {
       <section className="panel"><h2>{t("s1Title")}</h2><p>{t("s1Body")}</p></section>
       <section className="panel"><h2>{t("s2Title")}</h2><p>{t("s2Body")}</p><p className="small">{t("formats")}</p></section>
       <section className="panel"><h2>{t("s3Title")}</h2><p>{t("s3Body")}</p></section>
+      <Showcase />
       <section className="panel"><h2>{t("limitTitle")}</h2><p>{t("limitBody")}</p></section>
       <section className="hero end"><h2>{t("endTitle")}</h2>{cta}</section>
     </main>
-    <footer><span>{t("adults")}</span><Link to="/sartlar">{t("terms")}</Link><Link to="/gizlilik">{t("privacy")}</Link></footer>
+    <footer><span>{t("adults")}</span><Link to="/sartlar">{t("terms")}</Link><Link to="/gizlilik">{t("privacy")}</Link><Link to="/kvkk">KVKK</Link></footer>
   </div>;
 }

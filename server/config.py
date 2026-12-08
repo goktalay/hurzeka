@@ -26,13 +26,17 @@ class Settings(BaseSettings):
     max_media_mb: int = 95        # Cloudflare istek sınırı 100 MB
     max_media_minutes: int = 120
     face_dir: Path = Path("/nvme0n1-disk/hurzeka/models/face")
-    free_features: list[str] = ["think", "documents", "images", "office", "voice", "media", "faces", "archive", "model", "search"]  # paketsiz üyeler
+    free_features: list[str] = ["think", "documents", "images", "office", "voice", "media", "faces", "archive", "model", "search", "code"]  # paketsiz üyeler
     # Aşağıdaki üçü ve kullanım sınırları yönetim panelinden değişir (settings tablosu bunların önüne geçer).
     registration_open: bool = True
     approval_required: bool = True
     default_plan: str | None = None  # None: yeni üye sınırsız
     # İçerik kuralları: level allow, confirm (üye onayı) ya da block. Panelden değişir.
     topics: list[dict] = []
+    # Kasa: token birim fiyatı = maliyet x (1 + kâr katı) / beklenen aylık token. Panelden değişir.
+    monthly_cost_usd: float = 1000
+    profit_multiple: float = 2
+    expected_monthly_tokens: int = 1_000_000_000
     max_files: int = 6
     user_storage_mb: int = 500
     max_images: int = 12          # vLLM --limit-mm-per-prompt ile aynı olmalı

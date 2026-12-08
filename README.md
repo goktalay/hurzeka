@@ -57,6 +57,20 @@ Arama servisi yanıt vermezken "İnternette ara" düğmesi üyelere görünmez. 
 
 Mesajdaki herkese açık GitHub depo bağlantısı (`github.com/kullanıcı/depo`) arama servisi üzerinden zip olarak indirilir ve arşiv gibi açılır: en fazla 95 MB, mesaj başına bir depo.
 
+## Hürzeka Code
+
+`client/` klasöründeki program (Go, yalnızca standart kitaplık) üyenin bilgisayarında, proje klasöründe çalışır. Model sunucuda kalır; dosya okuma, yazma ve komutlar üyenin bilgisayarında yapılır.
+
+- Kurulum: Linux'ta `curl -fsSL https://hurzeka.com/indir/kur.sh | sh`, Windows'ta `irm https://hurzeka.com/indir/kur.ps1 | iex`. `deploy.sh` programı `client/build.sh` ile derler ve `web/dist/indir/` altına koyar; kurulum betikleri `SHA256SUMS` ile doğrular.
+- Giriş: program `/api/code/device` ile bağlanma isteği açar, üye sitedeki `/code` sayfasında kodu onaylar, program `hzc_` ile başlayan anahtarını alır. Sunucu anahtarın yalnızca özetini saklar; üye `/code` sayfasından bağlantıyı kaldırabilir.
+- Her adım `/api/code/chat` üzerinden geçer: araçları (`server/codeagent.py`) sunucu tanımlar, program çalıştırır. İstek ve modelin önerdiği komutlar içerik filtresinden geçer. Kullanım `usage.code` ile işaretlenir ve bakiyeden düşer.
+- Dosya araçları başlatılan klasörün dışına çıkmaz. Dosya değişiklikleri onay ister (oturum boyunca izin verilebilir), komutlar her seferinde ayrı onaylanır.
+- Windows programı imzalı değildir ve bu sunucuda yalnızca derlenmiştir; Windows üzerinde elle denenmelidir.
+
+## Kasa
+
+Yönetim panelindeki Kasa sayfası, üyelerin son 30 günde harcadığı token'lar ücretli olsaydı ne gelir getireceğini gösterir. Birim fiyat = aylık maliyet × (1 + kâr katı) ÷ beklenen aylık token; üç değer de sayfadan değişir (varsayılan 1.000 USD, 2 kat, 1 milyar token). Yöneticilerin kullanımı sayılmaz.
+
 ## Yedek
 
 `hurzeka-backup.timer` her gece 04.00'te (Türkiye) veritabanını ve görselleri iki diske yazar: `/var/backups/hurzeka` ve `/nvme0n1-disk/hurzeka-backup`. 14 gün saklanır, hata olursa register@hurzeka.com'a mail gider. Elle almak için `sudo systemctl start hurzeka-backup`, dönmek için `sudo deploy/restore.sh <yedek klasörü>`. Sunucunun tamamen kaybına karşı dış kopya yoktur.

@@ -1,0 +1,71 @@
+import { useEffect, useState, type FormEvent } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+import { api, codeOf } from "./api";
+import { usePrefs } from "./i18n";
+import { Logo, PrefButtons, useSession } from "./main";
+import { Segments } from "./UserMenu";
+import TerminalDemo from "./TerminalDemo";
+
+const tr = {
+  title: "Hürzeka Code", lead: "Kendi bilgisayarında, proje klasöründe çalışan yazılım yardımcısı. Kodu okur, hatayı bulur, değişikliği önerir ve testleri çalıştırır. Dosya yazmadan ve komut çalıştırmadan önce sana sorar.",
+  demo: "Örnek oturum: program testleri çalıştırıyor, hatalı satırı buluyor, onay alıp düzeltiyor ve testleri yeniden çalıştırıyor.",
+  s1: "1. Kur", s2: "2. Bilgisayarı bağla", s3: "3. Kullan", os: "İşletim sistemi", copy: "Kopyala", copied: "Kopyalandı", direct: "Kurulum betiği yerine dosyayı doğrudan indir:",
+  winNote: "PowerShell'e yapıştır. Program henüz imzalı değil; Windows ilk çalıştırmada uyarı gösterebilir.", linNote: "Terminale yapıştır. Program ~/.local/bin klasörüne kurulur, yönetici yetkisi gerekmez.",
+  connect: "Terminalde hurzeka yazınca bir bağlantı ve 8 karakterli kod görürsün. Kodu buraya yaz.", code: "Bağlantı kodu", check: "Devam", approve: "Bu bilgisayarı bağla", cancel: "Vazgeç",
+  ask: "Bu bilgisayar hesabına bağlanmak istiyor:", warn: "Yalnızca az önce kendi terminalinde başlattığın bağlantıyı onayla. Kodu sana başka biri gönderdiyse onaylama.", linked: "Bağlandı. Terminale dönebilirsin.",
+  use: "Proje klasörüne geç ve programı başlat. Ne istediğini kendi cümlelerinle yaz.", devices: "Bağlı bilgisayarlar", none: "Henüz bağlı bilgisayar yok.", added: "Bağlandı: {d}", last: "Son kullanım: {d}", never: "Hiç kullanılmadı", remove: "Bağlantıyı kaldır", confirmRemove: "Bu bilgisayarın bağlantısı kaldırılsın mı?",
+  usage: "Son 30 gün: {a} yanıt, {t} token", how: "Nasıl çalışır", h1: "Model Hürzeka sunucusunda çalışır; dosya okuma, yazma ve komutlar senin bilgisayarında yapılır.", h2: "Programın dosya araçları yalnızca başlattığın klasörün içinde çalışır. Dosya değişiklikleri onayını ister; istersen oturum boyunca hepsine izin verebilirsin. Komutlar her seferinde ayrı onaylanır ve onayladığın komut bilgisayarında senin yetkinle çalışır.",
+  h3: "Modelin okuduğu dosya içerikleri ve komut çıktıları yanıt üretilebilsin diye sunucuya gönderilir. Sunucuda saklanmaz; konuşma geçmişi yalnızca senin bilgisayarındaki oturumda durur.", h4: "Harcanan token'lar paket bakiyenden düşer. Çok adımlı işlerde sohbete göre daha fazla token harcanır.",
+  off: "Paketinde Code özelliği yok.", back: "Sohbete dön", e_code_unknown: "Kod bulunamadı ya da süresi doldu. Terminalde yeniden başlat.", e_consent_required: "Önce sohbet sayfasında yurt dışına aktarım rızasını vermen gerekiyor.",
+};
+const en: typeof tr = {
+  title: "Hürzeka Code", lead: "A coding assistant that works on your own computer, in your project folder. It reads the code, finds the bug, proposes the change and runs the tests. It asks you before writing a file or running a command.",
+  demo: "Sample session: the program runs the tests, finds the faulty line, fixes it after approval and runs the tests again.",
+  s1: "1. Install", s2: "2. Connect the computer", s3: "3. Use it", os: "Operating system", copy: "Copy", copied: "Copied", direct: "Or download the file directly instead of the install script:",
+  winNote: "Paste into PowerShell. The program is not signed yet; Windows may show a warning on first run.", linNote: "Paste into a terminal. It installs to ~/.local/bin and needs no administrator rights.",
+  connect: "When you type hurzeka in a terminal you get a link and an 8-character code. Enter the code here.", code: "Connection code", check: "Continue", approve: "Connect this computer", cancel: "Cancel",
+  ask: "This computer wants to connect to your account:", warn: "Only approve a connection you just started in your own terminal. If someone else sent you the code, do not approve it.", linked: "Connected. You can go back to the terminal.",
+  use: "Go to your project folder and start the program. Say what you want in your own words.", devices: "Connected computers", none: "No computer is connected yet.", added: "Connected: {d}", last: "Last used: {d}", never: "Never used", remove: "Remove connection", confirmRemove: "Remove this computer's connection?",
+  usage: "Last 30 days: {a} answers, {t} tokens", how: "How it works", h1: "The model runs on the Hürzeka server; reading and writing files and running commands happen on your computer.", h2: "The program's file tools work only inside the folder you start it in. File changes need your approval; you can allow them all for the session. Commands are approved one by one, and a command you approve runs on your computer with your rights.",
+  h3: "File contents the model reads and command output are sent to the server so an answer can be produced. They are not stored there; the conversation history lives only in the session on your computer.", h4: "Tokens used are taken from your plan balance. Multi-step work uses more tokens than chat.",
+  off: "Your plan does not include Code.", back: "Back to chat", e_code_unknown: "Code not found or expired. Start again in the terminal.", e_consent_required: "First give the transfer consent on the chat page.",
+};
+type Device = { id: string; name: string; created_at: string; last_used: string | null };
+type Info = { devices: Device[]; usage: { answers: number; tokens: number }; enabled: boolean };
+const CMD = { linux: "curl -fsSL https://hurzeka.com/indir/kur.sh | sh", windows: "irm https://hurzeka.com/indir/kur.ps1 | iex" };
+
+function Command({ text, c }: { text: string; c: typeof tr }) {
+  const [done, setDone] = useState(false);
+  return <div className="cmd"><code>{text}</code><button className="btn" onClick={() => { void navigator.clipboard.writeText(text).then(() => { setDone(true); setTimeout(() => setDone(false), 1500); }); }}><span role="status">{done ? c.copied : c.copy}</span></button></div>;
+}
+
+export default function CodePage() {
+  const { lang, err } = usePrefs(), c = lang === "tr" ? tr : en, { setUser } = useSession(), [params, setParams] = useSearchParams();
+  const [os, setOs] = useState<"windows" | "linux">(navigator.userAgent.includes("Windows") ? "windows" : "linux");
+  const [info, setInfo] = useState<Info>(), [code, setCode] = useState(params.get("kod") ?? ""), [device, setDevice] = useState(""), [error, setError] = useState(""), [busy, setBusy] = useState(false), [linked, setLinked] = useState(false);
+  const say = (e: unknown) => { const k = codeOf(e); if (k === "unauthorized") return setUser(null); setError((c as Record<string, string>)["e_" + k] ?? err(k)); };
+  const load = () => api<Info>("/code/devices").then(setInfo, say);
+  const look = async (value: string) => { setBusy(true); setError(""); setLinked(false); try { setDevice((await api<{ name: string }>("/code/pending?code=" + encodeURIComponent(value))).name); } catch (e) { setDevice(""); say(e); } setBusy(false); };
+  useEffect(() => { void load(); if (params.get("kod")) { void look(params.get("kod")!); setParams({}, { replace: true }); } }, []);
+  const when = (d: string) => new Date(d).toLocaleString(lang, { dateStyle: "medium", timeStyle: "short" });
+  async function approve() { setBusy(true); setError(""); try { await api("/code/approve", "POST", { code }); setLinked(true); setDevice(""); setCode(""); [4000, 9000].forEach(ms => setTimeout(load, ms)); } catch (e) { say(e); } setBusy(false); }
+  async function remove(d: Device) { if (!confirm(c.confirmRemove)) return; try { await api("/code/devices/" + d.id, "DELETE"); void load(); } catch (e) { say(e); } }
+  return <div className="codepage">
+    <header className="top"><Logo /><nav><PrefButtons /><Link className="btn" to="/sohbet">{c.back}</Link></nav></header>
+    <main>
+      <section className="code-hero"><div><h1>{c.title}</h1><p>{c.lead}</p></div><TerminalDemo label={c.demo} /></section>
+      {info && !info.enabled && <p className="error" role="alert">{c.off}</p>}
+      <section className="box"><h2>{c.s1}</h2><Segments<"windows" | "linux"> label={c.os} value={os} options={[["windows", "Windows"], ["linux", "Ubuntu / Linux"]]} onChange={setOs} />
+        <Command text={CMD[os]} c={c} /><p className="small">{os === "windows" ? c.winNote : c.linNote}</p>
+        <p className="small">{c.direct} {os === "windows" ? <a href="/indir/hurzeka-windows-amd64.exe" download>hurzeka-windows-amd64.exe</a> : <><a href="/indir/hurzeka-linux-amd64" download>hurzeka-linux-amd64</a>, <a href="/indir/hurzeka-linux-arm64" download>hurzeka-linux-arm64</a></>}</p></section>
+      <section className="box"><h2>{c.s2}</h2><p>{c.connect}</p>
+        {device ? <div className="link-ask"><p>{c.ask}</p><p className="device">{device}</p><p className="small">{c.warn}</p><div className="acts"><button className="btn primary" disabled={busy} onClick={approve}>{c.approve}</button><button className="btn" onClick={() => { setDevice(""); setCode(""); }}>{c.cancel}</button></div></div>
+          : <form className="link-form" onSubmit={(e: FormEvent) => { e.preventDefault(); void look(code); }}><label>{c.code}<input value={code} onChange={e => setCode(e.target.value.toUpperCase())} placeholder="ABCD-2345" autoComplete="off" spellCheck={false} maxLength={12} required /></label><button className="btn primary" disabled={busy || code.replace(/[^A-Za-z0-9]/g, "").length !== 8}>{c.check}</button></form>}
+        <p role="status" className={linked ? "ok-note" : ""}>{linked ? c.linked : ""}</p>{error && <p className="error" role="alert">{error}</p>}</section>
+      <section className="box"><h2>{c.s3}</h2><p>{c.use}</p><Command text={os === "windows" ? "cd C:\\projelerim\\sitem; hurzeka" : "cd ~/projelerim/sitem && hurzeka"} c={c} /></section>
+      <section className="box"><h2>{c.devices}</h2>{!info ? null : !info.devices.length ? <p className="small">{c.none}</p> : <ul className="devices">{info.devices.map(d => <li key={d.id}><span><strong>{d.name}</strong><small>{c.added.replace("{d}", when(d.created_at))} · {d.last_used ? c.last.replace("{d}", when(d.last_used)) : c.never}</small></span><button className="btn" onClick={() => remove(d)}>{c.remove}</button></li>)}</ul>}
+        {info && <p className="small">{c.usage.replace("{a}", info.usage.answers.toLocaleString(lang)).replace("{t}", info.usage.tokens.toLocaleString(lang))}</p>}</section>
+      <section className="box"><h2>{c.how}</h2><ul className="plain">{[c.h1, c.h2, c.h3, c.h4].map(x => <li key={x}>{x}</li>)}</ul></section>
+    </main>
+  </div>;
+}

@@ -1,0 +1,452 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+	"unicode/utf8"
+)
+
+const outputCap = 30_000
+
+var skipDirs = map[string]bool{".git": true, "node_modules": true, ".venv": true, "venv": true, "__pycache__": true, "dist": true, "build": true, "target": true, ".next": true, ".cache": true}
+
+type args struct {
+	Path    string `json:"path"`
+	Offset  int    `json:"offset"`
+	Limit   int    `json:"limit"`
+	Pattern string `json:"pattern"`
+	Content string `json:"content"`
+	Old     string `json:"old"`
+	New     string `json:"new"`
+	Command string `json:"command"`
+	Timeout int    `json:"timeout"`
+}
+
+// Yolu proje klasörüne göre çözer; bağlantılar izlendikten sonra da klasörün dışına çıkamaz.
+func (s *session) resolve(p string) (string, error) {
+	if p == "" {
+		p = "."
+	}
+	if !filepath.IsAbs(p) {
+		p = filepath.Join(s.root, p)
+	}
+	p = filepath.Clean(p)
+	real := p
+	for cur := p; ; cur = filepath.Dir(cur) {
+		if r, err := filepath.EvalSymlinks(cur); err == nil {
+			rest, _ := filepath.Rel(cur, p)
+			real = filepath.Join(r, rest)
+			break
+		}
+		if cur == filepath.Dir(cur) {
+			break
+		}
+	}
+	rel, err := filepath.Rel(s.root, real)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", errors.New("path is outside the project folder")
+	}
+	return real, nil
+}
+
+func (s *session) rel(p string) string {
+	if r, err := filepath.Rel(s.root, p); err == nil {
+		return filepath.ToSlash(r)
+	}
+	return p
+}
+
+func clip(text string) string {
+	if len(text) <= outputCap {
+		return text
+	}
+	head, tail := text[:outputCap/2], text[len(text)-outputCap/2:]
+	for !utf8.ValidString(head) && len(head) > 0 {
+		head = head[:len(head)-1]
+	}
+	for !utf8.ValidString(tail) && len(tail) > 0 {
+		tail = tail[1:]
+	}
+	return head + fmt.Sprintf("\n[... %d characters left out ...]\n", len(text)-len(head)-len(tail)) + tail
+}
+
+func (s *session) runTool(ctx context.Context, c call) string {
+	var a args
+	if err := json.Unmarshal([]byte(c.Arguments), &a); err != nil {
+		return "Error: arguments are not valid JSON."
+	}
+	var out string
+	var err error
+	switch c.Name {
+	case "list_dir":
+		fmt.Println(dim("● list_dir " + orDot(a.Path)))
+		out, err = s.listDir(a)
+	case "read_file":
+		fmt.Println(dim("● read_file " + a.Path))
+		out, err = s.readFile(a)
+	case "search":
+		fmt.Println(dim("● search " + a.Pattern + " " + a.Path))
+		out, err = s.search(ctx, a)
+	case "write_file":
+		out, err = s.writeFile(a)
+	case "edit_file":
+		out, err = s.editFile(a)
+	case "run_command":
+		out, err = s.runCommand(ctx, a)
+	default:
+		return "Error: unknown tool."
+	}
+	if err != nil {
+		fmt.Println(dim("  " + err.Error()))
+		return "Error: " + err.Error()
+	}
+	return clip(out)
+}
+
+func orDot(p string) string {
+	if p == "" {
+		return "."
+	}
+	return p
+}
+
+func (s *session) listDir(a args) (string, error) {
+	p, err := s.resolve(a.Path)
+	if err != nil {
+		return "", err
+	}
+	entries, err := os.ReadDir(p)
+	if err != nil {
+		return "", errors.New("cannot read directory: " + s.rel(p))
+	}
+	var b strings.Builder
+	for i, e := range entries {
+		if i == 500 {
+			fmt.Fprintf(&b, "[... %d more entries]\n", len(entries)-500)
+			break
+		}
+		if e.IsDir() {
+			b.WriteString(e.Name() + "/\n")
+		} else if info, err := e.Info(); err == nil {
+			fmt.Fprintf(&b, "%s  (%d bytes)\n", e.Name(), info.Size())
+		}
+	}
+	if b.Len() == 0 {
+		return "(empty directory)", nil
+	}
+	return b.String(), nil
+}
+
+func readText(p string) (string, error) {
+	st, err := os.Stat(p)
+	if err != nil {
+		return "", errors.New("file not found")
+	}
+	if st.IsDir() {
+		return "", errors.New("this is a directory; use list_dir")
+	}
+	if st.Size() > 5<<20 {
+		return "", errors.New("file is larger than 5 MB")
+	}
+	b, err := os.ReadFile(p)
+	if err != nil {
+		return "", errors.New("cannot read file")
+	}
+	if bytes.IndexByte(b[:min(len(b), 8000)], 0) >= 0 {
+		return "", errors.New("binary file")
+	}
+	return string(b), nil
+}
+
+func (s *session) readFile(a args) (string, error) {
+	p, err := s.resolve(a.Path)
+	if err != nil {
+		return "", err
+	}
+	text, err := readText(p)
+	if err != nil {
+		return "", err
+	}
+	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
+	from, limit := max(a.Offset, 1), a.Limit
+	if limit <= 0 {
+		limit = 400
+	}
+	limit = min(limit, 2000)
+	if from > len(lines) {
+		return "", fmt.Errorf("file has only %d lines", len(lines))
+	}
+	to := min(from-1+limit, len(lines))
+	var b strings.Builder
+	for i := from - 1; i < to; i++ {
+		line := lines[i]
+		if len(line) > 2000 {
+			line = line[:2000] + " [line shortened]"
+		}
+		fmt.Fprintf(&b, "%d\t%s\n", i+1, line)
+	}
+	if to < len(lines) {
+		fmt.Fprintf(&b, "[lines %d-%d of %d; read more with offset=%d]\n", from, to, len(lines), to+1)
+	}
+	return b.String(), nil
+}
+
+func (s *session) search(ctx context.Context, a args) (string, error) {
+	re, err := regexp.Compile(a.Pattern)
+	if err != nil {
+		return "", errors.New("invalid regular expression: " + err.Error())
+	}
+	start, err := s.resolve(a.Path)
+	if err != nil {
+		return "", err
+	}
+	var b strings.Builder
+	found, files := 0, 0
+	_ = filepath.WalkDir(start, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || ctx.Err() != nil || found >= 200 || files >= 20000 {
+			if ctx.Err() != nil || found >= 200 || files >= 20000 {
+				return filepath.SkipAll
+			}
+			return nil
+		}
+		if d.IsDir() {
+			if p != start && skipDirs[d.Name()] {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !d.Type().IsRegular() {
+			return nil
+		}
+		files++
+		if info, err := d.Info(); err != nil || info.Size() > 1<<20 {
+			return nil
+		}
+		raw, err := os.ReadFile(p)
+		if err != nil || bytes.IndexByte(raw[:min(len(raw), 8000)], 0) >= 0 || !re.Match(raw) {
+			return nil
+		}
+		for i, line := range strings.Split(string(raw), "\n") {
+			if found >= 200 {
+				break
+			}
+			if re.MatchString(line) {
+				line = strings.TrimRight(line, "\r")
+				if len(line) > 300 {
+					line = line[:300] + "…"
+				}
+				fmt.Fprintf(&b, "%s:%d: %s\n", s.rel(p), i+1, line)
+				found++
+			}
+		}
+		return nil
+	})
+	if found == 0 {
+		return "No matches.", nil
+	}
+	if found >= 200 {
+		b.WriteString("[first 200 matches; narrow the pattern or path]\n")
+	}
+	return b.String(), nil
+}
+
+// Onay ister. Kullanıcı başka bir şey yazarsa bu ret sayılır ve yazdığı modele iletilir.
+func (s *session) approve(kind, question string, allowAlways bool) (bool, string) {
+	if s.always[kind] {
+		return true, ""
+	}
+	choices := msg("choices")
+	if !allowAlways {
+		choices = msg("choicesRun")
+	}
+	fmt.Print(bold(question) + " " + choices)
+	line, err := s.readLine()
+	if err != nil {
+		fmt.Println()
+		return false, ""
+	}
+	switch strings.ToLower(strings.TrimSpace(line)) {
+	case "e", "evet", "y", "yes":
+		return true, ""
+	case "d", "daima", "a", "always":
+		if allowAlways {
+			s.always[kind] = true
+			return true, ""
+		}
+		return false, ""
+	case "h", "hayır", "hayir", "n", "no", "":
+		return false, ""
+	}
+	return false, strings.TrimSpace(line)
+}
+
+func declined(reason string) string {
+	if reason != "" {
+		return "The user declined and said: " + reason
+	}
+	return "The user declined this. Do not retry it; ask what they want instead."
+}
+
+func show(prefix string, paint func(string) string, text string, limit int) {
+	lines := strings.Split(strings.TrimRight(text, "\n"), "\n")
+	for i, l := range lines {
+		if i == limit {
+			fmt.Println(dim("  " + fmt.Sprintf(msg("more"), len(lines)-limit)))
+			break
+		}
+		fmt.Println(paint(prefix + strings.TrimRight(l, "\r")))
+	}
+}
+
+func safeWrite(p, content string) error {
+	mode := os.FileMode(0o644)
+	if st, err := os.Stat(p); err == nil {
+		mode = st.Mode().Perm()
+	} else if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		return errors.New("cannot create folder")
+	}
+	if err := os.WriteFile(p, []byte(content), mode); err != nil {
+		return errors.New("cannot write file: " + err.Error())
+	}
+	return nil
+}
+
+func (s *session) writeFile(a args) (string, error) {
+	p, err := s.resolve(a.Path)
+	if err != nil {
+		return "", err
+	}
+	if a.Path == "" || len(a.Content) > 2<<20 {
+		return "", errors.New("path is required and content must be under 2 MB")
+	}
+	if st, err := os.Stat(p); err == nil && st.IsDir() {
+		return "", errors.New("this is a directory")
+	}
+	n := strings.Count(a.Content, "\n") + 1
+	fmt.Println("\n" + accent("● write_file ") + bold(s.rel(p)))
+	if old, err := readText(p); err == nil {
+		fmt.Println(dim("  " + fmt.Sprintf(msg("overwrite"), strings.Count(old, "\n")+1, n)))
+	} else {
+		fmt.Println(dim("  " + fmt.Sprintf(msg("newFile"), n)))
+	}
+	show("+ ", green, a.Content, 30)
+	if ok, reason := s.approve("files", msg("askWrite"), true); !ok {
+		return declined(reason), nil
+	}
+	if err := safeWrite(p, a.Content); err != nil {
+		return "", err
+	}
+	return "Wrote " + s.rel(p), nil
+}
+
+func (s *session) editFile(a args) (string, error) {
+	p, err := s.resolve(a.Path)
+	if err != nil {
+		return "", err
+	}
+	text, err := readText(p)
+	if err != nil {
+		return "", err
+	}
+	old, new := a.Old, a.New
+	if old == "" {
+		return "", errors.New("old must not be empty")
+	}
+	if strings.Count(text, old) == 0 && strings.Contains(text, "\r\n") {
+		old, new = strings.ReplaceAll(strings.ReplaceAll(old, "\r\n", "\n"), "\n", "\r\n"), strings.ReplaceAll(strings.ReplaceAll(new, "\r\n", "\n"), "\n", "\r\n")
+	}
+	switch n := strings.Count(text, old); {
+	case n == 0:
+		return "", errors.New("old text was not found in the file; read the file again and copy it exactly")
+	case n > 1:
+		return "", fmt.Errorf("old text occurs %d times; include more surrounding lines so it is unique", n)
+	}
+	line := strings.Count(text[:strings.Index(text, old)], "\n") + 1
+	fmt.Println("\n" + accent("● edit_file ") + bold(fmt.Sprintf("%s:%d", s.rel(p), line)))
+	show("- ", red, old, 40)
+	show("+ ", green, new, 40)
+	if ok, reason := s.approve("files", msg("askEdit"), true); !ok {
+		return declined(reason), nil
+	}
+	if err := safeWrite(p, strings.Replace(text, old, new, 1)); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("Edited %s at line %d", s.rel(p), line), nil
+}
+
+type capped struct {
+	bytes.Buffer
+	dropped int
+}
+
+func (c *capped) Write(p []byte) (int, error) {
+	n := len(p)
+	if room := max(400_000-c.Len(), 0); room < n {
+		c.dropped += n - room
+		p = p[:room]
+	}
+	c.Buffer.Write(p)
+	return n, nil
+}
+
+func (s *session) runCommand(ctx context.Context, a args) (string, error) {
+	if strings.TrimSpace(a.Command) == "" {
+		return "", errors.New("command is required")
+	}
+	fmt.Println("\n" + accent("● run_command"))
+	show("  $ ", bold, a.Command, 20)
+	// Komutlarda "hep evet" yoktur: her komut ayrı onaylanır.
+	if ok, reason := s.approve("run", msg("askRun"), false); !ok {
+		return declined(reason), nil
+	}
+	seconds := a.Timeout
+	if seconds <= 0 {
+		seconds = 120
+	}
+	ctx, cancel := context.WithTimeout(ctx, time.Duration(min(seconds, 600))*time.Second)
+	defer cancel()
+	cmd := shellCommand(ctx, a.Command)
+	cmd.Dir = s.root
+	out := &capped{}
+	cmd.Stdout, cmd.Stderr = out, out
+	cmd.WaitDelay = 3 * time.Second
+	err := cmd.Run()
+	text := strings.ToValidUTF8(out.String(), "?")
+	lines := strings.Split(strings.TrimRight(text, "\n"), "\n")
+	for i, l := range lines[max(0, len(lines)-12):] {
+		if i == 0 && len(lines) > 12 {
+			fmt.Println(dim("  …"))
+		}
+		if len(l) > 200 {
+			l = l[:200] + "…"
+		}
+		fmt.Println(dim("  " + l))
+	}
+	status := "exit code 0"
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		status = fmt.Sprintf("stopped: timed out after %d seconds", min(seconds, 600))
+	} else if ctx.Err() != nil {
+		status = "stopped by the user"
+	} else if err != nil {
+		var ee interface{ ExitCode() int }
+		if errors.As(err, &ee) {
+			status = fmt.Sprintf("exit code %d", ee.ExitCode())
+		} else {
+			status = "could not start: " + err.Error()
+		}
+	}
+	fmt.Println(dim("  [" + status + "]"))
+	if text == "" {
+		text = "(no output)"
+	}
+	return text + "\n[" + status + "]", nil
+}

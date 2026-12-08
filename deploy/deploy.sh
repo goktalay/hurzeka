@@ -10,6 +10,7 @@ sudo -u postgres psql -tAc "select 1 from pg_roles where rolname='hurzeka-mail'"
 # İnternet araması: anahtar yoksa servis çalışır ama arama düğmesi görünmez.
 id hurzeka-search &>/dev/null || sudo useradd --system --shell /usr/sbin/nologin --home-dir /nonexistent hurzeka-search
 dpkg -s libarchive13t64 &>/dev/null || sudo apt-get install -y -qq libarchive13t64
+command -v go >/dev/null || sudo apt-get install -y -qq golang-go  # Hürzeka Code programını derlemek için
 # Kendi arama motorumuz: SearXNG, sabit sürüm. Sürümü yükseltmek için SEARXNG_REV değerini değiştir.
 SEARXNG_REV=41017942909eb759cf3f0ed820d7b8001582ef0a
 if ! sudo test -f /opt/searxng/rev || [ "$(sudo cat /opt/searxng/rev)" != "$SEARXNG_REV" ]; then
@@ -39,6 +40,7 @@ if ! test -f $FACE/sface.onnx; then
   sudo install -d -m 755 $FACE && sudo install -m 644 "$tmp"/*.onnx $FACE/
 fi
 (cd web && npm ci --silent && npm run build --silent)
+sh client/build.sh web/dist/indir  # Hürzeka Code: Windows ve Linux programı, kurulum betikleri, sağlama toplamları
 sudo install -d /opt/hurzeka
 sudo rsync -a --delete --exclude .venv --exclude node_modules --exclude .git --exclude __pycache__ --chown=root:root ./ /opt/hurzeka/
 sudo test -x /opt/hurzeka/.venv/bin/python || sudo python3 -m venv /opt/hurzeka/.venv

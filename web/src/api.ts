@@ -1,5 +1,5 @@
-export type User = { email: string; name: string; admin: boolean; tokens: number | null; plan: string | null; avatar: number | null; features: Feature[] };
-export const FEATURES = ["think", "search", "documents", "images", "office", "voice", "media", "faces", "archive", "model"] as const;
+export type User = { email: string; name: string; admin: boolean; tokens: number | null; plan: string | null; avatar: number | null; features: Feature[]; consent: boolean };
+export const FEATURES = ["think", "search", "documents", "images", "office", "voice", "media", "faces", "archive", "model", "code"] as const;
 export type Feature = (typeof FEATURES)[number];
 export type Conf = { title: string; instructions: string; length: "short" | "normal" | "long"; creativity: "precise" | "balanced" | "creative" };
 /** Yanıttaki dosya blokları (server/office.py ile aynı biçim). */

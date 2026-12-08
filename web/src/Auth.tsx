@@ -19,7 +19,7 @@ export default function Auth({ mode }: { mode: "login" | "register" }) {
     const f = new FormData(e.currentTarget), body = { email: f.get("email"), password: f.get("password"), captcha };
     setBusy(true); setError("");
     try {
-      if (reg) { await api("/register", "POST", { ...body, name: f.get("name"), adult_and_terms: f.get("ok") === "on", lang }); setPending("mail"); }
+      if (reg) { await api("/register", "POST", { ...body, name: f.get("name"), adult_and_terms: f.get("ok") === "on", abroad_consent: f.get("abroad") === "on", lang }); setPending("mail"); }
       else setUser(await api<User>("/login", "POST", body));
     } catch (x) { if (codeOf(x) === "pending") setPending("admin"); else if (codeOf(x) === "unverified") setPending("mailAgain"); else setError(codeOf(x)); setCaptcha(null); setRound(r => r + 1); setBusy(false); }
   }
@@ -33,6 +33,7 @@ export default function Auth({ mode }: { mode: "login" | "register" }) {
         <label>{t("email")}<input name="email" type="email" required autoComplete="email" /></label>
         <label>{t("password")}<input name="password" type="password" required minLength={reg ? 10 : undefined} autoComplete={reg ? "new-password" : "current-password"} aria-describedby={reg ? "ph" : undefined} />{reg && <small id="ph">{t("passwordHint")}</small>}</label>
         {reg && <label className="check"><input type="checkbox" name="ok" required /><span>{t("agreeA")}<Link to="/sartlar" target="_blank">{t("agreeTerms")}</Link>{t("agreeB")}<Link to="/gizlilik" target="_blank">{t("agreePrivacy")}</Link>{t("agreeC")}</span></label>}
+        {reg && <label className="check"><input type="checkbox" name="abroad" required /><span>{t("abroadA")}<Link to="/kvkk" target="_blank">{t("abroadLink")}</Link>{t("abroadB")}</span></label>}
         <Captcha key={round} onSolved={s => { setCaptcha(s); if (s) setError(""); }} />
         {error && <p className="error" role="alert">{err(error)}</p>}
         <button className="btn primary big" disabled={busy}>{t(mode)}</button>

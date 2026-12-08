@@ -1,0 +1,133 @@
+package main
+
+import (
+	"os"
+	"strings"
+)
+
+var colors = false
+
+func paint(code, s string) string {
+	if !colors {
+		return s
+	}
+	return "\x1b[" + code + "m" + s + "\x1b[0m"
+}
+func bold(s string) string   { return paint("1", s) }
+func dim(s string) string    { return paint("2", s) }
+func red(s string) string    { return paint("31", s) }
+func green(s string) string  { return paint("32", s) }
+func yellow(s string) string { return paint("33", s) }
+func accent(s string) string { return paint("38;5;209", s) }
+
+func english() bool {
+	if v := os.Getenv("HURZEKA_LANG"); v != "" {
+		return strings.HasPrefix(strings.ToLower(v), "en")
+	}
+	return strings.HasPrefix(strings.ToLower(os.Getenv("LANG")), "en")
+}
+
+var texts = map[string][2]string{
+	"help": {`Hürzeka Code: proje klasöründe çalışan yazılım yardımcısı.
+
+Kullanım:
+  hurzeka              Bulunduğun klasörde oturum açar
+  hurzeka -p "istek"   Tek isteği çalıştırır ve çıkar
+  hurzeka login        Bu bilgisayarı hesabına bağlar
+  hurzeka logout       Bağlantıyı kaldırır
+  hurzeka --version    Sürümü yazar
+
+Oturumda: /yardim, /temizle, /cikis. Yanıtı durdurmak için Ctrl+C.
+Dosya değişiklikleri onayını ister; komutlar her seferinde ayrı onaylanır.`,
+		`Hürzeka Code: a coding assistant that works in your project folder.
+
+Usage:
+  hurzeka              Start a session in the current folder
+  hurzeka -p "task"    Run one request and exit
+  hurzeka login        Connect this computer to your account
+  hurzeka logout       Remove the connection
+  hurzeka --version    Print the version
+
+In a session: /help, /clear, /exit. Press Ctrl+C to stop an answer.
+File changes need your approval; commands are approved one by one.`},
+	"loginOpen":          {"Bu bilgisayarı hesabına bağlamak için şu adresi aç:", "To connect this computer to your account, open:"},
+	"loginCode":          {"ve ekrandaki kodun şu olduğunu doğrula:", "and check that the code shown there is:"},
+	"loginWait":          {"Onay bekleniyor", "Waiting for approval"},
+	"loginDone":          {"Bağlandı: %s", "Connected: %s"},
+	"logoutDone":         {"Bağlantı kaldırıldı.", "Disconnected."},
+	"banner":             {"Hürzeka Code %s  ·  %s\nKlasör: %s\n/yardim yazarak komutları görebilirsin. Çıkmak için /cikis.", "Hürzeka Code %s  ·  %s\nFolder: %s\nType /help for commands, /exit to quit."},
+	"commands":           {"/yardim  bu liste\n/temizle  konuşmayı sıfırlar\n/cikis  çıkar\nSatır sonuna \\ koyarsan alt satıra devam edersin.", "/help  this list\n/clear  reset the conversation\n/exit  quit\nEnd a line with \\ to continue on the next line."},
+	"cleared":            {"Konuşma sıfırlandı.", "Conversation cleared."},
+	"thinking":           {"düşünüyor…", "thinking…"},
+	"stopped":            {"Durduruldu.", "Stopped."},
+	"blocked":            {"Bu istek içerik kurallarına takıldı.", "This request was stopped by the content rules."},
+	"cut":                {"Yanıt uzunluk sınırında kesildi.", "The answer was cut at the length limit."},
+	"steps":              {"Adım sınırına ulaşıldı. Devam etmek için yeni bir istek yaz.", "Step limit reached. Send a new request to continue."},
+	"trimmed":            {"Eski araç çıktıları kısaltıldı.", "Older tool output was shortened."},
+	"askWrite":           {"Bu dosya yazılsın mı?", "Write this file?"},
+	"askEdit":            {"Bu değişiklik yapılsın mı?", "Apply this change?"},
+	"askRun":             {"Bu komut çalıştırılsın mı?", "Run this command?"},
+	"choices":            {"[e] evet  [h] hayır  [d] bu oturumda hep evet  (ya da ne istediğini yaz): ", "[y] yes  [n] no  [a] always in this session  (or type what you want instead): "},
+	"choicesRun":         {"[e] evet  [h] hayır  (ya da ne istediğini yaz): ", "[y] yes  [n] no  (or type what you want instead): "},
+	"newFile":            {"yeni dosya, %d satır", "new file, %d lines"},
+	"overwrite":          {"üzerine yazılacak: %d satır yerine %d satır", "overwrites: %d lines become %d lines"},
+	"more":               {"… %d satır daha", "… %d more lines"},
+	"tokens":             {"%s token", "%s tokens"},
+	"balance":            {"kalan %s", "%s left"},
+	"e_":                 {"Sunucuya ulaşılamadı.", "Could not reach the server."},
+	"e_unauthorized":     {"Oturum geçersiz. `hurzeka login` ile yeniden bağlan.", "The session is no longer valid. Run `hurzeka login` again."},
+	"e_expired":          {"Bağlanma isteğinin süresi doldu. Yeniden dene.", "The sign-in request expired. Try again."},
+	"e_no_tokens":        {"Token bakiyen bitti.", "You are out of tokens."},
+	"e_busy":             {"Hesabında şu an başka bir yanıt üretiliyor. Biraz sonra yeniden dene.", "Another answer is being generated on your account. Try again shortly."},
+	"e_rate_limited":     {"Çok fazla istek. Biraz bekle.", "Too many requests. Wait a little."},
+	"e_forbidden":        {"Paketinde Code özelliği yok.", "Your plan does not include Code."},
+	"e_consent_required": {"Önce sitede yurt dışına aktarım rızasını vermen gerekiyor: hurzeka.com", "You first need to give the transfer consent on the site: hurzeka.com"},
+	"e_context_full":     {"Konuşma modelin okuyabileceğinden uzun. /temizle ile sıfırla.", "The conversation is longer than the model can read. Reset it with /clear."},
+	"e_llm_unavailable":  {"Model şu an yanıt vermiyor. Biraz sonra yeniden dene.", "The model is not answering right now. Try again shortly."},
+	"e_invalid":          {"İstek geçersiz. /temizle ile sıfırlayıp yeniden dene.", "Invalid request. Reset with /clear and try again."},
+}
+
+func msg(k string) string {
+	t, ok := texts[k]
+	if !ok {
+		if strings.HasPrefix(k, "e_") {
+			return msg("e_") + " (" + k[2:] + ")"
+		}
+		return k
+	}
+	if english() {
+		return t[1]
+	}
+	return t[0]
+}
+
+func thousands(n int64) string {
+	s := []byte{}
+	d := []byte(strings.TrimPrefix(itoa(n), "-"))
+	for i, c := range d {
+		if i > 0 && (len(d)-i)%3 == 0 {
+			s = append(s, '.')
+		}
+		s = append(s, c)
+	}
+	return string(s)
+}
+
+func itoa(n int64) string {
+	if n == 0 {
+		return "0"
+	}
+	neg := n < 0
+	if neg {
+		n = -n
+	}
+	b := []byte{}
+	for n > 0 {
+		b = append([]byte{byte('0' + n%10)}, b...)
+		n /= 10
+	}
+	if neg {
+		return "-" + string(b)
+	}
+	return string(b)
+}

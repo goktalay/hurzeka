@@ -47,9 +47,39 @@ export function Processes() {
     <p className="small">{a.procNote.replace("{n}", num(v.count))}</p></>}</>;
 }
 
+type CashConf = { monthly_cost_usd: number; profit_multiple: number; expected_monthly_tokens: number };
+type CashData = { settings: CashConf; target: number; price: number; tokens: number; members: { id: string; name: string; email: string; plan: string | null; tokens: number; answers: number }[]; days: { day: string; tokens: number }[]; plans: { name: string; price: number; members: number }[]; free: number };
+/** Harcanan token ücretli olsaydı ne gelirdi: birim fiyat maliyet ve kâr hedefinden hesaplanır. */
 export function Cash() {
-  const { a, err, num } = useAdmin(), { data, error } = useData<{ plans: { name: string; price: number; members: number }[]; free: number }>("/cash");
-  return <><h1>{a.cash}</h1>{error && <p className="error" role="alert">{err(error)}</p>}<div className="boxes"><Box title={a.cashEmpty}><p>{a.cashBody}</p></Box>{data && <Box title={a.planSpread}><Pairs rows={[[a.unlimited, `${num(data.free)} ${a.people}`], ...data.plans.map((p): [string, string] => [p.price ? `${p.name} (${num(p.price, 2)} ₺)` : p.name, `${num(p.members)} ${a.people}`])]} /></Box>}</div></>;
+  const { a, err, lang, num } = useAdmin(), { data, error, fail, setError, reload } = useData<CashData>("/cash", 30_000);
+  const [form, setForm] = useState<CashConf>(), [busy, setBusy] = useState(false), [saved, setSaved] = useState(false), base = useRef("");
+  useEffect(() => { if (data && !form) { setForm(data.settings); base.current = JSON.stringify(data.settings); } }, [data]);
+  const usd = (v: number, digits = 2) => v.toLocaleString(lang, { style: "currency", currency: "USD", minimumFractionDigits: digits, maximumFractionDigits: digits });
+  const dirty = !!form && JSON.stringify(form) !== base.current, set = (p: Partial<CashConf>) => { setSaved(false); setForm(f => ({ ...f!, ...p })); };
+  async function save(e: FormEvent) { e.preventDefault(); setBusy(true); setError(""); try { await api("/admin/cash", "POST", form); base.current = JSON.stringify(form); setSaved(true); reload(); } catch (x) { fail(x); } setBusy(false); }
+  if (!data || !form) return <><h1>{a.cash}</h1>{error ? <p className="error" role="alert">{err(error)}</p> : <p className="small">{a.loading}</p>}</>;
+  const cost = data.settings.monthly_cost_usd, earned = data.tokens / 1e6 * data.price, profit = earned - cost, top = Math.max(1, ...data.days.map(d => d.tokens));
+  const need = data.tokens ? data.target / (data.tokens / 1e6) : null, pay = (t: number) => usd(t / 1e6 * data.price);
+  return <><h1>{a.cash}</h1>{error && <p className="error" role="alert">{err(error)}</p>}<p className="small">{a.cashIntro}</p>
+    <dl className="counts cash">
+      <div><dt>{a.wouldEarn}</dt><dd>{usd(earned)}</dd><small>{a.last30}</small></div>
+      <div><dt>{a.target}</dt><dd>{usd(data.target, 0)}</dd><small>{a.targetNote.replace("{c}", usd(cost, 0)).replace("{p}", usd(data.target - cost, 0))}</small></div>
+      <div className={profit < 0 ? "bad" : "good"}><dt>{profit < 0 ? a.loss : a.profit}</dt><dd>{usd(Math.abs(profit))}</dd><small>{a.afterCost}</small></div>
+      <div><dt>{a.unitPrice}</dt><dd>{usd(data.price, data.price < 1 ? 4 : 2)}</dd><small>{a.perMillion}</small></div>
+    </dl>
+    <Meter label={a.toTarget} value={Math.min(1, earned / (data.target || 1))} text={(earned / (data.target || 1)).toLocaleString(lang, { style: "percent", maximumFractionDigits: 1 })} />
+    <div className="boxes">
+      <Box title={a.days30} note={`${num(data.tokens)} token`}><div className="bars" role="img" aria-label={a.days30}>{data.days.map(d => <i key={d.day} title={`${new Date(d.day).toLocaleDateString(lang, { day: "numeric", month: "short" })}: ${num(d.tokens)} token, ${pay(d.tokens)}`} style={{ "--v": `${Math.round(d.tokens / top * 100)}%` } as React.CSSProperties} />)}</div>
+        <Pairs rows={[[a.usedTokens, num(data.tokens)], [a.needPrice, need === null ? a.none : `${usd(need, need < 1 ? 4 : 2)} / ${a.million}`]]} /><p className="small">{a.needNote}</p></Box>
+      <form onSubmit={save}><Box title={a.pricing} note={a.pricingNote}><div className="fields">
+        <label>{a.costUsd}<input type="number" inputMode="decimal" required min={0} step="any" value={form.monthly_cost_usd} onChange={e => set({ monthly_cost_usd: Number(e.target.value) })} /></label>
+        <label>{a.profitX}<input type="number" inputMode="decimal" required min={0} max={100} step="any" value={form.profit_multiple} onChange={e => set({ profit_multiple: Number(e.target.value) })} /></label>
+        <label>{a.expectedM}<input type="number" inputMode="numeric" required min={1} step={1} value={Math.round(form.expected_monthly_tokens / 1e6)} onChange={e => set({ expected_monthly_tokens: Math.round(Number(e.target.value) * 1e6) })} /></label></div>
+        <div className={"savebar" + (dirty ? " on" : "")}><button className="btn primary" disabled={busy || !dirty}>{a.save}</button><span role="status">{saved ? a.saved : dirty ? a.unsaved : ""}</span></div></Box></form>
+    </div>
+    <h2>{a.byMember}</h2>{!data.members.length ? <p className="small">{a.noUsage}</p> : <div className="scroll"><table className="data"><thead><tr><th>{a.members}</th><th className="w">{a.plan}</th><th>{a.answers}</th><th>Token</th><th>{a.wouldPay}</th></tr></thead>
+      <tbody>{data.members.map(m => <tr key={m.id}><td className="who"><strong>{m.name}</strong><small>{m.email}</small></td><td className="w">{m.plan ?? a.unlimited}</td><td>{num(m.answers)}</td><td>{num(m.tokens)}</td><td><strong>{pay(m.tokens)}</strong></td></tr>)}</tbody></table></div>}
+    <div className="boxes"><Box title={a.planSpread}><Pairs rows={[[a.unlimited, `${num(data.free)} ${a.people}`], ...data.plans.map((p): [string, string] => [p.price ? `${p.name} (${num(p.price, 2)} ₺)` : p.name, `${num(p.members)} ${a.people}`])]} /></Box><Box title={a.cashEmpty}><p>{a.cashBody}</p></Box></div></>;
 }
 
 type Topic = { name: string; level: "allow" | "confirm" | "block" };

@@ -172,3 +172,30 @@ DO $$ BEGIN
 END $$;
 -- Arama motoruna giden sorgu sayısı, aylık sınır için. Kimin ne aradığı yazılmaz.
 CREATE TABLE IF NOT EXISTS search_usage (month date PRIMARY KEY, n int NOT NULL);
+-- KVKK md. 9: sunucu yurt dışında olduğu için verilen açık rızanın zamanı.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS abroad_consent_at timestamptz;
+-- Hürzeka Code: masaüstü programının oturum anahtarları ve bağlanma istekleri. Anahtarların yalnızca özeti saklanır.
+CREATE TABLE IF NOT EXISTS code_tokens (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES users ON DELETE CASCADE,
+  token_hash text NOT NULL UNIQUE,
+  name text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  last_used timestamptz
+);
+CREATE TABLE IF NOT EXISTS code_devices (
+  device_hash text PRIMARY KEY,
+  user_code text NOT NULL UNIQUE,
+  name text NOT NULL,
+  user_id uuid REFERENCES users ON DELETE CASCADE,
+  expires_at timestamptz NOT NULL
+);
+ALTER TABLE plans ALTER COLUMN features SET DEFAULT '{think,documents,images,office,voice,media,faces,archive,model,search,code}';
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM settings WHERE key='added_code') THEN
+    UPDATE plans SET features=ARRAY(SELECT DISTINCT unnest(features||'{code}'::text[]));
+    UPDATE settings SET value=value||'["code"]'::jsonb WHERE key='free_features';
+    INSERT INTO settings VALUES ('added_code','true');
+  END IF;
+END $$;
+ALTER TABLE usage ADD COLUMN IF NOT EXISTS code boolean NOT NULL DEFAULT false;

@@ -9,7 +9,7 @@ import Drawer, { type Tab } from "./Drawer";
 import SettingsDialog, { type Section } from "./SettingsDialog";
 import { Thinking } from "./Thinking";
 import UserMenu from "./UserMenu";
-import { api, chat, codeOf, download, OFFICE, type Conf, type FileInfo, type Msg, type Source, upload } from "./api";
+import { api, chat, codeOf, download, logout, OFFICE, type Conf, type FileInfo, type Msg, type Source, upload } from "./api";
 import { usePrefs, type Key } from "./i18n";
 import { Logo, useSession } from "./main";
 
@@ -91,6 +91,14 @@ function Thoughts({ m, live }: { m: Msg; live: boolean }) {
 function Copy({ text }: { text: string }) {
   const { t } = usePrefs(); const [ok, setOk] = useState(false);
   return <button className="text-btn" onClick={() => navigator.clipboard.writeText(text).then(() => { setOk(true); setTimeout(() => setOk(false), 1500); }, () => {})}>{t(ok ? "copied" : "copy")}</button>;
+}
+
+/** Rıza verilmeden site kullanılamaz; pencere kapatılamaz, yalnızca onaylanır ya da çıkılır. */
+function Consent({ onYes, onAccount }: { onYes(): void; onAccount(): void }) {
+  const { t } = usePrefs(), box = useRef<HTMLDialogElement>(null);
+  useEffect(() => { box.current!.showModal(); }, []);
+  return <dialog ref={box} className="consent-box" aria-labelledby="cb-h" onCancel={e => e.preventDefault()}><h2 id="cb-h">{t("abroadTitle")}</h2><p>{t("abroadAsk")}</p><p>{t("abroadMore")} <a href="/kvkk" target="_blank">{t("abroadLink")}</a></p>
+    <div className="row"><button type="button" className="btn" onClick={onAccount}>{t("account")}</button><button type="button" className="btn" onClick={() => void logout()}>{t("logout")}</button><button type="button" className="btn primary" autoFocus onClick={onYes}>{t("abroadYes")}</button></div></dialog>;
 }
 
 export default function ChatPage() {
@@ -235,6 +243,7 @@ export default function ChatPage() {
     <aside aria-label={t("chats")}>
       <div className="side-top"><Logo /><button className="icon-btn" onClick={() => { if (side) setSide(false); else { setWide(false); keep("hz-side", "0"); } }} aria-label={t("hideSide")} title={t("hideSide")}><Icon d="M4 5h16v14H4zM9.5 5v14M16 9.5 13.5 12l2.5 2.5" /></button></div>
       <button className="side-btn" onClick={() => open("/sohbet")}><span className="plus"><Icon d="M12 5v14M5 12h14" /></span>{t("newChat")}</button>
+      {user!.features.includes("code") && <button className="side-btn" onClick={() => open("/code")}><span className="plus"><Icon d="M8.5 8 4.5 12l4 4M15.5 8l4 4-4 4M13.5 5.5l-3 13" /></span>{t("codeNav")}</button>}
       {!!convs.length && <div className="find"><Icon d="M11 5a6 6 0 1 0 0 12 6 6 0 0 0 0-12M15.5 15.5 20 20" /><input type="search" value={find} onChange={e => setFind(e.target.value)} placeholder={t("findChat")} aria-label={t("findChat")} /></div>}
       <div className="convs">{!convs.length ? <p className="small">{t("noChats")}</p> : hits ? (!hits.length ? <p className="small">{t("noMatch")}</p> : <ul className="hits" aria-live="polite">{hits.map(h => <li key={h.id + h.message}><button onClick={() => open(`/sohbet/${h.id}${h.message ? "?m=" + h.message : ""}`)}><strong>{h.title}</strong><small>{h.match ? <>{h.before}<mark>{h.match}</mark>{h.after}</> : h.file ?? new Date(h.at).toLocaleDateString(lang, { dateStyle: "medium" })}</small></button></li>)}</ul>) : grouped(convs).map(([k, g]) => <section key={k}><h2>{t(k)}</h2>{g.map(c => <div key={c.id} className={"conv" + (c.id === id ? " on" : "")}><button onClick={() => open("/sohbet/" + c.id)} aria-current={c.id === id}>{c.title}</button><button className="del" onClick={() => remove(c)} aria-label={t("deleteChat") + ": " + c.title}><Icon d="M5 7h14M10 7V4.5h4V7M7 7l.8 12.5h8.4L17 7" /></button></div>)}</section>)}</div>
       <UserMenu onSettings={settings} />
@@ -275,6 +284,7 @@ export default function ChatPage() {
       <p className="disclaimer">{t("disclaimer")}{user?.tokens != null && <> <button onClick={() => showPanel(true, "tokens")}>{t("tokensShort").replace("{n}", user.tokens.toLocaleString(lang))}</button></>}</p>
     </main>
     {panel && <><div className="shade-r" onClick={() => showPanel(false)} /><Drawer msgs={msgs} busy={busy} conf={conf} context={context} isNew={!id} saved={saved} tab={tab} setTab={setTab} onConf={changeConf} onFlush={() => void flush()} onJump={jump} onClose={() => showPanel(false)} onDelete={() => current && void remove(current)} /></>}
+    {user && !user.consent && !ayar && <Consent onAccount={() => settings("hesap")} onYes={() => api("/account/consent", "POST").then(() => setUser({ ...user, consent: true }), problem)} />}
     {opened && <FileDialog key={opened.id} f={opened} onAttach={(n, e) => attach(opened, n, e)} onClose={() => setOpened(null)} />}
     {ayar && <SettingsDialog section={["genel", "kullanim", "guvenlik", "hesap"].includes(ayar) ? ayar : "genel"} onSection={settings} onClose={() => settings(null)} />}
   </div>;

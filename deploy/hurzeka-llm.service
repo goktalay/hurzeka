@@ -11,7 +11,7 @@ Environment=HOME=/nvme0n1-disk/hurzeka/cache HF_HUB_OFFLINE=1 VLLM_NO_USAGE_STAT
 Environment=PATH=/nvme0n1-disk/hurzeka/vllm-env/bin:/usr/bin:/bin
 ExecStart=/nvme0n1-disk/hurzeka/vllm-env/bin/vllm serve ${LLM_PATH} --served-model-name hurzeka \
   --host 127.0.0.1 --port 8001 --quantization fp8 --max-model-len 98304 --gpu-memory-utilization 0.90 \
-  --max-num-seqs 64 --limit-mm-per-prompt '{"image":12,"video":0}' --reasoning-parser qwen3 --disable-log-requests
+  --max-num-seqs 64 --limit-mm-per-prompt '{"image":12,"video":0}' --reasoning-parser qwen3 --enable-auto-tool-choice --tool-call-parser qwen3_xml --disable-log-requests
 Restart=always
 RestartSec=10
 TimeoutStartSec=900

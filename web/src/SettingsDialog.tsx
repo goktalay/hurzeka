@@ -63,7 +63,7 @@ function Security({ acc, act }: { acc?: Account; act: Act }) {
     {acc && <><Row label={t("otherSessions")}>{acc.sessions > 1 ? <button className="btn" onClick={() => act(() => api("/account/logout-others", "POST"), "othersOut")}>{t("logoutOthers")} ({num(acc.sessions - 1)})</button> : <span className="val">{t("noneOther")}</span>}</Row>
       <Row label={t("storage")}><span className="val">{mb(acc.storage)} / {mb(acc.storage_limit)}</span></Row>
       {!!acc.chats && <Row label={t("deleteChats")} note={t("deleteChatsNote").replace("{n}", num(acc.chats))}><button className="btn danger" onClick={() => { if (confirm(t("confirmDeleteChats"))) void act(() => api("/conversations", "DELETE"), "chatsDeleted").then(ok => { if (ok) location.assign("/sohbet"); }); }}>{t("delete")}</button></Row>}</>}
-    <Row label={t("privacy")}><Link className="btn" to="/gizlilik">{t("open")}</Link></Row><Row label={t("terms")}><Link className="btn" to="/sartlar">{t("open")}</Link></Row></>;
+    <Row label={t("privacy")}><Link className="btn" to="/gizlilik">{t("open")}</Link></Row><Row label={t("terms")}><Link className="btn" to="/sartlar">{t("open")}</Link></Row><Row label="KVKK"><Link className="btn" to="/kvkk">{t("open")}</Link></Row></>;
 }
 
 type Act = (f: () => Promise<unknown>, ok: Key) => Promise<boolean>;
@@ -82,6 +82,7 @@ export default function SettingsDialog({ section, onSection, onClose }: { sectio
     <div className="set-body" ref={body}>{error && <p className="error" role="alert">{err(error)}</p>}{done && <p className="okmsg" role="status">{done}</p>}
       {section === "genel" && <General fail={fail} />}{section === "kullanim" && <Usage acc={acc} fail={fail} />}{section === "guvenlik" && <Security acc={acc} act={act} />}
       {section === "hesap" && <><h3>{t("account")}</h3><Row label={t("email")}><span className="val">{user!.email}</span></Row>{acc && <Row label={t("memberSince")}><span className="val">{new Date(acc.created_at).toLocaleDateString(lang, { dateStyle: "long" })}</span></Row>}<Row label={t("logoutRow")}><button className="btn" onClick={logout}>{t("logout")}</button></Row>
+        <h3>{t("myData")}</h3><p className="small">{t("myDataBody")}</p><Row label={t("myData")}><a className="btn" href="/api/account/export" download>{t("download")}</a></Row>
         <h3>{t("deleteAccount")}</h3><form className="set-form" onSubmit={e => { e.preventDefault(); setError(""); api("/account/delete", "POST", { password: new FormData(e.currentTarget).get("password") }).then(() => location.replace("/"), fail); }}><p className="small">{t("deleteAccountBody")}</p><label>{t("password")}<input name="password" type="password" required autoComplete="current-password" /></label><button className="btn danger">{t("deleteAccount")}</button></form></>}
     </div></div></dialog>;
 }

@@ -1,0 +1,14 @@
+#!/bin/sh
+# Programı derler ve kurulum dosyalarıyla birlikte hedef klasöre koyar. Kullanım: client/build.sh HEDEF
+set -eu
+out="$(mkdir -p "$1" && cd "$1" && pwd)"
+cd "$(dirname "$0")"
+v="$(sed -n 's/^var version = "\(.*\)"$/\1/p' main.go)"
+for t in linux/amd64 linux/arm64 windows/amd64; do
+  name="hurzeka-${t%/*}-${t#*/}"
+  [ "${t%/*}" = windows ] && name="$name.exe"
+  CGO_ENABLED=0 GOOS="${t%/*}" GOARCH="${t#*/}" GOFLAGS=-trimpath go build -ldflags "-s -w" -o "$out/$name" .
+done
+cp install/kur.sh install/kur.ps1 "$out/"
+printf '%s\n' "$v" > "$out/surum.txt"
+(cd "$out" && sha256sum hurzeka-* > SHA256SUMS)

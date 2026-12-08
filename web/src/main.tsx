@@ -1,6 +1,6 @@
 import { createContext, lazy, Suspense, useContext, useEffect, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import { BrowserRouter, Link, Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { BrowserRouter, Link, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import "@fontsource-variable/bricolage-grotesque";
 import "@fontsource-variable/figtree";
 import "./style.css";
@@ -12,6 +12,7 @@ import Landing from "./Landing";
 import Legal from "./Legal";
 const ChatPage = lazy(() => import("./ChatPage"));
 const AdminPage = lazy(() => import("./AdminPage"));
+const CodePage = lazy(() => import("./CodePage"));
 
 type Session = { user: User | null | undefined; setUser(u: User | null): void };
 const Ctx = createContext<Session>(null!);
@@ -32,6 +33,9 @@ export function PrefButtons() {
 }
 function Guarded({ children }: { children: ReactNode }) {
   const { user } = useSession();
+  const { pathname, search } = useLocation();
+  // Bağlantı kodu girişten sonra kaybolmasın.
+  if (user === null && pathname === "/code") sessionStorage.setItem("hz-next", pathname + search);
   return user === undefined ? <div className="blank" /> : user ? children : <Navigate to="/giris" replace />;
 }
 function App() {
@@ -45,6 +49,8 @@ function App() {
     return () => { removeEventListener("storage", other); removeEventListener("pageshow", back); };
   }, []);
   useEffect(() => { scrollTo(0, 0); }, [pathname]);
+  const go = useNavigate();
+  useEffect(() => { const next = sessionStorage.getItem("hz-next"); if (user && next && pathname.startsWith("/sohbet")) { sessionStorage.removeItem("hz-next"); go(next, { replace: true }); } }, [user, pathname]);
   return <Ctx.Provider value={{ user, setUser }}><Suspense fallback={<div className="blank" />}><Routes>
     <Route path="/" element={<Landing />} />
     <Route path="/giris" element={<Auth mode="login" key="l" />} />
@@ -53,10 +59,12 @@ function App() {
     <Route path="/parolami-unuttum" element={<Forgot />} />
     <Route path="/parola-yenile" element={<Reset />} />
     <Route path="/sohbet/:id?" element={<Guarded><ChatPage /></Guarded>} />
+    <Route path="/code" element={<Guarded><CodePage /></Guarded>} />
     <Route path="/ayarlar" element={<Navigate to="/sohbet?ayar=genel" replace />} />
     <Route path="/yonetim/*" element={<Guarded><AdminPage /></Guarded>} />
     <Route path="/sartlar" element={<Legal doc="terms" />} />
     <Route path="/gizlilik" element={<Legal doc="privacy" />} />
+    <Route path="/kvkk" element={<Legal doc="kvkk" />} />
     <Route path="*" element={<Navigate to="/" replace />} />
   </Routes></Suspense></Ctx.Provider>;
 }
