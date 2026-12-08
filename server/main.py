@@ -16,7 +16,7 @@ import httpx
 from argon2 import PasswordHasher
 from argon2.exceptions import VerificationError
 from fastapi import Depends, FastAPI, File, HTTPException, Request, Response, UploadFile
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse
 from pydantic import BaseModel, EmailStr, Field
 
 from . import guard
@@ -77,6 +77,11 @@ def fail(status: int, code: str):
 
 @app.middleware("http")
 async def security(request: Request, call_next):
+    host = request.headers.get("host", "")
+    if request.method in ("GET", "HEAD") and (
+            host == "www.hurzeka.com" or (host == "hurzeka.com" and request.headers.get("x-forwarded-proto") == "http")):
+        query = f"?{request.url.query}" if request.url.query else ""
+        return RedirectResponse(f"https://hurzeka.com{request.url.path}{query}", 301)
     if request.method not in ("GET", "HEAD") and request.headers.get("origin") not in cfg.origins.split(","):
         return JSONResponse({"detail": "bad_origin"}, 403)
     r = await call_next(request)

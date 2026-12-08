@@ -1,0 +1,8 @@
+tunnel: 310cf5fe-deaf-4ee4-8f95-531050a9fd9e
+credentials-file: /etc/cloudflared/hurzeka.json
+ingress:
+  - hostname: hurzeka.com
+    service: http://127.0.0.1:8000
+  - hostname: www.hurzeka.com
+    service: http://127.0.0.1:8000
+  - service: http_status:404

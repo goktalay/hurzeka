@@ -23,6 +23,8 @@ python3 -m venv /nvme0n1-disk/hurzeka/vllm-env
 ./deploy/deploy.sh
 ```
 
+Tünel: `deploy/cloudflared.yml` → `/etc/cloudflared/hurzeka.yml`, servis `hurzeka-tunnel`. Tünel anahtarı depoda tutulmaz.
+
 Güncellemede yalnızca `./deploy/deploy.sh` yeterlidir. Model ayarı değişirse `sudo systemctl restart hurzeka-llm` (yaklaşık 5 dakika). Ayarlar `/etc/hurzeka.env` içindedir, seçenekler `server/config.py` dosyasında.
 
 ## Test ve günlükler
