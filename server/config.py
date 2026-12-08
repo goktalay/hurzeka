@@ -20,10 +20,20 @@ class Settings(BaseSettings):
     mails_per_day: int = 1500  # Google sınırının altında kalır
     stt_url: str = "http://127.0.0.1:8002"
     max_file_mb: int = 25
+    max_media_mb: int = 95        # Cloudflare istek sınırı 100 MB
+    max_media_minutes: int = 120
+    face_dir: Path = Path("/nvme0n1-disk/hurzeka/models/face")
+    free_features: list[str] = ["think", "documents", "images", "office", "voice", "media", "faces"]  # paketsiz üyeler
     # Aşağıdaki üçü ve kullanım sınırları yönetim panelinden değişir (settings tablosu bunların önüne geçer).
     registration_open: bool = True
     approval_required: bool = True
     default_plan: str | None = None  # None: yeni üye sınırsız
+    # İçerik kuralları: level allow, confirm (üye onayı) ya da block. Panelden değişir.
+    topics: list[dict] = [
+        {"name": "Gerçek bir patlama ya da büyük ateş çıkarmak, havai fişek ve piroteknik", "level": "confirm"},
+        {"name": "Ateşli silah ve diğer silahların kullanımı", "level": "confirm"},
+        {"name": "Kendini savunma ve bir kişiye karşı güç kullanma", "level": "confirm"},
+    ]
     max_files: int = 6
     user_storage_mb: int = 500
     max_images: int = 12          # vLLM --limit-mm-per-prompt ile aynı olmalı

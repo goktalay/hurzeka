@@ -139,3 +139,21 @@ CREATE TABLE IF NOT EXISTS settings (
   key text PRIMARY KEY,
   value jsonb NOT NULL
 );
+-- Üyenin sorumluluk onayı: confirm satırı onay bekleyen yanıttır, accepted o sohbette onay verildiğini tutar.
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS confirm boolean NOT NULL DEFAULT false;
+ALTER TABLE conversations ADD COLUMN IF NOT EXISTS accepted boolean NOT NULL DEFAULT false;
+-- Paketler: ad, fiyat ve açık özellikler. Üyenin kendi ayarı (features) paketin önüne geçer.
+ALTER TABLE plans ADD COLUMN IF NOT EXISTS name text NOT NULL DEFAULT '';
+ALTER TABLE plans ADD COLUMN IF NOT EXISTS price numeric(10,2) NOT NULL DEFAULT 0;
+ALTER TABLE plans ADD COLUMN IF NOT EXISTS features text[] NOT NULL DEFAULT '{think,documents,images,office,voice,media,faces}';
+ALTER TABLE plans ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT now();
+UPDATE plans SET name=CASE id WHEN 'daily' THEN 'Günlük' WHEN 'weekly' THEN 'Haftalık' WHEN 'monthly' THEN 'Aylık' ELSE id END WHERE name='';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS features jsonb NOT NULL DEFAULT '{}';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar bigint;
+-- Kullanım geçmişinde sohbet adını üyenin kendisine göstermek için.
+ALTER TABLE usage ADD COLUMN IF NOT EXISTS conversation_id uuid REFERENCES conversations ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS usage_conv ON usage (conversation_id);
+-- Video ve ses arka planda işlenir.
+ALTER TABLE files ADD COLUMN IF NOT EXISTS state text NOT NULL DEFAULT 'ready';
+ALTER TABLE files DROP CONSTRAINT IF EXISTS files_kind_check;
+ALTER TABLE files ADD CONSTRAINT files_kind_check CHECK (kind IN ('image','document','media'));

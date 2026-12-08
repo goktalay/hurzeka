@@ -24,7 +24,7 @@ for t in "${TARGETS[@]}"; do
   new="$t/.$day.partial"; rm -rf "$new"; mkdir "$new"
   last=$(find "$t" -maxdepth 1 -type d -name '20??-??-??' | sort | tail -1)
   # Değişmeyen görseller önceki yedekle aynı yeri paylaşır.
-  rsync -a ${last:+--link-dest="$last/uploads"} "$UPLOADS/" "$new/uploads/" || [[ $? == 24 ]]  # 24: kopyalarken silinen dosya
+  rsync -a --exclude "work-*" ${last:+--link-dest="$last/uploads"} "$UPLOADS/" "$new/uploads/" || [[ $? == 24 ]]  # 24: kopyalarken silinen dosya
   cp "$tmp/db.dump" "$new/db.dump"; cmp "$tmp/db.dump" "$new/db.dump"; sync -f "$new"
   rm -rf "${t:?}/$day"; mv "$new" "$t/$day"
   for old in $(find "$t" -maxdepth 1 -type d -name '20??-??-??' -printf '%f\n'); do

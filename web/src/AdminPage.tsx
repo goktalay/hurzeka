@@ -5,7 +5,8 @@ import { useAdmin } from "./adminText";
 import { nice, TimeChart } from "./Chart";
 import { Logo, useSession } from "./main";
 import { UserDetail, UserList } from "./AdminUsers";
-import { Cash, Processes, Server } from "./AdminServer";
+import { Cash, Processes, Rules, Server } from "./AdminServer";
+import { Packages } from "./AdminPlans";
 import { Segments } from "./UserMenu";
 import { usePrefs } from "./i18n";
 
@@ -49,7 +50,7 @@ function Dashboard() {
         <TimeChart label={a[c.k]} points={d.points.map(p => [p[0]!, p[col(c.k)]])} max={c.max} step={d.step} from={from} to={to} format={c.f} time={full} tick={span === "week" ? date : clock} /><p className="small" title={c.title}>{c.note || " "}</p></section>; })}</div>}</>;
 }
 
-const MENU = [["", "dashboard", "M4 4h7v9H4zM13 4h7v5h-7zM13 11h7v9h-7zM4 15h7v5H4z"], ["kullanicilar", "users", "M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7M3 19.5c0-3.5 2.5-5.5 6-5.5s6 2 6 5.5M16 4.5a3.5 3.5 0 0 1 0 6.2M17.5 14.3c2.2.7 3.5 2.5 3.5 5.2"], ["sunucu", "server", "M4 5h16v6H4zM4 13h16v6H4zM7.5 8h.01M7.5 16h.01M11 8h5M11 16h5"], ["islemler", "processes", "M3 12h4l3-7 4 14 3-7h4"], ["kasa", "cash", "M4 7h16v12H4zM4 7l11-3v3M15.5 13h.01M4 10.5h16"]] as const;
+const MENU = [["", "dashboard", "M4 4h7v9H4zM13 4h7v5h-7zM13 11h7v9h-7zM4 15h7v5H4z"], ["kullanicilar", "users", "M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7M3 19.5c0-3.5 2.5-5.5 6-5.5s6 2 6 5.5M16 4.5a3.5 3.5 0 0 1 0 6.2M17.5 14.3c2.2.7 3.5 2.5 3.5 5.2"], ["paketler", "packages", "M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8"], ["sunucu", "server", "M4 5h16v6H4zM4 13h16v6H4zM7.5 8h.01M7.5 16h.01M11 8h5M11 16h5"], ["islemler", "processes", "M3 12h4l3-7 4 14 3-7h4"], ["kasa", "cash", "M4 7h16v12H4zM4 7l11-3v3M15.5 13h.01M4 10.5h16"], ["kurallar", "rules", "M12 3l7 3v5.5c0 4.5-3 7.8-7 9.5-4-1.7-7-5-7-9.5V6zM9 12l2.2 2.2L15.5 10"]] as const;
 export default function AdminPage() {
   const { user } = useSession(), { a } = useAdmin(), { t } = usePrefs(), { pathname } = useLocation(), [open, setOpen] = useState(false);
   useEffect(() => setOpen(false), [pathname]);
@@ -61,6 +62,6 @@ export default function AdminPage() {
     <nav aria-label={t("admin")}><div className="side-top"><Logo /><button className="icon-btn close" onClick={() => setOpen(false)} aria-label={a.close}><Icon d="M6 6l12 12M18 6 6 18" /></button></div>
       {MENU.map(([to, key, d]) => <NavLink key={key} to={"/yonetim" + (to && "/" + to)} end={!to}><Icon d={d} />{a[key]}</NavLink>)}
       <Link className="back" to="/sohbet"><Icon d="M15 5l-7 7 7 7" />{t("toChat")}</Link></nav>
-    <main><Routes><Route index element={<Dashboard />} /><Route path="kullanicilar" element={<UserList />} /><Route path="kullanicilar/:id" element={<UserDetail />} /><Route path="sunucu" element={<Server />} /><Route path="islemler" element={<Processes />} /><Route path="kasa" element={<Cash />} /><Route path="*" element={<Navigate to="/yonetim" replace />} /></Routes></main>
+    <main><Routes><Route index element={<Dashboard />} /><Route path="kullanicilar" element={<UserList />} /><Route path="kullanicilar/:id" element={<UserDetail />} /><Route path="paketler" element={<Packages />} /><Route path="sunucu" element={<Server />} /><Route path="islemler" element={<Processes />} /><Route path="kurallar" element={<Rules />} /><Route path="kasa" element={<Cash />} /><Route path="*" element={<Navigate to="/yonetim" replace />} /></Routes></main>
   </div>;
 }

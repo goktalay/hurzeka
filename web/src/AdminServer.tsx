@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api } from "./api";
 import { useAdmin } from "./adminText";
-import { useData } from "./AdminPage";
-import { Box, Pairs, PLANS, type PlanId } from "./AdminUsers";
+import { Icon, useData } from "./AdminPage";
+import { Segments } from "./UserMenu";
+import { Box, Pairs } from "./AdminUsers";
 
-type Conf = { registration_open: boolean; approval_required: boolean; default_plan: PlanId | null; messages_per_hour: number; concurrent_per_user: number; user_storage_mb: number; max_tokens: number; plans: Record<PlanId, number> };
-type Info = { settings: Conf; services: { name: string; state: string; since: number | null; ok: boolean; ran: number | null; mem: number | null }[]; disks: { name: string; used: number; total: number }[]; database: number; model: string; context: number };
+type Conf = { registration_open: boolean; approval_required: boolean; default_plan: string | null; messages_per_hour: number; concurrent_per_user: number; user_storage_mb: number; max_tokens: number };
+type Info = { settings: Conf; plans: { id: string; name: string }[]; services: { name: string; state: string; since: number | null; ok: boolean; ran: number | null; mem: number | null }[]; disks: { name: string; used: number; total: number }[]; database: number; model: string; context: number };
 const NAMES: Record<string, "s_web" | "s_llm" | "s_stt" | "s_mail" | "s_tunnel" | "s_db" | "s_backup"> = { "hurzeka-web": "s_web", "hurzeka-llm": "s_llm", "hurzeka-stt": "s_stt", "hurzeka-mail": "s_mail", "hurzeka-tunnel": "s_tunnel", "postgresql@16-main": "s_db", "hurzeka-backup": "s_backup" };
 const Meter = ({ label, value, text }: { label: string; value: number; text: string }) => <div className="meter"><span>{label}</span><span>{text}</span><progress value={value} max={1} aria-label={label} /></div>;
 
@@ -19,9 +20,8 @@ export function Server() {
   const flip = (k: "registration_open" | "approval_required", label: string, note: string) => <div className="flip"><span>{label}<small>{note}</small></span><button type="button" className="switch" role="switch" aria-checked={form![k]} aria-label={label} onClick={() => set({ [k]: !form![k] })}><i /></button></div>;
   return <><h1>{a.server}</h1>{error && <p className="error" role="alert">{err(error)}</p>}{!form || !data ? !error && <p className="small">{a.loading}</p> : <>
     <form onSubmit={save}><div className="boxes">
-      <Box title={a.signup}>{flip("registration_open", a.regOpen, a.regOpenNote)}{flip("approval_required", a.needApproval, a.needApprovalNote)}<label>{a.newPlan}<select value={form.default_plan ?? ""} onChange={e => set({ default_plan: (e.target.value || null) as PlanId | null })}><option value="">{a.unlimited}</option>{PLANS.map(p => <option key={p} value={p}>{a[p]}</option>)}</select></label></Box>
+      <Box title={a.signup}>{flip("registration_open", a.regOpen, a.regOpenNote)}{flip("approval_required", a.needApproval, a.needApprovalNote)}<label>{a.newPlan}<select value={form.default_plan ?? ""} onChange={e => set({ default_plan: e.target.value || null })}><option value="">{a.unlimited}</option>{data.plans.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label></Box>
       <Box title={a.limits}><div className="fields">{field("messages_per_hour", a.perHour, 1, 2000)}{field("concurrent_per_user", a.concurrent, 1, 10)}{field("user_storage_mb", a.storageMb, 10, 100000)}{field("max_tokens", a.maxAnswer, 500, 20000)}</div></Box>
-      <Box title={a.plans} note={a.plansNote} wide><div className="fields three">{PLANS.map(p => <label key={p}>{a[p]}<input type="number" inputMode="numeric" required min={1} max={1e9} step={1} value={form.plans[p] || ""} onChange={e => set({ plans: { ...form.plans, [p]: Number(e.target.value) } })} /></label>)}</div></Box>
     </div><div className={"savebar" + (dirty ? " on" : "")}><button className="btn primary" disabled={busy || !dirty}>{a.save}</button><span role="status">{saved ? a.saved : dirty ? a.unsaved : ""}</span></div></form>
     <div className="boxes"><Box title={a.services}><ul className="services">{data.services.map(s => { const backup = s.name === "hurzeka-backup", good = backup ? s.ok && !!s.ran : s.state === "active", mid = s.state === "activating" || (backup && s.ok && !s.ran);
       return <li key={s.name}><i className={good ? "good" : mid ? "mid" : "bad"} aria-hidden="true" /><span><strong>{a[NAMES[s.name]]}</strong><small>{backup ? (!s.ok ? a.backupBad : s.ran ? a.lastBackup.replace("{d}", when(s.ran)) : a.backupNone) : [good ? a.up : mid ? a.starting : a.down, good && s.since && a.since.replace("{d}", when(s.since))].filter(Boolean).join(", ")}</small></span>{!backup && s.mem !== null && <span>{bytes(s.mem)}</span>}</li>; })}</ul></Box>
@@ -48,6 +48,23 @@ export function Processes() {
 }
 
 export function Cash() {
-  const { a, err, num } = useAdmin(), { data, error } = useData<{ plans: Partial<Record<PlanId | "unlimited", number>> }>("/cash");
-  return <><h1>{a.cash}</h1>{error && <p className="error" role="alert">{err(error)}</p>}<div className="boxes"><Box title={a.cashEmpty}><p>{a.cashBody}</p></Box>{data && <Box title={a.planSpread}><Pairs rows={(["unlimited", ...PLANS] as const).map(p => [a[p], `${num(data.plans[p] ?? 0)} ${a.people}`])} /></Box>}</div></>;
+  const { a, err, num } = useAdmin(), { data, error } = useData<{ plans: { name: string; price: number; members: number }[]; free: number }>("/cash");
+  return <><h1>{a.cash}</h1>{error && <p className="error" role="alert">{err(error)}</p>}<div className="boxes"><Box title={a.cashEmpty}><p>{a.cashBody}</p></Box>{data && <Box title={a.planSpread}><Pairs rows={[[a.unlimited, `${num(data.free)} ${a.people}`], ...data.plans.map((p): [string, string] => [p.price ? `${p.name} (${num(p.price, 2)} ₺)` : p.name, `${num(p.members)} ${a.people}`])]} /></Box>}</div></>;
+}
+
+type Topic = { name: string; level: "allow" | "confirm" | "block" };
+export function Rules() {
+  const { a, err } = useAdmin(), { data, error, fail, setError } = useData<{ topics: Topic[] }>("/rules");
+  const [list, setList] = useState<Topic[]>(), [base, setBase] = useState(""), [saved, setSaved] = useState(false), [busy, setBusy] = useState(false);
+  useEffect(() => { if (data && !list) { setList(data.topics); setBase(JSON.stringify(data.topics)); } }, [data]);
+  const put = (l: Topic[]) => { setSaved(false); setList(l); }, dirty = !!list && JSON.stringify(list) !== base;
+  async function save(e: FormEvent) { e.preventDefault(); setBusy(true); setError(""); try { await api("/admin/rules", "POST", { topics: list }); setBase(JSON.stringify(list)); setSaved(true); } catch (x) { fail(x); } setBusy(false); }
+  return <><h1>{a.rules}</h1>{error && <p className="error" role="alert">{err(error)}</p>}
+    <Box title={a.rulesLocked} note={a.rulesLockedNote}><ul className="locked">{[a.lock1, a.lock2, a.lock3, a.lock4].map(x => <li key={x}>{x}</li>)}</ul></Box>
+    {!list ? !error && <p className="small">{a.loading}</p> : <form onSubmit={save}><Box title={a.topics} note={a.topicsNote}>
+      <ul className="topics">{list.map((x, i) => <li key={i}><input value={x.name} required minLength={3} maxLength={200} placeholder={a.topicHint} aria-label={a.topic} onChange={e => put(list.map((y, j) => (j === i ? { ...y, name: e.target.value } : y)))} />
+        <Segments<Topic["level"]> label={x.name || a.topic} value={x.level} options={[["allow", a.lv_allow], ["confirm", a.lv_confirm], ["block", a.lv_block]]} onChange={level => put(list.map((y, j) => (j === i ? { ...y, level } : y)))} />
+        <button type="button" className="icon-btn" aria-label={`${a.delTopic}: ${x.name}`} title={a.delTopic} onClick={() => put(list.filter((_, j) => j !== i))}><Icon d="M6 6l12 12M18 6 6 18" /></button></li>)}</ul>
+      {list.length < 40 && <button type="button" className="btn" onClick={() => put([...list, { name: "", level: "confirm" }])}>{a.addTopic}</button>}</Box>
+      <div className={"savebar" + (dirty ? " on" : "")}><button className="btn primary" disabled={busy || !dirty}>{a.save}</button><span role="status">{saved ? a.saved : dirty ? a.unsaved : ""}</span></div></form>}</>;
 }

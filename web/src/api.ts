@@ -1,9 +1,11 @@
-export type User = { email: string; name: string; admin: boolean; tokens: number | null; plan: "daily" | "weekly" | "monthly" | null };
+export type User = { email: string; name: string; admin: boolean; tokens: number | null; plan: string | null; avatar: number | null; features: Feature[] };
+export const FEATURES = ["think", "documents", "images", "office", "voice", "media", "faces"] as const;
+export type Feature = (typeof FEATURES)[number];
 export type Conf = { title: string; instructions: string; length: "short" | "normal" | "long"; creativity: "precise" | "balanced" | "creative" };
 /** Yanıttaki dosya blokları (server/office.py ile aynı biçim). */
 export const OFFICE = /^:::dosya[ \t]+([^\n]+?\.(?:docx|pptx|xlsx|pdf))[ \t]*\n([\s\S]*?)(?:\n:::[ \t]*$|(?![\s\S]))/gim;
-export type FileInfo = { id: string; name: string; kind: "image" | "document"; size: number; truncated: boolean };
-export type Msg = { id?: number; role: "user" | "assistant"; content: string; blocked?: boolean; files?: FileInfo[]; note?: "length"; error?: string; thinking?: boolean; reasoning?: string; think_seconds?: number; tokens_in?: number; tokens_out?: number };
+export type FileInfo = { id: string; name: string; kind: "image" | "document" | "media"; size: number; truncated: boolean; state: string; progress: number };
+export type Msg = { id?: number; role: "user" | "assistant"; content: string; blocked?: boolean; confirm?: boolean; files?: FileInfo[]; note?: "length"; error?: string; thinking?: boolean; reasoning?: string; think_seconds?: number; tokens_in?: number; tokens_out?: number };
 export class ApiError extends Error { constructor(public code: string, public status: number) { super(code); } }
 
 async function check(r: Response) {
@@ -33,7 +35,7 @@ export async function transcribe(audio: Blob, lang: string) {
 }
 export const codeOf = (e: unknown) => (typeof e === "string" ? e : e instanceof ApiError ? e.code : "generic");
 
-export type ChatEvent = { type: "start"; conversation_id: string; title: string | null } | { type: "delta"; text: string } | { type: "blocked" | "length" | "done" } | { type: "error"; code: string } | { type: "saved"; id: number; seconds: number; tokens_in: number; tokens_out: number } | { type: "think"; text: string } | { type: "balance"; tokens: number };
+export type ChatEvent = { type: "start"; conversation_id: string; title: string | null } | { type: "delta"; text: string } | { type: "blocked" | "confirm" | "length" | "done" } | { type: "error"; code: string } | { type: "saved"; id: number; seconds: number; tokens_in: number; tokens_out: number } | { type: "think"; text: string } | { type: "balance"; tokens: number };
 export async function chat(body: unknown, signal: AbortSignal, on: (e: ChatEvent) => void) {
   const r = await check(await fetch("/api/chat", { method: "POST", signal, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }));
   const reader = r.body!.pipeThrough(new TextDecoderStream()).getReader();

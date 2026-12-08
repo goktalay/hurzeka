@@ -162,9 +162,9 @@ def device(agent: str) -> str:
 
 
 USERS = """
-SELECT u.id, u.email, u.name, u.active, u.is_admin, u.approved, u.email_verified, u.token_balance, u.plan, u.renews_at, u.created_at, u.last_seen,
+SELECT u.id, u.email, u.name, u.active, u.is_admin, u.approved, u.email_verified, u.token_balance, p.name AS plan, u.renews_at, u.created_at, u.last_seen, u.avatar,
   coalesce(x.tok,0) AS tokens, coalesce(x.tok24,0) AS tokens_24h
-FROM users u LEFT JOIN (
+FROM users u LEFT JOIN plans p ON p.id=u.plan LEFT JOIN (
   SELECT user_id, sum(prompt_tokens+completion_tokens)::bigint tok,
     (sum(prompt_tokens+completion_tokens) FILTER (WHERE at>now()-interval '24 hours'))::bigint tok24
   FROM usage GROUP BY user_id) x ON x.user_id=u.id

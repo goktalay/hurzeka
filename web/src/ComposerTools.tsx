@@ -1,23 +1,27 @@
 import { useEffect, useRef, useState } from "react";
-import { codeOf, transcribe } from "./api";
+import { transcribe, type Feature } from "./api";
 import { usePrefs, type Key } from "./i18n";
+import { useSession } from "./main";
 
 const Icon = ({ d }: { d: string }) => <svg viewBox="0 0 24 24" aria-hidden="true"><path d={d} /></svg>;
 const DOC = "M7 3.5h7l4 4V20.5H7zM14 3.5v4h4";
-const KINDS: { key: Key; accept: string; d: string; camera?: boolean }[] = [
-  { key: "pickPhoto", accept: "image/*,.heic,.heif", d: "M4 5h16v14H4zM4 16l4.5-4.5 4 4 2.5-2.5 5 5M15.5 9h.01" },
-  { key: "pickCamera", accept: "image/*", camera: true, d: "M4 8h3.5L9 5.5h6L16.5 8H20v11H4zM12 16.5a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4" },
-  { key: "pickPdf", accept: ".pdf,application/pdf", d: DOC + "M9.5 13h5M9.5 16h3" },
-  { key: "pickWord", accept: ".docx,.doc,.odt,.rtf", d: DOC + "M9.5 12l1.2 5 1.8-4 1.8 4 1.2-5" },
-  { key: "pickExcel", accept: ".xlsx,.xlsm,.xls,.ods,.csv", d: "M4 5h16v14H4zM4 10h16M4 14.5h16M10 5v14" },
-  { key: "pickSlides", accept: ".pptx,.ppt,.odp", d: "M3.5 5h17M5 5v10.5h14V5M12 15.5V20M9 20h6" },
-  { key: "pickText", accept: ".txt,.md,.json,.xml,.html,.css,.js,.ts,.tsx,.py,.java,.c,.cpp,.cs,.go,.rs,.php,.rb,.sql,.sh,.yaml,.yml,.log,.epub,text/*", d: "M8.5 8L4.5 12l4 4M15.5 8l4 4-4 4" },
+const KINDS: { key: Key; accept: string; d: string; camera?: boolean; faces?: boolean; need?: Feature }[] = [
+  { key: "pickPhoto", need: "images", accept: "image/*,.heic,.heif", d: "M4 5h16v14H4zM4 16l4.5-4.5 4 4 2.5-2.5 5 5M15.5 9h.01" },
+  { key: "pickCamera", need: "images", accept: "image/*", camera: true, d: "M4 8h3.5L9 5.5h6L16.5 8H20v11H4zM12 16.5a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4" },
+  { key: "pickVideo", need: "media", accept: "video/*,.mkv,.avi", d: "M4 6h11v12H4zM15 10.5l5-3v9l-5-3" },
+  { key: "pickAudio", need: "media", accept: "audio/*,.m4a,.opus,.amr", d: "M9 18V6l10-2v12M9 18a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0M19 16a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0" },
+  { key: "pickFaces", need: "faces", faces: true, accept: "image/*,.heic,.heif,video/*", d: "M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M9 10h.01M15 10h.01M9 14.5c1.8 1.6 4.2 1.6 6 0" },
+  { key: "pickPdf", need: "documents", accept: ".pdf,application/pdf", d: DOC + "M9.5 13h5M9.5 16h3" },
+  { key: "pickWord", need: "documents", accept: ".docx,.doc,.odt,.rtf", d: DOC + "M9.5 12l1.2 5 1.8-4 1.8 4 1.2-5" },
+  { key: "pickExcel", need: "documents", accept: ".xlsx,.xlsm,.xls,.ods,.csv", d: "M4 5h16v14H4zM4 10h16M4 14.5h16M10 5v14" },
+  { key: "pickSlides", need: "documents", accept: ".pptx,.ppt,.odp", d: "M3.5 5h17M5 5v10.5h14V5M12 15.5V20M9 20h6" },
+  { key: "pickText", need: "documents", accept: ".txt,.md,.json,.xml,.html,.css,.js,.ts,.tsx,.py,.java,.c,.cpp,.cs,.go,.rs,.php,.rb,.sql,.sh,.yaml,.yml,.log,.epub,text/*", d: "M8.5 8L4.5 12l4 4M15.5 8l4 4-4 4" },
   { key: "pickAny", accept: "", d: "M6 12h.01M12 12h.01M18 12h.01" },
 ];
 const touch = matchMedia("(pointer: coarse)").matches;
 
-export default function ComposerTools({ onFiles, onText, onError }: { onFiles(f: File[]): void; onText(t: string): void; onError(e: unknown): void }) {
-  const { t, lang } = usePrefs();
+export default function ComposerTools({ onFiles, onText, onError }: { onFiles(f: File[], faces: boolean): void; onText(t: string): void; onError(e: unknown): void }) {
+  const { t, lang } = usePrefs(), { user } = useSession(), has = (f?: Feature) => !f || !!user?.features.includes(f), faces = useRef(false);
   const [open, setOpen] = useState(false), [rec, setRec] = useState<"idle" | "on" | "busy">("idle"), [sec, setSec] = useState(0);
   const wrap = useRef<HTMLDivElement>(null), input = useRef<HTMLInputElement>(null), btn = useRef<HTMLButtonElement>(null), recorder = useRef<MediaRecorder>(null), keep = useRef(true), alive = useRef(true);
 
@@ -35,7 +39,7 @@ export default function ComposerTools({ onFiles, onText, onError }: { onFiles(f:
   }, [rec]);
 
   function choose(k: (typeof KINDS)[number]) {
-    const i = input.current!; setOpen(false); i.accept = k.accept;
+    const i = input.current!; setOpen(false); i.accept = k.accept; faces.current = !!k.faces;
     if (k.camera) i.setAttribute("capture", "environment"); else i.removeAttribute("capture");
     i.click();
   }
@@ -69,9 +73,9 @@ export default function ComposerTools({ onFiles, onText, onError }: { onFiles(f:
     <button type="button" className="icon-btn" onClick={() => finish(false)} aria-label={t("micCancel")} title={t("micCancel")}><Icon d="M6 6l12 12M18 6 6 18" /></button><i /><span>{t("listening")} {Math.floor(sec / 60)}:{String(sec % 60).padStart(2, "0")}</span>
     <button type="button" className="icon-btn ok" onClick={() => finish(true)} aria-label={t("micStop")} title={t("micStop")}><Icon d="M5 12.5l4.5 4.5L19 7.5" /></button></> : <span>{t("transcribing")}</span>}</div>;
   return <div className="attach" ref={wrap}>
-    <input ref={input} type="file" multiple hidden onChange={e => { onFiles([...e.target.files!]); e.target.value = ""; }} />
+    <input ref={input} type="file" multiple hidden onChange={e => { onFiles([...e.target.files!], faces.current); e.target.value = ""; }} />
     <button ref={btn} type="button" className="icon-btn" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)} aria-label={t("attach")} title={t("attach")}><Icon d="M12 5v14M5 12h14" /></button>
-    {open && <div className="menu" role="menu" aria-label={t("attach")} onKeyDown={keys}>{KINDS.filter(k => !k.camera || touch).map(k => <button type="button" role="menuitem" tabIndex={-1} key={k.key} onClick={() => choose(k)}><Icon d={k.d} />{t(k.key)}</button>)}</div>}
-    {"mediaDevices" in navigator && "MediaRecorder" in window && <button type="button" className="icon-btn" onClick={record} aria-label={t("mic")} title={t("mic")}><Icon d="M12 14.5a3 3 0 0 0 3-3v-5a3 3 0 0 0-6 0v5a3 3 0 0 0 3 3ZM6 11.5a6 6 0 0 0 12 0M12 17.5V21" /></button>}
+    {open && <div className="menu" role="menu" aria-label={t("attach")} onKeyDown={keys}>{KINDS.filter(k => (!k.camera || touch) && has(k.need) && (!k.faces || has("images") || has("media"))).map(k => <button type="button" role="menuitem" tabIndex={-1} key={k.key} onClick={() => choose(k)}><Icon d={k.d} />{t(k.key)}</button>)}</div>}
+    {has("voice") && "mediaDevices" in navigator && "MediaRecorder" in window && <button type="button" className="icon-btn" onClick={record} aria-label={t("mic")} title={t("mic")}><Icon d="M12 14.5a3 3 0 0 0 3-3v-5a3 3 0 0 0-6 0v5a3 3 0 0 0 3 3ZM6 11.5a6 6 0 0 0 12 0M12 17.5V21" /></button>}
   </div>;
 }

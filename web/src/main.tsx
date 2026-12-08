@@ -11,7 +11,6 @@ import { Forgot, Reset, Verify } from "./Recover";
 import Landing from "./Landing";
 import Legal from "./Legal";
 const ChatPage = lazy(() => import("./ChatPage"));
-const SettingsPage = lazy(() => import("./SettingsPage"));
 const AdminPage = lazy(() => import("./AdminPage"));
 
 type Session = { user: User | null | undefined; setUser(u: User | null): void };
@@ -54,7 +53,7 @@ function App() {
     <Route path="/parolami-unuttum" element={<Forgot />} />
     <Route path="/parola-yenile" element={<Reset />} />
     <Route path="/sohbet/:id?" element={<Guarded><ChatPage /></Guarded>} />
-    <Route path="/ayarlar" element={<Guarded><SettingsPage /></Guarded>} />
+    <Route path="/ayarlar" element={<Navigate to="/sohbet?ayar=genel" replace />} />
     <Route path="/yonetim/*" element={<Guarded><AdminPage /></Guarded>} />
     <Route path="/sartlar" element={<Legal doc="terms" />} />
     <Route path="/gizlilik" element={<Legal doc="privacy" />} />
