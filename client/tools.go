@@ -89,12 +89,15 @@ func (s *session) runTool(ctx context.Context, c call) string {
 	switch c.Name {
 	case "list_dir":
 		fmt.Println(dim("● list_dir " + orDot(a.Path)))
+		s.emit("tool", "text", "list_dir "+orDot(a.Path))
 		out, err = s.listDir(a)
 	case "read_file":
 		fmt.Println(dim("● read_file " + a.Path))
+		s.emit("tool", "text", "read_file "+a.Path)
 		out, err = s.readFile(a)
 	case "search":
 		fmt.Println(dim("● search " + a.Pattern + " " + a.Path))
+		s.emit("tool", "text", "search "+a.Pattern+" "+a.Path)
 		out, err = s.search(ctx, a)
 	case "write_file":
 		out, err = s.writeFile(a)
@@ -107,6 +110,7 @@ func (s *session) runTool(ctx context.Context, c call) string {
 	}
 	if err != nil {
 		fmt.Println(dim("  " + err.Error()))
+		s.emit("result", "text", err.Error())
 		return "Error: " + err.Error()
 	}
 	return clip(out)
@@ -260,9 +264,13 @@ func (s *session) search(ctx context.Context, a args) (string, error) {
 }
 
 // Onay ister. Kullanıcı başka bir şey yazarsa bu ret sayılır ve yazdığı modele iletilir.
-func (s *session) approve(kind, question string, allowAlways bool) (bool, string) {
+func (s *session) approve(kind, question string, allowAlways bool, title, detail string) (bool, string) {
 	if s.always[kind] {
+		s.emit("tool", "text", title)
 		return true, ""
+	}
+	if s.remote != nil {
+		return s.approveRemote(kind, question, allowAlways, title, detail)
 	}
 	choices := msg("choices")
 	if !allowAlways {
@@ -287,6 +295,48 @@ func (s *session) approve(kind, question string, allowAlways bool) (bool, string
 		return false, ""
 	}
 	return false, strings.TrimSpace(line)
+}
+
+// Onayı siteden bekler. Yanıt gelene ya da oturum durdurulana kadar hiçbir şey çalışmaz.
+func (s *session) approveRemote(kind, question string, allowAlways bool, title, detail string) (bool, string) {
+	id := newID()
+	fields := []string{"id", id, "kind", kind, "title", title, "text", detail}
+	s.emit("ask", fields...)
+	if allowAlways {
+		s.remote.mu.Lock()
+		s.remote.pending[len(s.remote.pending)-1]["always"] = true
+		s.remote.mu.Unlock()
+	}
+	fmt.Println(bold(question) + " " + dim(msg("remoteWait")))
+	for {
+		select {
+		case a := <-s.remote.answers:
+			if a.Ask != id {
+				continue
+			}
+			value := a.Value
+			if value == "always" && !allowAlways {
+				value = "no"
+			}
+			s.emit("answered", "id", id, "value", value)
+			fmt.Println(dim("  → " + value))
+			if value == "always" {
+				s.always[kind] = true
+			}
+			return value == "yes" || value == "always", strings.TrimSpace(a.Text)
+		case <-s.ctx.Done():
+			s.emit("answered", "id", id, "value", "no")
+			return false, ""
+		}
+	}
+}
+
+func prefixed(prefix, text string) string {
+	lines := strings.Split(strings.TrimRight(text, "\n"), "\n")
+	if len(lines) > 400 {
+		lines = append(lines[:400], fmt.Sprintf("[... %d more lines]", len(lines)-400))
+	}
+	return prefix + strings.Join(lines, "\n"+prefix)
 }
 
 func declined(reason string) string {
@@ -339,7 +389,7 @@ func (s *session) writeFile(a args) (string, error) {
 		fmt.Println(dim("  " + fmt.Sprintf(msg("newFile"), n)))
 	}
 	show("+ ", green, a.Content, 30)
-	if ok, reason := s.approve("files", msg("askWrite"), true); !ok {
+	if ok, reason := s.approve("files", msg("askWrite"), true, "write_file "+s.rel(p), prefixed("+ ", a.Content)); !ok {
 		return declined(reason), nil
 	}
 	if err := safeWrite(p, a.Content); err != nil {
@@ -374,7 +424,7 @@ func (s *session) editFile(a args) (string, error) {
 	fmt.Println("\n" + accent("● edit_file ") + bold(fmt.Sprintf("%s:%d", s.rel(p), line)))
 	show("- ", red, old, 40)
 	show("+ ", green, new, 40)
-	if ok, reason := s.approve("files", msg("askEdit"), true); !ok {
+	if ok, reason := s.approve("files", msg("askEdit"), true, fmt.Sprintf("edit_file %s:%d", s.rel(p), line), prefixed("- ", old)+"\n"+prefixed("+ ", new)); !ok {
 		return declined(reason), nil
 	}
 	if err := safeWrite(p, strings.Replace(text, old, new, 1)); err != nil {
@@ -405,7 +455,7 @@ func (s *session) runCommand(ctx context.Context, a args) (string, error) {
 	fmt.Println("\n" + accent("● run_command"))
 	show("  $ ", bold, a.Command, 20)
 	// Komutlarda "hep evet" yoktur: her komut ayrı onaylanır.
-	if ok, reason := s.approve("run", msg("askRun"), false); !ok {
+	if ok, reason := s.approve("run", msg("askRun"), false, "run_command", "$ "+a.Command); !ok {
 		return declined(reason), nil
 	}
 	seconds := a.Timeout
@@ -445,6 +495,7 @@ func (s *session) runCommand(ctx context.Context, a args) (string, error) {
 		}
 	}
 	fmt.Println(dim("  [" + status + "]"))
+	s.emit("result", "text", strings.Join(lines[max(0, len(lines)-30):], "\n")+"\n["+status+"]")
 	if text == "" {
 		text = "(no output)"
 	}

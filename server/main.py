@@ -136,7 +136,7 @@ async def security(request: Request, call_next):
         query = f"?{request.url.query}" if request.url.query else ""
         return RedirectResponse(f"https://hurzeka.com{request.url.path}{query}", 301)
     # Masaüstü programı tarayıcı değildir: Origin göndermez ve çerez kullanmaz. Origin'li istekler burada da denetlenir.
-    program = request.url.path in PROGRAM_PATHS and "origin" not in request.headers
+    program = (request.url.path in PROGRAM_PATHS or request.url.path.startswith("/api/code/agent/")) and "origin" not in request.headers
     if request.method not in ("GET", "HEAD") and not program and request.headers.get("origin") not in cfg.origins.split(","):
         return JSONResponse({"detail": "bad_origin"}, 403)
     r = await call_next(request)
@@ -1492,6 +1492,8 @@ async def code_devices(u=Depends(current_user)):
 @app.delete("/api/code/devices/{tid}")
 async def code_device_delete(tid: UUID, u=Depends(current_user)):
     await app.state.db.execute("DELETE FROM code_tokens WHERE id=$1 AND user_id=$2", tid, u["id"])
+    for sid in [k for k, v in REMOTE.items() if v["user"] == u["id"] and v["key"] == tid]:
+        remote_drop(sid)
     return {}
 
 
@@ -1643,6 +1645,157 @@ async def code_chat(b: CodeChat, u=Depends(code_user)):
             yield sse({"type": "usage", "tokens_in": used[0], "tokens_out": used[1], "balance": left})
         yield sse({"type": "done"})
     return StreamingResponse(stream(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+# --- Code: uzaktan kontrol ---------------------------------------------------
+# Üye kendi bilgisayarında `hurzeka remote` başlatır; oturumu sitedeki Code sayfasından yönetir.
+# Sunucu yalnızca aktarır: olaylar ve mesajlar bellekte durur, oturum kapanınca silinir, veritabanına yazılmaz.
+
+REMOTE: dict[str, dict] = {}
+REMOTE_EVENTS = {"user", "think", "delta", "tool", "ask", "answered", "result", "notice", "busy", "idle"}
+
+
+def remote_sweep():
+    now = time.monotonic()
+    for sid in [k for k, v in REMOTE.items() if now - v["seen"] > 90]:
+        remote_drop(sid)
+
+
+def remote_drop(sid):
+    s = REMOTE.pop(sid, None)
+    if s:
+        s["closed"] = True
+        s["new"].set()
+
+
+def remote_of(sid: str, uid):
+    s = REMOTE.get(sid)
+    if not s or s["user"] != uid:
+        raise fail(404, "not_found")
+    return s
+
+
+class RemoteOpen(BaseModel):
+    name: str = Field(default="", max_length=80)
+    cwd: str = Field(default="", max_length=300)
+    os: str = Field(default="", max_length=40)
+
+
+@app.post("/api/code/agent/open")
+async def agent_open(b: RemoteOpen, u=Depends(code_user)):
+    remote_sweep()
+    if sum(1 for v in REMOTE.values() if v["user"] == u["id"]) >= 5:
+        raise fail(429, "rate_limited")
+    sid = secrets.token_urlsafe(16)
+    clean = lambda v: "".join(c for c in v if c.isprintable())
+    REMOTE[sid] = {"user": u["id"], "key": u["key_id"], "name": clean(b.name) or "?", "cwd": clean(b.cwd), "os": clean(b.os), "since": time.time(), "seen": time.monotonic(),
+                   "events": [], "seq": 0, "size": 0, "busy": False, "inbox": asyncio.Queue(maxsize=50), "new": asyncio.Event(), "closed": False}
+    await note(app.state.db, u["id"], "code_remote", None, clean(b.name))
+    return {"id": sid}
+
+
+def agent_session(sid, u):
+    s = remote_of(sid, u["id"])
+    if s["key"] != u["key_id"]:
+        raise fail(404, "not_found")
+    s["seen"] = time.monotonic()
+    return s
+
+
+class RemoteEvents(BaseModel):
+    events: list[dict] = Field(max_length=300)
+
+
+@app.post("/api/code/agent/{sid}/events")
+async def agent_events(sid: str, b: RemoteEvents, u=Depends(code_user)):
+    s = agent_session(sid, u)
+    for e in b.events:
+        if e.get("type") not in REMOTE_EVENTS:
+            continue
+        one = {"type": e["type"]}
+        for k, cap in (("text", 60_000), ("id", 40), ("kind", 20), ("title", 400), ("value", 10)):
+            if isinstance(e.get(k), str):
+                one[k] = e[k][:cap]
+        if e.get("always") is True:
+            one["always"] = True
+        if one["type"] in ("busy", "idle"):
+            s["busy"] = one["type"] == "busy"
+        s["seq"] += 1
+        one["n"] = s["seq"]
+        s["events"].append(one)
+        s["size"] += len(one.get("text", ""))
+    while len(s["events"]) > 3000 or (s["size"] > 3_000_000 and len(s["events"]) > 50):
+        s["size"] -= len(s["events"].pop(0).get("text", ""))
+    old, s["new"] = s["new"], asyncio.Event()
+    old.set()
+    return {}
+
+
+@app.get("/api/code/agent/{sid}/inbox")
+async def agent_inbox(sid: str, u=Depends(code_user)):
+    """Program bekler: siteden gelen mesaj, onay yanıtı ya da durdurma."""
+    s = agent_session(sid, u)
+    items = []
+    try:
+        items.append(await asyncio.wait_for(s["inbox"].get(), 25))
+        while not s["inbox"].empty():
+            items.append(s["inbox"].get_nowait())
+    except asyncio.TimeoutError:
+        pass
+    s["seen"] = time.monotonic()
+    return {"items": items}
+
+
+@app.post("/api/code/agent/{sid}/close")
+async def agent_close(sid: str, u=Depends(code_user)):
+    agent_session(sid, u)
+    remote_drop(sid)
+    return {}
+
+
+def remote_user(u):
+    need(u, "code")
+    need_consent(u)
+    remote_sweep()
+
+
+@app.get("/api/code/remote")
+async def remote_list(u=Depends(current_user)):
+    remote_user(u)
+    return {"sessions": [{"id": k, "name": v["name"], "cwd": v["cwd"], "os": v["os"], "since": v["since"], "busy": v["busy"]} for k, v in REMOTE.items() if v["user"] == u["id"]]}
+
+
+@app.get("/api/code/remote/{sid}/events")
+async def remote_events(sid: str, after: int = 0, u=Depends(current_user)):
+    remote_user(u)
+    s = remote_of(sid, u["id"])
+    if not s["events"] or s["events"][-1]["n"] <= after:
+        try:
+            await asyncio.wait_for(s["new"].wait(), 25)
+        except asyncio.TimeoutError:
+            pass
+    return {"events": [e for e in s["events"] if e["n"] > after], "busy": s["busy"], "closed": s["closed"]}
+
+
+class RemoteSend(BaseModel):
+    type: Literal["message", "answer", "stop"]
+    text: str = Field(default="", max_length=20_000)
+    ask: str = Field(default="", max_length=40)
+    value: Literal["yes", "no", "always", ""] = ""
+
+
+@app.post("/api/code/remote/{sid}/send")
+async def remote_send(sid: str, b: RemoteSend, u=Depends(current_user)):
+    remote_user(u)
+    s = remote_of(sid, u["id"])
+    await limit(f"remote:{u['id']}", 1200, "1 hour")
+    if b.type == "message" and (not b.text.strip() or s["busy"]):
+        raise fail(409, "busy")
+    try:
+        s["inbox"].put_nowait(b.model_dump())
+    except asyncio.QueueFull:
+        raise fail(429, "rate_limited")
+    return {}
 
 
 def sse(e):

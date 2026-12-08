@@ -33,6 +33,7 @@ var texts = map[string][2]string{
 Kullanım:
   hurzeka              Bulunduğun klasörde oturum açar
   hurzeka -p "istek"   Tek isteği çalıştırır ve çıkar
+  hurzeka remote       Oturumu sitedeki Code sayfasından yönetmeni sağlar
   hurzeka login        Bu bilgisayarı hesabına bağlar
   hurzeka logout       Bağlantıyı kaldırır
   hurzeka --version    Sürümü yazar
@@ -44,6 +45,7 @@ Dosya değişiklikleri onayını ister; komutlar her seferinde ayrı onaylanır.
 Usage:
   hurzeka              Start a session in the current folder
   hurzeka -p "task"    Run one request and exit
+  hurzeka remote       Lets you drive the session from the Code page on the site
   hurzeka login        Connect this computer to your account
   hurzeka logout       Remove the connection
   hurzeka --version    Print the version
@@ -57,6 +59,9 @@ File changes need your approval; commands are approved one by one.`},
 	"logoutDone":         {"Bağlantı kaldırıldı.", "Disconnected."},
 	"banner":             {"Hürzeka Code %s  ·  %s\nKlasör: %s\n/yardim yazarak komutları görebilirsin. Çıkmak için /cikis.", "Hürzeka Code %s  ·  %s\nFolder: %s\nType /help for commands, /exit to quit."},
 	"commands":           {"/yardim  bu liste\n/temizle  konuşmayı sıfırlar\n/cikis  çıkar\nSatır sonuna \\ koyarsan alt satıra devam edersin.", "/help  this list\n/clear  reset the conversation\n/exit  quit\nEnd a line with \\ to continue on the next line."},
+	"remoteOn":           {"Uzaktan kontrol açık. Klasör: %s\nOturumu şuradan yönet: %s\nBu pencere açık kaldıkça oturum sürer. Kapatmak için Ctrl+C.", "Remote control is on. Folder: %s\nDrive the session from: %s\nThe session lasts while this window stays open. Press Ctrl+C to end it."},
+	"remoteWait":         {"(yanıt siteden bekleniyor)", "(waiting for the answer from the site)"},
+	"remoteGone":         {"Uzaktan oturum sunucuda kapandı.", "The remote session was closed on the server."},
 	"cleared":            {"Konuşma sıfırlandı.", "Conversation cleared."},
 	"thinking":           {"düşünüyor…", "thinking…"},
 	"stopped":            {"Durduruldu.", "Stopped."},

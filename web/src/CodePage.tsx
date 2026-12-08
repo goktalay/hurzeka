@@ -5,6 +5,7 @@ import { usePrefs } from "./i18n";
 import { Logo, PrefButtons, useSession } from "./main";
 import { Segments } from "./UserMenu";
 import TerminalDemo from "./TerminalDemo";
+import Remote from "./Remote";
 
 const tr = {
   title: "Hürzeka Code", lead: "Kendi bilgisayarında, proje klasöründe çalışan yazılım yardımcısı. Kodu okur, hatayı bulur, değişikliği önerir ve testleri çalıştırır. Dosya yazmadan ve komut çalıştırmadan önce sana sorar.",
@@ -15,7 +16,7 @@ const tr = {
   ask: "Bu bilgisayar hesabına bağlanmak istiyor:", warn: "Yalnızca az önce kendi terminalinde başlattığın bağlantıyı onayla. Kodu sana başka biri gönderdiyse onaylama.", linked: "Bağlandı. Terminale dönebilirsin.",
   use: "Proje klasörüne geç ve programı başlat. Ne istediğini kendi cümlelerinle yaz.", devices: "Bağlı bilgisayarlar", none: "Henüz bağlı bilgisayar yok.", added: "Bağlandı: {d}", last: "Son kullanım: {d}", never: "Hiç kullanılmadı", remove: "Bağlantıyı kaldır", confirmRemove: "Bu bilgisayarın bağlantısı kaldırılsın mı?",
   usage: "Son 30 gün: {a} yanıt, {t} token", how: "Nasıl çalışır", h1: "Model Hürzeka sunucusunda çalışır; dosya okuma, yazma ve komutlar senin bilgisayarında yapılır.", h2: "Programın dosya araçları yalnızca başlattığın klasörün içinde çalışır. Dosya değişiklikleri onayını ister; istersen oturum boyunca hepsine izin verebilirsin. Komutlar her seferinde ayrı onaylanır ve onayladığın komut bilgisayarında senin yetkinle çalışır.",
-  h3: "Modelin okuduğu dosya içerikleri ve komut çıktıları yanıt üretilebilsin diye sunucuya gönderilir. Sunucuda saklanmaz; konuşma geçmişi yalnızca senin bilgisayarındaki oturumda durur.", h4: "Harcanan token'lar paket bakiyenden düşer. Çok adımlı işlerde sohbete göre daha fazla token harcanır.",
+  h3: "Modelin okuduğu dosya içerikleri ve komut çıktıları yanıt üretilebilsin diye sunucuya gönderilir. Veritabanına yazılmaz; konuşma geçmişi senin bilgisayarındaki oturumda durur. Uzaktan kontrol açıkken oturumun ekran akışı, sen buradan izleyebilesin diye sunucunun belleğinde tutulur ve oturum kapanınca silinir.", h4: "Harcanan token'lar paket bakiyenden düşer. Çok adımlı işlerde sohbete göre daha fazla token harcanır.",
   off: "Paketinde Code özelliği yok.", back: "Sohbete dön", e_code_unknown: "Kod bulunamadı ya da süresi doldu. Terminalde yeniden başlat.", e_consent_required: "Önce sohbet sayfasında yurt dışına aktarım rızasını vermen gerekiyor.",
 };
 const en: typeof tr = {
@@ -27,7 +28,7 @@ const en: typeof tr = {
   ask: "This computer wants to connect to your account:", warn: "Only approve a connection you just started in your own terminal. If someone else sent you the code, do not approve it.", linked: "Connected. You can go back to the terminal.",
   use: "Go to your project folder and start the program. Say what you want in your own words.", devices: "Connected computers", none: "No computer is connected yet.", added: "Connected: {d}", last: "Last used: {d}", never: "Never used", remove: "Remove connection", confirmRemove: "Remove this computer's connection?",
   usage: "Last 30 days: {a} answers, {t} tokens", how: "How it works", h1: "The model runs on the Hürzeka server; reading and writing files and running commands happen on your computer.", h2: "The program's file tools work only inside the folder you start it in. File changes need your approval; you can allow them all for the session. Commands are approved one by one, and a command you approve runs on your computer with your rights.",
-  h3: "File contents the model reads and command output are sent to the server so an answer can be produced. They are not stored there; the conversation history lives only in the session on your computer.", h4: "Tokens used are taken from your plan balance. Multi-step work uses more tokens than chat.",
+  h3: "File contents the model reads and command output are sent to the server so an answer can be produced. They are not written to the database; the conversation history lives in the session on your computer. While remote control is on, the session's screen output is held in the server's memory so you can watch it here, and is deleted when the session ends.", h4: "Tokens used are taken from your plan balance. Multi-step work uses more tokens than chat.",
   off: "Your plan does not include Code.", back: "Back to chat", e_code_unknown: "Code not found or expired. Start again in the terminal.", e_consent_required: "First give the transfer consent on the chat page.",
 };
 type Device = { id: string; name: string; created_at: string; last_used: string | null };
@@ -63,6 +64,7 @@ export default function CodePage() {
           : <form className="link-form" onSubmit={(e: FormEvent) => { e.preventDefault(); void look(code); }}><label>{c.code}<input value={code} onChange={e => setCode(e.target.value.toUpperCase())} placeholder="ABCD-2345" autoComplete="off" spellCheck={false} maxLength={12} required /></label><button className="btn primary" disabled={busy || code.replace(/[^A-Za-z0-9]/g, "").length !== 8}>{c.check}</button></form>}
         <p role="status" className={linked ? "ok-note" : ""}>{linked ? c.linked : ""}</p>{error && <p className="error" role="alert">{error}</p>}</section>
       <section className="box"><h2>{c.s3}</h2><p>{c.use}</p><Command text={os === "windows" ? "cd C:\\projelerim\\sitem; hurzeka" : "cd ~/projelerim/sitem && hurzeka"} c={c} /></section>
+      {info?.enabled && <Remote />}
       <section className="box"><h2>{c.devices}</h2>{!info ? null : !info.devices.length ? <p className="small">{c.none}</p> : <ul className="devices">{info.devices.map(d => <li key={d.id}><span><strong>{d.name}</strong><small>{c.added.replace("{d}", when(d.created_at))} · {d.last_used ? c.last.replace("{d}", when(d.last_used)) : c.never}</small></span><button className="btn" onClick={() => remove(d)}>{c.remove}</button></li>)}</ul>}
         {info && <p className="small">{c.usage.replace("{a}", info.usage.answers.toLocaleString(lang)).replace("{t}", info.usage.tokens.toLocaleString(lang))}</p>}</section>
       <section className="box"><h2>{c.how}</h2><ul className="plain">{[c.h1, c.h2, c.h3, c.h4].map(x => <li key={x}>{x}</li>)}</ul></section>

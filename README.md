@@ -65,6 +65,7 @@ Mesajdaki herkese açık GitHub depo bağlantısı (`github.com/kullanıcı/depo
 - Giriş: program `/api/code/device` ile bağlanma isteği açar, üye sitedeki `/code` sayfasında kodu onaylar, program `hzc_` ile başlayan anahtarını alır. Sunucu anahtarın yalnızca özetini saklar; üye `/code` sayfasından bağlantıyı kaldırabilir.
 - Her adım `/api/code/chat` üzerinden geçer: araçları (`server/codeagent.py`) sunucu tanımlar, program çalıştırır. İstek ve modelin önerdiği komutlar içerik filtresinden geçer. Kullanım `usage.code` ile işaretlenir ve bakiyeden düşer.
 - Dosya araçları başlatılan klasörün dışına çıkmaz. Dosya değişiklikleri onay ister (oturum boyunca izin verilebilir), komutlar her seferinde ayrı onaylanır.
+- Uzaktan kontrol: `hurzeka remote` oturumu bilgisayarda açar, üye `/code` sayfasından mesaj gönderir ve onay verir. Program `/api/code/agent/*`, site `/api/code/remote/*` uçlarını kullanır; sunucu olayları yalnızca bellekte aktarır (`REMOTE`), veritabanına yazmaz. Bu yüzden web servisi tek süreç çalışmalıdır; yeniden başlatılınca açık uzaktan oturumlar kapanır.
 - Windows programı imzalı değildir ve bu sunucuda yalnızca derlenmiştir; Windows üzerinde elle denenmelidir.
 
 ## Kasa

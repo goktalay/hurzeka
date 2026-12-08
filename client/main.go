@@ -191,11 +191,16 @@ func main() {
 	go func() {
 		for range sig {
 			if !s.interrupt() {
+				s.closeRemote()
 				fmt.Println()
 				os.Exit(0)
 			}
 		}
 	}()
+	if len(args) > 0 && (args[0] == "remote" || args[0] == "uzaktan") {
+		s.runRemote()
+		return
+	}
 	if len(args) > 1 && (args[0] == "-p" || args[0] == "--print") {
 		s.oneShot = true
 		s.turn(strings.Join(args[1:], " "))

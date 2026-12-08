@@ -236,9 +236,24 @@ async def main():
             sql(f"update users set abroad_consent_at=null where email='{a.mail}'")
             ok("code: rızasız kapalı", (await prog.post("/api/code/chat", headers=auth, json={"messages": [{"role": "user", "content": "a"}]})).status_code == 403)
             await a.post("/api/account/consent")
+            # Uzaktan kontrol: sunucu yalnızca aktarır
+            sid = (await prog.post("/api/code/agent/open", headers=auth, json={"name": "test-pc", "cwd": "/home/u/proje", "os": "Linux"})).json().get("id", "")
+            ok("uzaktan: oturum yalnızca sahibine görünür", [x["id"] for x in (await a.get("/api/code/remote")).json()["sessions"]] == [sid] and (await b.get("/api/code/remote")).json()["sessions"] == [])
+            ok("uzaktan: başkası okuyamaz ve yazamaz", (await b.get(f"/api/code/remote/{sid}/events")).status_code == 404 and (await b.post(f"/api/code/remote/{sid}/send", json={"type": "message", "text": "x"})).status_code == 404)
+            ok("uzaktan: program uçları çerezle açılmaz", (await a.post(f"/api/code/agent/{sid}/events", json={"events": []})).status_code == 401 and (await a.get(f"/api/code/agent/{sid}/inbox")).status_code == 401)
+            await a.post(f"/api/code/remote/{sid}/send", json={"type": "message", "text": "testleri çalıştır"})
+            ok("uzaktan: mesaj programa ulaşır", [(x["type"], x["text"]) for x in (await prog.get(f"/api/code/agent/{sid}/inbox", headers=auth)).json()["items"]] == [("message", "testleri çalıştır")])
+            await prog.post(f"/api/code/agent/{sid}/events", headers=auth, json={"events": [{"type": "busy"}, {"type": "delta", "text": "merhaba"}, {"type": "sahte", "text": "x"}, {"type": "ask", "id": "q1", "kind": "run", "title": "run_command", "text": "$ pytest"}]})
+            ev = (await a.get(f"/api/code/remote/{sid}/events")).json()
+            ok("uzaktan: olaylar siteye ulaşır", [x["type"] for x in ev["events"]] == ["busy", "delta", "ask"] and ev["busy"], str(ev)[:160])
+            ok("uzaktan: meşgulken yeni mesaj yok", (await a.post(f"/api/code/remote/{sid}/send", json={"type": "message", "text": "bir daha"})).status_code == 409)
+            await a.post(f"/api/code/remote/{sid}/send", json={"type": "answer", "ask": "q1", "value": "yes"})
+            ok("uzaktan: onay programa ulaşır", [(x["type"], x["ask"], x["value"]) for x in (await prog.get(f"/api/code/agent/{sid}/inbox", headers=auth)).json()["items"]] == [("answer", "q1", "yes")])
+            ok("uzaktan: veritabanına içerik yazılmaz", sql("select count(*) from logs where detail like '%testleri çalıştır%' or detail like '%pytest%'") == "0")
             did = (await a.get("/api/code/devices")).json()["devices"][0]["id"]
             ok("code: başkası kaldıramaz", (await b.delete("/api/code/devices/" + did)).status_code == 200 and len((await a.get("/api/code/devices")).json()["devices"]) == 1)
             ok("code: bağlantı kaldırılınca anahtar ölür", (await a.delete("/api/code/devices/" + did)).status_code == 200 and (await prog.post("/api/code/chat", headers=auth, json={"messages": [{"role": "user", "content": "a"}]})).status_code == 401)
+            ok("uzaktan: bağlantı kaldırılınca oturum kapanır", (await a.get("/api/code/remote")).json()["sessions"] == [])
         # Arşiv ve 3B model
         async def send(name, data):
             f = (await a.post("/api/files", files={"file": (name, data)})).json()

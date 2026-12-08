@@ -38,6 +38,8 @@ type session struct {
 	msgs    []map[string]any
 	mu      sync.Mutex
 	cancel  context.CancelFunc
+	ctx     context.Context
+	remote  *remote
 }
 
 const maxSteps = 60
@@ -113,18 +115,21 @@ func (s *session) turn(text string) {
 	s.msgs = append(s.msgs, map[string]any{"role": "user", "content": text})
 	ctx, cancel := context.WithCancel(context.Background())
 	s.setCancel(cancel)
+	s.ctx = ctx
 	defer func() { s.setCancel(nil); cancel() }()
 	for step := 0; step < maxSteps; step++ {
 		s.compact()
 		content, calls, status := s.step(ctx)
 		if ctx.Err() != nil {
 			fmt.Println("\n" + yellow(msg("stopped")))
+			s.emit("notice", "text", msg("stopped"))
 			s.settle(content, nil)
 			return
 		}
 		switch status {
 		case "blocked":
 			fmt.Println(yellow(msg("blocked")))
+			s.emit("notice", "text", msg("blocked"))
 			s.msgs = s.msgs[:start]
 			return
 		case "error":
@@ -154,16 +159,19 @@ func (s *session) turn(text string) {
 					s.msgs = append(s.msgs, map[string]any{"role": "tool", "tool_call_id": rest.ID, "content": "Cancelled by the user."})
 				}
 				fmt.Println(yellow(msg("stopped")))
+				s.emit("notice", "text", msg("stopped"))
 				return
 			}
 			s.msgs = append(s.msgs, map[string]any{"role": "tool", "tool_call_id": c.ID, "content": s.runTool(ctx, c)})
 		}
 		if ctx.Err() != nil {
 			fmt.Println(yellow(msg("stopped")))
+			s.emit("notice", "text", msg("stopped"))
 			return
 		}
 	}
 	fmt.Println(yellow(msg("steps")))
+	s.emit("notice", "text", msg("steps"))
 }
 
 // Yarıda kesilen yanıtı geçmişe yazar ki sonraki istek tutarlı başlasın.
@@ -236,6 +244,7 @@ func (s *session) step(ctx context.Context) (string, []call, string) {
 	if err != nil {
 		if ctx.Err() == nil {
 			fmt.Println(red(msg("e_")))
+			s.emit("notice", "text", msg("e_"))
 		}
 		return "", nil, "error"
 	}
@@ -248,6 +257,7 @@ func (s *session) step(ctx context.Context) (string, []call, string) {
 		_ = json.Unmarshal(raw, &e)
 		code, _ := e.Detail.(string)
 		fmt.Println(red(msg("e_" + code)))
+		s.emit("notice", "text", msg("e_"+code))
 		return "", nil, "error"
 	}
 	var content strings.Builder
@@ -268,6 +278,7 @@ func (s *session) step(ctx context.Context) (string, []call, string) {
 		case "think":
 			if !thinking && !wrote {
 				fmt.Print(dim(msg("thinking")))
+				s.emit("think")
 				thinking = true
 			}
 		case "delta":
@@ -283,16 +294,19 @@ func (s *session) step(ctx context.Context) (string, []call, string) {
 				wrote = true
 				content.WriteString(text)
 				fmt.Print(text)
+				s.emit("delta", "text", text)
 			}
 		case "tool_calls":
 			calls = e.Calls
 		case "length":
 			defer fmt.Println(yellow(msg("cut")))
+			s.emit("notice", "text", msg("cut"))
 		case "blocked":
 			status = "blocked"
 		case "error":
 			status = "error"
 			defer fmt.Println(red(msg("e_" + e.Code)))
+			s.emit("notice", "text", msg("e_"+e.Code))
 		case "usage":
 			if s.oneShot {
 				break
@@ -302,6 +316,7 @@ func (s *session) step(ctx context.Context) (string, []call, string) {
 				note += ", " + fmt.Sprintf(msg("balance"), thousands(*e.Balance))
 			}
 			defer fmt.Println(dim("  " + note))
+			s.emit("notice", "text", note)
 		}
 	}
 	if thinking {
