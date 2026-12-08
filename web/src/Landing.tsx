@@ -1,5 +1,6 @@
 import { lazy, Suspense } from "react";
 import { Link } from "react-router-dom";
+import { logout } from "./api";
 import { usePrefs } from "./i18n";
 import { Logo, PrefButtons, useSession } from "./main";
 const Scene = lazy(() => import("./Scene"));
@@ -10,7 +11,7 @@ export default function Landing() {
   const cta = <Link className="btn primary big" to={user ? "/sohbet" : "/kayit"}>{t(user ? "openChat" : "heroCta")}</Link>;
   return <div className="landing">
     <Suspense fallback={null}><Scene theme={theme} /></Suspense>
-    <header className="top"><Logo /><nav><PrefButtons /><Link className="btn" to={user ? "/sohbet" : "/giris"}>{t(user ? "openChat" : "login")}</Link></nav></header>
+    <header className="top"><Logo /><nav><PrefButtons />{user && <button className="text-btn out" onClick={logout}>{t("logout")}</button>}<Link className="btn" to={user ? "/sohbet" : "/giris"}>{t(user ? "openChat" : "login")}</Link></nav></header>
     <main>
       <section className="hero"><h1>{t("heroTitle")}</h1><p>{t("heroBody")}</p>{cta}</section>
       <section className="panel"><h2>{t("s1Title")}</h2><p>{t("s1Body")}</p></section>

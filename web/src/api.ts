@@ -1,6 +1,6 @@
-export type User = { email: string; name: string };
+export type User = { email: string; name: string; admin: boolean };
 export type FileInfo = { id: string; name: string; kind: "image" | "document"; size: number; truncated: boolean };
-export type Msg = { role: "user" | "assistant"; content: string; blocked?: boolean; files?: FileInfo[]; note?: "length"; error?: string; thinking?: boolean };
+export type Msg = { id?: number; role: "user" | "assistant"; content: string; blocked?: boolean; files?: FileInfo[]; note?: "length"; error?: string; thinking?: boolean };
 export class ApiError extends Error { constructor(public code: string, public status: number) { super(code); } }
 
 async function check(r: Response) {
@@ -14,9 +14,20 @@ export async function api<T>(path: string, method = "GET", body?: unknown): Prom
   const r = await fetch("/api" + path, { method, body: form ? body : body === undefined ? undefined : JSON.stringify(body), headers: form || body === undefined ? {} : { "Content-Type": "application/json" } });
   return (await check(r)).json();
 }
+export async function download(path: string, name: string) {
+  const url = URL.createObjectURL(await (await check(await fetch("/api" + path))).blob());
+  const a = Object.assign(document.createElement("a"), { href: url, download: name });
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+/** Sunucu yanıt vermese bile ekranı kapatır; tam sayfa geçişi bellekteki sohbetleri de temizler. Diğer sekmeler de çıkar. */
+export async function logout() {
+  try { await fetch("/api/logout", { method: "POST", signal: AbortSignal.timeout(5000) }); } catch { /* aşağıda oturum yeniden denetlenir */ }
+  try { localStorage.setItem("hz-logout", String(Date.now())); } catch { /* depolama kapalı */ }
+  location.replace("/");
+}
 export const codeOf = (e: unknown) => (e instanceof ApiError ? e.code : "generic");
 
-export type ChatEvent = { type: "start"; conversation_id: string; title: string | null } | { type: "delta"; text: string } | { type: "thinking" | "blocked" | "length" | "done" } | { type: "error"; code: string };
+export type ChatEvent = { type: "start"; conversation_id: string; title: string | null } | { type: "delta"; text: string } | { type: "thinking" | "blocked" | "length" | "done" } | { type: "error"; code: string } | { type: "saved"; id: number };
 export async function chat(body: unknown, signal: AbortSignal, on: (e: ChatEvent) => void) {
   const r = await check(await fetch("/api/chat", { method: "POST", signal, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }));
   const reader = r.body!.pipeThrough(new TextDecoderStream()).getReader();

@@ -27,6 +27,12 @@ Tünel: `deploy/cloudflared.yml` → `/etc/cloudflared/hurzeka.yml`, servis `hur
 
 Güncellemede yalnızca `./deploy/deploy.sh` yeterlidir. Model ayarı değişirse `sudo systemctl restart hurzeka-llm` (yaklaşık 5 dakika). Ayarlar `/etc/hurzeka.env` içindedir, seçenekler `server/config.py` dosyasında.
 
+## Yönetim paneli
+
+`https://hurzeka.com/yonetim`: sistem yükü, üye başına kullanım, engelleme. Yetki vermek için `./deploy/admin.sh` (geri almak için `./deploy/admin.sh remove`).
+
+Word, PowerPoint, Excel ve PDF üretimi `server/office.py` içindedir: model Markdown yazar, sunucu dosyaya çevirir.
+
 ## Test ve günlükler
 
 ```bash

@@ -10,7 +10,7 @@ const docs = {
       ["Yüklediğin içerik", "Yüklediğin dosyaların hakları sende kalır. Yalnızca yüklemeye hakkın olan içerikleri yükle."],
       ["Hizmetin sürekliliği", "Hizmet kesintiye uğrayabilir, kullanım sınırları ve özellikler değişebilir."]]],
     privacy: ["Gizlilik", [
-      ["Ne saklıyoruz", "Adın, e-postan, parolanın geri döndürülemez özeti, sohbetlerin, dosyalarından çıkarılan metin ve küçültülmüş görseller. Yüklediğin özgün dosya işlendikten sonra silinir."],
+      ["Ne saklıyoruz", "Adın, e-postan, parolanın geri döndürülemez özeti, sohbetlerin, dosyalarından çıkarılan metin, küçültülmüş görseller ve kullanım miktarın (yanıt sayısı, token, son görülme). Yönetim panelinde kullanım miktarı görünür, sohbet içeriği görünmez. Yüklediğin özgün dosya işlendikten sonra silinir."],
       ["Nerede işleniyor", "Model ve veritabanı, yurt dışında bulunan kiralık sunucumuzda çalışır. Soruların başka bir yapay zekâ şirketine gönderilmez. Site trafiği Cloudflare ağı üzerinden geçer."],
       ["Otomatik kontrol", "Mesajlar ve yanıtlar, kullanım şartlarındaki üç yasak alan için kendi sunucumuzdaki modelle otomatik olarak kontrol edilir."],
       ["Çerezler", "Yalnızca oturumunu açık tutan zorunlu çerezi kullanırız. Tema ve dil seçimin tarayıcında saklanır. Reklam veya izleme çerezi yoktur."],
@@ -24,7 +24,7 @@ const docs = {
       ["What you upload", "You keep the rights to your files. Only upload content you have the right to upload."],
       ["Availability", "The service may be interrupted, and limits and features may change."]]],
     privacy: ["Privacy", [
-      ["What we store", "Your name, email, an irreversible hash of your password, your chats, the text extracted from your files and reduced-size images. The original file is deleted after processing."],
+      ["What we store", "Your name, email, an irreversible hash of your password, your chats, the text extracted from your files, reduced-size images and your usage (answer count, tokens, last seen). The admin panel shows usage, not chat contents. The original file is deleted after processing."],
       ["Where it is processed", "The model and database run on our rented server, located outside Türkiye. Your questions are not sent to another AI company. Site traffic passes through Cloudflare's network."],
       ["Automated checks", "Messages and answers are checked automatically, by the model on our own server, for the three prohibited areas in the terms of use."],
       ["Cookies", "We only use the cookie required to keep you logged in. Your theme and language are stored in your browser. There are no advertising or tracking cookies."],

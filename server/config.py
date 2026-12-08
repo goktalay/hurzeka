@@ -18,7 +18,7 @@ class Settings(BaseSettings):
     user_storage_mb: int = 500
     max_images: int = 12          # vLLM --limit-mm-per-prompt ile aynı olmalı
     context_chars: int = 110_000  # geçmiş + belgeler için yaklaşık bütçe
-    max_tokens: int = 8192
+    max_tokens: int = 12_000
     messages_per_hour: int = 60
     concurrent_per_user: int = 2
 

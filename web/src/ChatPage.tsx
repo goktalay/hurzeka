@@ -1,9 +1,9 @@
 import { memo, useEffect, useRef, useState, type DragEvent, type FormEvent } from "react";
 import Markdown from "react-markdown";
-import { useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import rehypeHighlight from "rehype-highlight";
 import remarkGfm from "remark-gfm";
-import { api, chat, codeOf, type FileInfo, type Msg } from "./api";
+import { api, chat, codeOf, download, logout, type FileInfo, type Msg } from "./api";
 import { usePrefs } from "./i18n";
 import { Logo, PrefButtons, useSession } from "./main";
 
@@ -17,6 +17,25 @@ const Answer = memo(({ text }: { text: string }) => <div className="md"><Markdow
   img: ({ alt }) => <em>{alt}</em>, a: ({ href, children }) => <a href={href} target="_blank" rel="noopener noreferrer nofollow">{children}</a>,
   table: ({ children }) => <div className="scroll"><table>{children}</table></div>,
 }}>{text}</Markdown></div>);
+
+const FILE = /^:::dosya[ \t]+([^\n]+?\.(?:docx|pptx|xlsx|pdf))[ \t]*\n([\s\S]*?)(?:\n:::[ \t]*$|(?![\s\S]))/gim;
+function OfficeCard({ name, body, closed, live, id, n }: { name: string; body: string; closed: boolean; live: boolean; id?: number; n: number }) {
+  const { t, err } = usePrefs(); const [busy, setBusy] = useState(false), [error, setError] = useState("");
+  async function get() { setBusy(true); setError(""); try { await download(`/messages/${id}/files/${n}`, name); } catch (e) { setError(codeOf(e)); } setBusy(false); }
+  return <div className="office"><div><strong>{name}</strong>{closed && id ? <button className="btn" disabled={busy} onClick={get}>{t(busy ? "building" : "download")}</button> : <span className="small">{t(live || closed ? "preparing" : "unfinished")}</span>}</div>
+    {error && <p className="error" role="alert">{err(error)}</p>}<details><summary>{t("preview")}</summary><Answer text={body} /></details></div>;
+}
+/** Yanıttaki dosya bloklarını indirilebilir kartlara çevirir. */
+function Reply({ m, live }: { m: Msg; live: boolean }) {
+  const out = []; let at = 0, n = 0;
+  for (const f of m.content.matchAll(FILE)) {
+    const before = m.content.slice(at, f.index).trim(); if (before) out.push(<Answer key={"t" + at} text={before} />);
+    const closed = /\n:::[ \t]*$/.test(f[0]);
+    out.push(<OfficeCard key={"f" + n} name={f[1].trim()} body={f[2]} closed={closed} live={live} id={m.id} n={n} />); n++; at = f.index + f[0].length;
+  }
+  const rest = m.content.slice(at).trim(); if (rest) out.push(<Answer key={"t" + at} text={rest} />);
+  return <>{out}</>;
+}
 
 function Copy({ text }: { text: string }) {
   const { t } = usePrefs(); const [ok, setOk] = useState(false);
@@ -73,6 +92,7 @@ export default function ChatPage() {
           if (!id) { shown.current = ev.conversation_id; nav("/sohbet/" + ev.conversation_id, { replace: true }); }
         } else if (ev.type === "delta") last(m => ({ ...m, thinking: false, content: m.content + ev.text }));
         else if (ev.type === "blocked") last(m => ({ ...m, thinking: false, content: "", blocked: true }));
+        else if (ev.type === "saved") last(m => ({ ...m, id: ev.id }));
         else if (ev.type === "length") last(m => ({ ...m, note: "length" }));
         else if (ev.type === "error") last(m => ({ ...m, thinking: false, error: ev.code }));
       });
@@ -100,18 +120,18 @@ export default function ChatPage() {
       <div className="side-top"><Logo /><button className="icon-btn mobile" onClick={() => setSide(false)} aria-label={t("close")}><Icon d="M6 6l12 12M18 6 6 18" /></button></div>
       <button className="btn new" onClick={() => open("/sohbet")}><Icon d="M12 5v14M5 12h14" />{t("newChat")}</button>
       <div className="convs">{convs.length ? convs.map(c => <div key={c.id} className={"conv" + (c.id === id ? " on" : "")}><button onClick={() => open("/sohbet/" + c.id)} aria-current={c.id === id}>{c.title}</button><button className="del" onClick={() => remove(c)} aria-label={t("deleteChat") + ": " + c.title}><Icon d="M5 7h14M10 7V4.5h4V7M7 7l.8 12.5h8.4L17 7" /></button></div>) : <p className="small">{t("noChats")}</p>}</div>
-      <div className="account"><span title={user?.email}>{user?.name}</span><button className="text-btn" onClick={() => api("/logout", "POST").then(() => setUser(null), problem)}>{t("logout")}</button><button className="text-btn" onClick={() => dlg.current?.showModal()}>{t("deleteAccount")}</button></div>
+      <div className="account"><span title={user?.email}>{user?.name}</span><button className="text-btn" onClick={logout}>{t("logout")}</button><button className="text-btn" onClick={() => dlg.current?.showModal()}>{t("deleteAccount")}</button></div>
     </aside>
     <div className="shade" onClick={() => setSide(false)} />
     <main>
-      <header><button className="icon-btn mobile" onClick={() => setSide(true)} aria-label={t("menu")}><Icon d="M4 7h16M4 12h16M4 17h16" /></button><nav><PrefButtons /></nav></header>
+      <header><button className="icon-btn mobile" onClick={() => setSide(true)} aria-label={t("menu")}><Icon d="M4 7h16M4 12h16M4 17h16" /></button><nav>{user?.admin && <Link className="text-btn out" to="/yonetim">{t("admin")}</Link>}<PrefButtons /></nav></header>
       <div className="list" ref={list} onScroll={e => { const l = e.currentTarget; stick.current = l.scrollHeight - l.scrollTop - l.clientHeight < 60; }}>
         {!msgs.length && !id ? <div className="empty"><h1>{t("hello").replace("{name}", user?.name ?? "")}</h1><p>{t("emptyHint")}</p></div>
           : <div className="col" aria-live="polite" aria-busy={busy}>{msgs.map((m, i) => <article key={i} className={m.role}>
             {!!m.files?.length && <div className="files">{m.files.map(f => f.kind === "image" ? <img key={f.id} src={"/api/files/" + f.id} alt={f.name} /> : <span className="chip" key={f.id}>{f.name}{f.truncated && ` (${t("fileCut")})`}</span>)}</div>}
             {m.role === "user" ? m.content && <div className="bubble">{m.content}</div> : <>
               {m.thinking && <p className="wait"><i />{t("thinking")}</p>}
-              {m.blocked ? <p className="notice">{t("blocked")}</p> : m.content && <Answer text={m.content} />}
+              {m.blocked ? <p className="notice">{t("blocked")}</p> : m.content && <Reply m={m} live={busy && i === msgs.length - 1} />}
               {m.error && <p className="error">{err(m.error)}</p>}{m.note && <p className="notice">{t("cut")}</p>}
               {m.content && !(busy && i === msgs.length - 1) && <Copy text={m.content} />}</>}
           </article>)}</div>}

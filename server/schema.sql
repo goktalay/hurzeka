@@ -7,6 +7,17 @@ CREATE TABLE IF NOT EXISTS users (
   terms_accepted_at timestamptz NOT NULL DEFAULT now(),
   created_at timestamptz NOT NULL DEFAULT now()
 );
+ALTER TABLE users ADD COLUMN IF NOT EXISTS is_admin boolean NOT NULL DEFAULT false;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS last_seen timestamptz;
+-- Üye başına yük; mesaj içeriği tutmaz, sohbet silinse de kalır, hesapla birlikte silinir.
+CREATE TABLE IF NOT EXISTS usage (
+  user_id uuid NOT NULL REFERENCES users ON DELETE CASCADE,
+  at timestamptz NOT NULL DEFAULT now(),
+  prompt_tokens int NOT NULL,
+  completion_tokens int NOT NULL,
+  seconds real NOT NULL
+);
+CREATE INDEX IF NOT EXISTS usage_user ON usage (user_id, at);
 CREATE TABLE IF NOT EXISTS sessions (
   token_hash text PRIMARY KEY,
   user_id uuid NOT NULL REFERENCES users ON DELETE CASCADE,

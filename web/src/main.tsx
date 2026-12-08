@@ -10,6 +10,7 @@ import Auth from "./Auth";
 import Landing from "./Landing";
 import Legal from "./Legal";
 const ChatPage = lazy(() => import("./ChatPage"));
+const AdminPage = lazy(() => import("./AdminPage"));
 
 type Session = { user: User | null | undefined; setUser(u: User | null): void };
 const Ctx = createContext<Session>(null!);
@@ -36,12 +37,19 @@ function App() {
   const [user, setUser] = useState<User | null | undefined>(undefined);
   const { pathname } = useLocation();
   useEffect(() => { api<User>("/me").then(setUser, () => setUser(null)); }, []);
+  useEffect(() => {
+    const other = (e: StorageEvent) => { if (e.key === "hz-logout") location.replace("/"); };
+    const back = (e: PageTransitionEvent) => { if (e.persisted) location.reload(); }; // geri tuşuyla eski ekran açılmasın
+    addEventListener("storage", other); addEventListener("pageshow", back);
+    return () => { removeEventListener("storage", other); removeEventListener("pageshow", back); };
+  }, []);
   useEffect(() => { scrollTo(0, 0); }, [pathname]);
   return <Ctx.Provider value={{ user, setUser }}><Suspense fallback={<div className="blank" />}><Routes>
     <Route path="/" element={<Landing />} />
     <Route path="/giris" element={<Auth mode="login" key="l" />} />
     <Route path="/kayit" element={<Auth mode="register" key="r" />} />
     <Route path="/sohbet/:id?" element={<Guarded><ChatPage /></Guarded>} />
+    <Route path="/yonetim" element={<Guarded><AdminPage /></Guarded>} />
     <Route path="/sartlar" element={<Legal doc="terms" />} />
     <Route path="/gizlilik" element={<Legal doc="privacy" />} />
     <Route path="*" element={<Navigate to="/" replace />} />
