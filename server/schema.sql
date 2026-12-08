@@ -76,6 +76,10 @@ CREATE TABLE IF NOT EXISTS conversations (
   title text NOT NULL,
   updated_at timestamptz NOT NULL DEFAULT now()
 );
+-- Sohbete özel ayarlar
+ALTER TABLE conversations ADD COLUMN IF NOT EXISTS instructions text NOT NULL DEFAULT '';
+ALTER TABLE conversations ADD COLUMN IF NOT EXISTS length text NOT NULL DEFAULT 'normal';
+ALTER TABLE conversations ADD COLUMN IF NOT EXISTS creativity text NOT NULL DEFAULT 'balanced';
 CREATE INDEX IF NOT EXISTS conv_user ON conversations (user_id, updated_at DESC);
 CREATE TABLE IF NOT EXISTS messages (
   id bigserial PRIMARY KEY,
@@ -87,6 +91,8 @@ CREATE TABLE IF NOT EXISTS messages (
 );
 ALTER TABLE messages ADD COLUMN IF NOT EXISTS reasoning text NOT NULL DEFAULT '';
 ALTER TABLE messages ADD COLUMN IF NOT EXISTS think_seconds real NOT NULL DEFAULT 0;
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS prompt_tokens int NOT NULL DEFAULT 0;
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS completion_tokens int NOT NULL DEFAULT 0;
 CREATE INDEX IF NOT EXISTS msg_conv ON messages (conversation_id, id);
 CREATE TABLE IF NOT EXISTS files (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),

@@ -10,14 +10,14 @@ const docs = {
       ["Yüklediğin içerik", "Yüklediğin dosyaların hakları sende kalır. Yalnızca yüklemeye hakkın olan içerikleri yükle."],
       ["Hizmetin sürekliliği", "Hizmet kesintiye uğrayabilir, kullanım sınırları ve özellikler değişebilir."]]],
     privacy: ["Gizlilik", [
-      ["Ne saklıyoruz", "Adın, e-postan, parolanın geri döndürülemez özeti, sohbetlerin, yapay zekânın düşünce metinleri, dosyalarından çıkarılan metin, küçültülmüş görseller ve kullanım miktarın (yanıt sayısı, token, son görülme). Yönetim panelinde kullanım miktarı görünür, sohbet içeriği görünmez. Yüklediğin özgün dosya işlendikten sonra silinir."],
+      ["Ne saklıyoruz", "Adın, e-postan, parolanın geri döndürülemez özeti, sohbetlerin ve sohbet ayarların, yapay zekânın düşünce metinleri, dosyalarından çıkarılan metin, küçültülmüş görseller ve kullanım miktarın (yanıt sayısı, token, son görülme). Yönetim panelinde kullanım miktarı görünür, sohbet içeriği görünmez. Yüklediğin özgün dosya işlendikten sonra silinir."],
       ["Nerede işleniyor", "Model ve veritabanı, yurt dışında bulunan kiralık sunucumuzda çalışır. Soruların başka bir yapay zekâ şirketine gönderilmez. Site trafiği Cloudflare ağı üzerinden geçer."],
       ["Otomatik kontrol", "Mesajlar ve yanıtlar, kullanım şartlarındaki üç yasak alan için kendi sunucumuzdaki modelle otomatik olarak kontrol edilir."],
       ["Ses", "Sesle yazdığında kaydın kendi sunucumuzda metne çevrilir ve hemen silinir; başka bir şirkete gönderilmez."],
       ["Üyelik onayı", "Yeni hesaplar yönetici onayıyla açılır. Yönetici adını, e-postanı ve başvuru zamanını görür; reddedilen başvurular hemen, e-postası doğrulanmayan başvurular 7 gün sonra silinir."],
       ["E-posta", "Doğrulama, onay ve parola yenileme maillerini Google Workspace üzerinden göndeririz; bunun için e-posta adresin Google'a iletilir. Yeni başvurularda yöneticilere giden bildirim adını içerir. Reklam maili göndermeyiz."],
       ["Çerezler", "Yalnızca oturumunu açık tutan zorunlu çerezi kullanırız. Tema ve dil seçimin tarayıcında saklanır. Reklam veya izleme çerezi yoktur."],
-      ["Silme", "Bir sohbeti sildiğinde mesajları ve dosyaları, hesabını sildiğinde tüm verilerin veritabanından kalıcı olarak silinir."]]],
+      ["Silme", "Bir sohbeti sildiğinde mesajları ve dosyaları, hesabını sildiğinde tüm verilerin veritabanından kalıcı olarak silinir. Arızaya karşı her gün aldığımız yedeklerdeki kopyalar en geç 15 gün içinde yok olur."]]],
   },
   en: {
     terms: ["Terms of use", [
@@ -27,14 +27,14 @@ const docs = {
       ["What you upload", "You keep the rights to your files. Only upload content you have the right to upload."],
       ["Availability", "The service may be interrupted, and limits and features may change."]]],
     privacy: ["Privacy", [
-      ["What we store", "Your name, email, an irreversible hash of your password, your chats, the AI's thoughts, the text extracted from your files, reduced-size images and your usage (answer count, tokens, last seen). The admin panel shows usage, not chat contents. The original file is deleted after processing."],
+      ["What we store", "Your name, email, an irreversible hash of your password, your chats and chat settings, the AI's thoughts, the text extracted from your files, reduced-size images and your usage (answer count, tokens, last seen). The admin panel shows usage, not chat contents. The original file is deleted after processing."],
       ["Where it is processed", "The model and database run on our rented server, located outside Türkiye. Your questions are not sent to another AI company. Site traffic passes through Cloudflare's network."],
       ["Automated checks", "Messages and answers are checked automatically, by the model on our own server, for the three prohibited areas in the terms of use."],
       ["Voice", "When you dictate, your recording is transcribed on our own server and deleted immediately; it is not sent to another company."],
       ["Account approval", "New accounts open after admin approval. The admin sees your name, email and request time; rejected requests are deleted immediately, and requests with an unverified email after 7 days."],
       ["Email", "We send verification, approval and password reset emails through Google Workspace, so your email address is passed to Google. The notification sent to admins about a new request includes your name. We do not send advertising emails."],
       ["Cookies", "We only use the cookie required to keep you logged in. Your theme and language are stored in your browser. There are no advertising or tracking cookies."],
-      ["Deletion", "Deleting a chat permanently removes its messages and files from the database; deleting your account removes all your data."]]],
+      ["Deletion", "Deleting a chat permanently removes its messages and files from the database; deleting your account removes all your data. Copies in the daily backups we keep in case of failure are gone within 15 days."]]],
   },
 } as const;
 export default function Legal({ doc }: { doc: "terms" | "privacy" }) {

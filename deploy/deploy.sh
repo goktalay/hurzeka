@@ -17,9 +17,10 @@ sudo install -d /opt/hurzeka
 sudo rsync -a --delete --exclude .venv --exclude node_modules --exclude .git --exclude __pycache__ --chown=root:root ./ /opt/hurzeka/
 sudo test -x /opt/hurzeka/.venv/bin/python || sudo python3 -m venv /opt/hurzeka/.venv
 sudo /opt/hurzeka/.venv/bin/pip install -q -r server/requirements.txt
-sudo cp deploy/hurzeka-*.service /etc/systemd/system/
+sudo cp deploy/hurzeka-*.service deploy/hurzeka-*.timer /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable -q hurzeka-web hurzeka-llm hurzeka-stt hurzeka-mail
+sudo systemctl enable -q --now hurzeka-backup.timer
 sudo systemctl restart hurzeka-web
 sudo systemctl start --no-block hurzeka-llm
 sudo systemctl restart --no-block hurzeka-stt hurzeka-mail

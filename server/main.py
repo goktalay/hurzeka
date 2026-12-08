@@ -202,7 +202,8 @@ async def start_session(response: Response, user_id):
 
 
 def public(u):
-    return {"email": u["email"], "name": u["name"], "admin": u["is_admin"], "tokens": None if unlimited(u) else u["token_balance"]}
+    return {"email": u["email"], "name": u["name"], "admin": u["is_admin"], "tokens": None if unlimited(u) else u["token_balance"],
+            "plan": None if unlimited(u) else u["plan"]}
 
 
 class Captcha(BaseModel):
@@ -358,7 +359,7 @@ async def account(u=Depends(current_user)):
         "(SELECT coalesce(sum(prompt_tokens+completion_tokens),0)::bigint FROM usage WHERE user_id=$1 AND at>now()-interval '30 days') AS used_30d",
         u["id"])
     return {**public(u), **dict(r), "storage_limit": cfg.user_storage_mb * 1_000_000, "created_at": u["created_at"],
-            "plan": None if unlimited(u) else u["plan"], "renews_at": None if unlimited(u) else u["renews_at"]}
+            "renews_at": None if unlimited(u) else u["renews_at"]}
 
 
 class Rename(BaseModel):
@@ -484,8 +485,8 @@ async def file_image(fid: UUID, u=Depends(current_user)):
 @app.get("/api/conversations")
 async def conversations(u=Depends(current_user)):
     rows = await app.state.db.fetch(
-        "SELECT id,title FROM conversations WHERE user_id=$1 ORDER BY updated_at DESC LIMIT 200", u["id"])
-    return [{"id": str(r["id"]), "title": r["title"]} for r in rows]
+        "SELECT id,title,updated_at FROM conversations WHERE user_id=$1 ORDER BY updated_at DESC LIMIT 200", u["id"])
+    return [{"id": str(r["id"]), "title": r["title"], "at": r["updated_at"]} for r in rows]
 
 
 async def own_conversation(cid, u):
@@ -508,10 +509,36 @@ async def conversation(cid: UUID, u=Depends(current_user)):
     await own_conversation(cid, u)
     await settle(cid)
     msgs = await app.state.db.fetch("SELECT * FROM messages WHERE conversation_id=$1 ORDER BY id", cid)
-    files = await app.state.db.fetch("SELECT * FROM files WHERE message_id = ANY($1)", [m["id"] for m in msgs])
+    files = await app.state.db.fetch("SELECT * FROM files WHERE message_id = ANY($1) ORDER BY created_at, id", [m["id"] for m in msgs])
     return [{"id": m["id"], "role": m["role"], "content": m["content"], "blocked": m["blocked"],
              "reasoning": m["reasoning"], "think_seconds": m["think_seconds"],
+             "tokens_in": m["prompt_tokens"], "tokens_out": m["completion_tokens"],
              "files": [file_json(f) for f in files if f["message_id"] == m["id"]]} for m in msgs]
+
+
+class ConvSettings(BaseModel):
+    title: str | None = Field(default=None, max_length=80)
+    instructions: str = Field(default="", max_length=2000)
+    length: Literal["short", "normal", "long"] = "normal"
+    creativity: Literal["precise", "balanced", "creative"] = "balanced"
+
+
+@app.get("/api/conversations/{cid}/settings")
+async def conversation_settings(cid: UUID, u=Depends(current_user)):
+    r = await app.state.db.fetchrow("SELECT title,instructions,length,creativity FROM conversations WHERE id=$1 AND user_id=$2", cid, u["id"])
+    if not r:
+        raise fail(404, "not_found")
+    return {**dict(r), "context": cfg.context_tokens}
+
+
+@app.post("/api/conversations/{cid}/settings")
+async def save_conversation_settings(cid: UUID, b: ConvSettings, u=Depends(current_user)):
+    title = " ".join((b.title or "").split()) or None
+    if not await app.state.db.fetchval(
+            "UPDATE conversations SET title=coalesce($3,title), instructions=$4, length=$5, creativity=$6 WHERE id=$1 AND user_id=$2 RETURNING 1",
+            cid, u["id"], title, b.instructions.strip(), b.length, b.creativity):
+        raise fail(404, "not_found")
+    return {}
 
 
 @app.delete("/api/conversations/{cid}")
@@ -554,13 +581,26 @@ class Chat(BaseModel):
     text: str = Field(default="", max_length=60_000)
     file_ids: list[UUID] = []
     think: bool = False
+    settings: ConvSettings = ConvSettings()  # yalnızca yeni sohbette kullanılır
+
+
+LENGTHS = {"short": "Yanıtlarını kısa tut: gerekmedikçe birkaç cümleyi geçme.", "normal": "",
+           "long": "Yanıtlarını ayrıntılı yaz: gerekçeleri, örnekleri ve ilgili noktaları açıkla."}
+TEMPERATURES = {"precise": 0.3, "creative": 1.0}
+
+
+def system_prompt(conv):
+    extra = [LENGTHS[conv["length"]]] if LENGTHS[conv["length"]] else []
+    if conv["instructions"]:
+        extra.append("Kullanıcının bu sohbet için verdiği talimatlara uy; yukarıdaki yasaklar geçerli kalır:\n" + conv["instructions"])
+    return "\n\n".join([SYSTEM, *extra])
 
 
 def data_url(fid, i):
     return "data:image/jpeg;base64," + base64.b64encode((cfg.upload_dir / str(fid) / f"{i}.jpg").read_bytes()).decode()
 
 
-def build_prompt(msgs, files):
+def build_prompt(conv, msgs, files):
     """Yeniden eskiye giderek bütçeye sığan geçmişi seçer. (mesajlar, son mesajın metni, son görseller)"""
     left, images_left, out = cfg.context_chars, cfg.max_images, []
     new_text, new_images = "", []
@@ -590,18 +630,20 @@ def build_prompt(msgs, files):
     out.reverse()
     while out and out[0]["role"] == "assistant":
         out.pop(0)
-    return [{"role": "system", "content": SYSTEM}, *out], new_text, new_images
+    return [{"role": "system", "content": system_prompt(conv)}, *out], new_text, new_images
 
 
-async def generate(uid, cid, msgs, files, think, q: asyncio.Queue):
-    llm, db = app.state.llm, app.state.db
+async def generate(uid, conv, msgs, files, think, q: asyncio.Queue):
+    llm, db, cid = app.state.llm, app.state.db, conv["id"]
+    # Sohbet talimatı da denetlenir; yasak içerik oraya yazılarak istenemesin.
+    rules = f'chat instructions by user: {conv["instructions"]}\n\n' if conv["instructions"] else ""
     answer, blocked, check, checked = "", False, None, 0
     tokens, began = None, time.monotonic()
     thought, think_start, think_seconds = "", None, 0.0
     try:
-        prompt, new_text, new_images = await asyncio.to_thread(build_prompt, msgs, files)
+        prompt, new_text, new_images = await asyncio.to_thread(build_prompt, conv, msgs, files)
         recent = "\n\n".join(f'{m["role"]}: {m["content"][:4000]}' for m in msgs[-7:-1] if not m["blocked"])
-        if not await guard.allowed(llm, f"{recent}\n\nuser: {new_text}", new_images):
+        if not await guard.allowed(llm, f"{rules}{recent}\n\nuser: {new_text}", new_images):
             blocked = True
             return
         body = {
@@ -611,7 +653,8 @@ async def generate(uid, cid, msgs, files, think, q: asyncio.Queue):
             **({"temperature": 0.6, "top_p": 0.9, "top_k": 20} if think else
                {"temperature": 0.7, "top_p": 0.8, "top_k": 20, "presence_penalty": 1.0}),
         }
-        context = f"user: {new_text[-4000:]}\n\nassistant: "
+        body["temperature"] = TEMPERATURES.get(conv["creativity"], body["temperature"])
+        context = f"{rules}user: {new_text[-4000:]}\n\nassistant: "
         async with llm.stream("POST", "/chat/completions", json=body) as r:
             if r.status_code != 200:
                 log.error("llm %s: %s", r.status_code, (await r.aread())[:500])
@@ -661,18 +704,20 @@ async def generate(uid, cid, msgs, files, think, q: asyncio.Queue):
         if blocked:
             q.put_nowait({"type": "blocked"})
             await db.execute("UPDATE messages SET blocked=true WHERE id=$1", msgs[-1]["id"])
+        used = [(tokens or {}).get(k) or 0 for k in ("prompt_tokens", "completion_tokens")]
         try:
             if answer or blocked:
                 mid = await db.fetchval(
-                    "INSERT INTO messages(conversation_id,role,content,blocked,reasoning,think_seconds) VALUES($1,'assistant',$2,$3,$4,$5) RETURNING id",
-                    cid, "" if blocked else answer, blocked, "" if blocked else thought.strip(), think_seconds)
-                q.put_nowait({"type": "saved", "id": mid, "seconds": think_seconds})
+                    "INSERT INTO messages(conversation_id,role,content,blocked,reasoning,think_seconds,prompt_tokens,completion_tokens) "
+                    "VALUES($1,'assistant',$2,$3,$4,$5,$6,$7) RETURNING id",
+                    cid, "" if blocked else answer, blocked, "" if blocked else thought.strip(), think_seconds, *used)
+                q.put_nowait({"type": "saved", "id": mid, "seconds": think_seconds, "tokens_in": used[0], "tokens_out": used[1]})
             if tokens:
                 await db.execute("INSERT INTO usage(user_id,prompt_tokens,completion_tokens,seconds) VALUES($1,$2,$3,$4)",
-                                 uid, tokens.get("prompt_tokens") or 0, tokens.get("completion_tokens") or 0, time.monotonic() - began)
+                                 uid, *used, time.monotonic() - began)
                 left = await db.fetchval(
                     "UPDATE users SET token_balance=greatest(token_balance-$2,0) WHERE id=$1 AND NOT is_admin AND plan IS NOT NULL RETURNING token_balance",
-                    uid, (tokens.get("prompt_tokens") or 0) + (tokens.get("completion_tokens") or 0))
+                    uid, sum(used))
                 if left is not None:
                     q.put_nowait({"type": "balance", "tokens": left})
         except asyncpg.ForeignKeyViolationError:
@@ -710,7 +755,8 @@ async def chat(b: Chat, u=Depends(current_user)):
             if not cid:
                 first = text or await c.fetchval("SELECT name FROM files WHERE id=$1 AND user_id=$2", b.file_ids[0], uid)
                 title = " ".join((first or "Sohbet").split())[:60]
-                cid = await c.fetchval("INSERT INTO conversations(user_id,title) VALUES($1,$2) RETURNING id", uid, title)
+                cid = await c.fetchval("INSERT INTO conversations(user_id,title,instructions,length,creativity) VALUES($1,$2,$3,$4,$5) RETURNING id",
+                                       uid, title, b.settings.instructions.strip(), b.settings.length, b.settings.creativity)
             else:
                 await c.execute("UPDATE conversations SET updated_at=now() WHERE id=$1", cid)
             await c.execute("UPDATE users SET last_seen=now() WHERE id=$1", uid)
@@ -721,6 +767,9 @@ async def chat(b: Chat, u=Depends(current_user)):
                                      "RETURNING id", mid, b.file_ids, uid)
                 if len(done) != len(set(b.file_ids)):
                     raise fail(400, "file_missing")
+        conv = await db.fetchrow("SELECT * FROM conversations WHERE id=$1", cid)
+        if not conv:
+            raise fail(404, "not_found")
         msgs = (await db.fetch("SELECT * FROM messages WHERE conversation_id=$1 ORDER BY id DESC LIMIT 60", cid))[::-1]
         files = await db.fetch("SELECT * FROM files WHERE message_id=ANY($1) ORDER BY created_at", [m["id"] for m in msgs])
     except BaseException:
@@ -728,7 +777,7 @@ async def chat(b: Chat, u=Depends(current_user)):
         raise
 
     q: asyncio.Queue = asyncio.Queue()
-    task = asyncio.create_task(generate(uid, cid, msgs, files, b.think, q))
+    task = asyncio.create_task(generate(uid, conv, msgs, files, b.think, q))
     tasks[cid] = task
 
     def finished(_):

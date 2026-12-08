@@ -1,14 +1,26 @@
 import { memo, useEffect, useRef, useState, type DragEvent, type FormEvent } from "react";
 import Markdown from "react-markdown";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import rehypeHighlight from "rehype-highlight";
 import remarkGfm from "remark-gfm";
 import Composer from "./ComposerTools";
-import { api, chat, codeOf, download, logout, type FileInfo, type Msg } from "./api";
-import { usePrefs } from "./i18n";
-import { Logo, PrefButtons, useSession } from "./main";
+import Drawer, { type Tab } from "./Drawer";
+import UserMenu from "./UserMenu";
+import { api, chat, codeOf, download, OFFICE, type Conf, type FileInfo, type Msg } from "./api";
+import { usePrefs, type Key } from "./i18n";
+import { Logo, useSession } from "./main";
 
-type Conv = { id: string; title: string };
+type Conv = { id: string; title: string; at: string };
+const EMPTY: Conf = { title: "", instructions: "", length: "normal", creativity: "balanced" };
+const STARTERS: Key[] = ["start1", "start2", "start3", "start4"];
+const read = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
+const keep = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* depolama kapalı */ } };
+/** Sohbetleri güne göre kümeler. */
+function grouped(convs: Conv[]) {
+  const today = new Date().setHours(0, 0, 0, 0), day = 864e5, out: [Key, Conv[]][] = [["today", []], ["yesterday", []], ["week", []], ["older", []]];
+  for (const c of convs) { const d = new Date(c.at).getTime(); out[d >= today ? 0 : d >= today - day ? 1 : d >= today - 7 * day ? 2 : 3][1].push(c); }
+  return out.filter(g => g[1].length);
+}
 type Pending = { key: number; name: string; info?: FileInfo };
 let seq = 0;
 const Icon = ({ d }: { d: string }) => <svg viewBox="0 0 24 24" aria-hidden="true"><path d={d} /></svg>;
@@ -19,7 +31,6 @@ const Answer = memo(({ text }: { text: string }) => <div className="md"><Markdow
   table: ({ children }) => <div className="scroll"><table>{children}</table></div>,
 }}>{text}</Markdown></div>);
 
-const FILE = /^:::dosya[ \t]+([^\n]+?\.(?:docx|pptx|xlsx|pdf))[ \t]*\n([\s\S]*?)(?:\n:::[ \t]*$|(?![\s\S]))/gim;
 function OfficeCard({ name, body, closed, live, id, n }: { name: string; body: string; closed: boolean; live: boolean; id?: number; n: number }) {
   const { t, err } = usePrefs(); const [busy, setBusy] = useState(false), [error, setError] = useState("");
   async function get() { setBusy(true); setError(""); try { await download(`/messages/${id}/files/${n}`, name); } catch (e) { setError(codeOf(e)); } setBusy(false); }
@@ -29,7 +40,7 @@ function OfficeCard({ name, body, closed, live, id, n }: { name: string; body: s
 /** Yanıttaki dosya bloklarını indirilebilir kartlara çevirir. */
 function Reply({ m, live }: { m: Msg; live: boolean }) {
   const out = []; let at = 0, n = 0;
-  for (const f of m.content.matchAll(FILE)) {
+  for (const f of m.content.matchAll(OFFICE)) {
     const before = m.content.slice(at, f.index).trim(); if (before) out.push(<Answer key={"t" + at} text={before} />);
     const closed = /\n:::[ \t]*$/.test(f[0]);
     out.push(<OfficeCard key={"f" + n} name={f[1].trim()} body={f[2]} closed={closed} live={live} id={m.id} n={n} />); n++; at = f.index + f[0].length;
@@ -59,14 +70,33 @@ export default function ChatPage() {
   const [error, setError] = useState(""), [side, setSide] = useState(false), [drag, setDrag] = useState(false);
   const abort = useRef<AbortController>(null), shown = useRef<string | undefined>(undefined), list = useRef<HTMLDivElement>(null), stick = useRef(true);
   const box = useRef<HTMLTextAreaElement>(null);
+  const [wide, setWide] = useState(read("hz-side") !== "0"), [panel, setPanel] = useState(read("hz-panel") === "1" && innerWidth >= 1100), [tab, setTab] = useState<Tab>("files"), [find, setFind] = useState("");
+  const [conf, setConf] = useState<Conf>(EMPTY), [context, setContext] = useState(98304), [saved, setSaved] = useState(false);
+  const confNow = useRef(conf), unsaved = useRef<{ id: string; conf: Conf }>(null), timer = useRef(0);
   const uploading = pending.some(p => !p.info);
 
   const problem = (e: unknown) => { const c = codeOf(e); if (c === "unauthorized") setUser(null); else setError(c); };
-  useEffect(() => { api<Conv[]>("/conversations").then(setConvs, problem); return () => abort.current?.abort(); }, []);
+  const putConf = (c: Conf) => { confNow.current = c; setConf(c); };
+  async function flush() {
+    clearTimeout(timer.current); const u = unsaved.current; if (!u) return; unsaved.current = null;
+    try { await api(`/conversations/${u.id}/settings`, "POST", u.conf); if (shown.current === u.id) setSaved(true); } catch (e) { if (codeOf(e) !== "not_found") problem(e); }
+  }
+  function changeConf(c: Conf, now = false) {
+    putConf(c); setSaved(false); if (!id) return; // yeni sohbetin ayarı ilk mesajla gider
+    unsaved.current = { id, conf: c }; if (c.title.trim()) setConvs(x => x.map(y => (y.id === id ? { ...y, title: c.title } : y)));
+    clearTimeout(timer.current); if (now) void flush(); else timer.current = window.setTimeout(flush, 800);
+  }
+  const showPanel = (on: boolean, to?: Tab) => { if (to) setTab(to); setPanel(on); keep("hz-panel", on ? "1" : "0"); if (on) setSide(false); };
+  function jump(i: number) {
+    stick.current = false; if (innerWidth < 1100) showPanel(false);
+    const a = list.current?.querySelectorAll("article")[i]; a?.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    a?.animate([{ opacity: 0.35 }, { opacity: 1 }], 900);
+  }
+  useEffect(() => { api<Conv[]>("/conversations").then(setConvs, problem); return () => { abort.current?.abort(); void flush(); }; }, []);
   useEffect(() => {
     if (shown.current === id) return; // akış sırasında açılan yeni sohbet
-    abort.current?.abort(); shown.current = id; setMsgs([]); setError(""); stick.current = true;
-    if (id) { let live = true; api<Msg[]>("/conversations/" + id).then(m => live && setMsgs(m), e => { if (codeOf(e) === "not_found" || codeOf(e) === "invalid") nav("/sohbet", { replace: true }); else problem(e); }); return () => { live = false; }; }
+    void flush(); abort.current?.abort(); shown.current = id; putConf(EMPTY); setSaved(false); setMsgs([]); setError(""); stick.current = true;
+    if (id) { let live = true; api<Conf & { context: number }>(`/conversations/${id}/settings`).then(({ context, ...c }) => { if (live) { putConf(c); setContext(context); } }, () => {}); api<Msg[]>("/conversations/" + id).then(m => live && setMsgs(m), e => { if (codeOf(e) === "not_found" || codeOf(e) === "invalid") nav("/sohbet", { replace: true }); else problem(e); }); return () => { live = false; }; }
   }, [id]);
   useEffect(() => { if (stick.current && list.current) list.current.scrollTop = list.current.scrollHeight; }, [msgs]);
   useEffect(() => { const b = box.current!; b.style.height = "auto"; b.style.height = Math.min(b.scrollHeight, 220) + "px"; }, [text]);
@@ -92,18 +122,22 @@ export default function ChatPage() {
     setBusy(true); setError(""); setText(""); setPending([]);
     setMsgs(m => [...m, { role: "user", content: body, files }, { role: "assistant", content: "", thinking: true }]);
     const last = (f: (m: Msg) => Msg) => { if (!ctl.signal.aborted) setMsgs(m => (m.length ? [...m.slice(0, -1), f(m[m.length - 1])] : m)); };
-    let started = false;
+    let started = false; const first = confNow.current;
     try {
-      await chat({ conversation_id: id ?? null, text: body, file_ids: files.map(f => f.id), think }, ctl.signal, ev => {
+      await flush();
+      await chat({ conversation_id: id ?? null, text: body, file_ids: files.map(f => f.id), think, ...(!id && { settings: { ...first, title: null } }) }, ctl.signal, ev => {
         if (ctl.signal.aborted) return;
         if (ev.type === "start") {
           started = true;
-          setConvs(c => [{ id: ev.conversation_id, title: ev.title ?? c.find(x => x.id === ev.conversation_id)?.title ?? "" }, ...c.filter(x => x.id !== ev.conversation_id)]);
-          if (!id) { shown.current = ev.conversation_id; nav("/sohbet/" + ev.conversation_id, { replace: true }); }
+          setConvs(c => [{ id: ev.conversation_id, title: ev.title ?? c.find(x => x.id === ev.conversation_id)?.title ?? "", at: new Date().toISOString() }, ...c.filter(x => x.id !== ev.conversation_id)]);
+          if (!id) {
+            const c = { ...confNow.current, title: ev.title ?? "" }; if (confNow.current !== first) { unsaved.current = { id: ev.conversation_id, conf: c }; void flush(); }
+            putConf(c); shown.current = ev.conversation_id; nav("/sohbet/" + ev.conversation_id, { replace: true });
+          }
         } else if (ev.type === "delta") last(m => ({ ...m, thinking: false, content: m.content + ev.text }));
         else if (ev.type === "blocked") last(m => ({ ...m, thinking: false, content: "", reasoning: "", blocked: true }));
         else if (ev.type === "think") last(m => ({ ...m, reasoning: (m.reasoning ?? "") + ev.text }));
-        else if (ev.type === "saved") last(m => ({ ...m, id: ev.id, think_seconds: ev.seconds }));
+        else if (ev.type === "saved") last(m => ({ ...m, id: ev.id, think_seconds: ev.seconds, tokens_in: ev.tokens_in, tokens_out: ev.tokens_out }));
         else if (ev.type === "balance") setUser({ ...user!, tokens: ev.tokens });
         else if (ev.type === "length") last(m => ({ ...m, note: "length" }));
         else if (ev.type === "error") last(m => ({ ...m, thinking: false, error: ev.code }));
@@ -118,23 +152,27 @@ export default function ChatPage() {
   function stop() { abort.current?.abort(); setMsgs(m => { const l = m[m.length - 1]; return l?.content ? [...m.slice(0, -1), { ...l, thinking: false }] : m.slice(0, -1); }); }
   async function remove(c: Conv) {
     if (!confirm(t("confirmDeleteChat"))) return;
-    try { await api("/conversations/" + c.id, "DELETE"); setConvs(x => x.filter(y => y.id !== c.id)); if (c.id === id) nav("/sohbet"); } catch (e) { problem(e); }
+    try { if (unsaved.current?.id === c.id) unsaved.current = null; await api("/conversations/" + c.id, "DELETE"); setConvs(x => x.filter(y => y.id !== c.id)); if (c.id === id) nav("/sohbet"); } catch (e) { problem(e); }
   }
   const open = (to: string) => { setSide(false); nav(to); };
   const drop = (e: DragEvent) => { e.preventDefault(); setDrag(false); if (e.dataTransfer.files.length) void add([...e.dataTransfer.files]); };
 
-  return <div className={"chat" + (side ? " side-open" : "")} onDragOver={e => { e.preventDefault(); setDrag(true); }} onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDrag(false); }} onDrop={drop}>
+  const needle = find.trim().toLocaleLowerCase(lang), found = needle ? convs.filter(c => c.title.toLocaleLowerCase(lang).includes(needle)) : convs, current = convs.find(c => c.id === id);
+  return <div className={"chat" + (side ? " side-open" : "") + (wide ? "" : " no-side") + (panel ? " panel-open" : "")} onDragOver={e => { e.preventDefault(); setDrag(true); }} onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDrag(false); }} onDrop={drop}>
     <aside aria-label={t("chats")}>
-      <div className="side-top"><Logo /><button className="icon-btn mobile" onClick={() => setSide(false)} aria-label={t("close")}><Icon d="M6 6l12 12M18 6 6 18" /></button></div>
-      <button className="btn new" onClick={() => open("/sohbet")}><Icon d="M12 5v14M5 12h14" />{t("newChat")}</button>
-      <div className="convs">{convs.length ? convs.map(c => <div key={c.id} className={"conv" + (c.id === id ? " on" : "")}><button onClick={() => open("/sohbet/" + c.id)} aria-current={c.id === id}>{c.title}</button><button className="del" onClick={() => remove(c)} aria-label={t("deleteChat") + ": " + c.title}><Icon d="M5 7h14M10 7V4.5h4V7M7 7l.8 12.5h8.4L17 7" /></button></div>) : <p className="small">{t("noChats")}</p>}</div>
-      <div className="account"><span title={user?.email}>{user?.name}</span><button className="text-btn" onClick={logout}>{t("logout")}</button><Link className="text-btn" to="/ayarlar">{t("settings")}</Link></div>
+      <div className="side-top"><Logo /><button className="icon-btn" onClick={() => { if (side) setSide(false); else { setWide(false); keep("hz-side", "0"); } }} aria-label={t("hideSide")} title={t("hideSide")}><Icon d="M4 5h16v14H4zM9.5 5v14M16 9.5 13.5 12l2.5 2.5" /></button></div>
+      <button className="side-btn" onClick={() => open("/sohbet")}><span className="plus"><Icon d="M12 5v14M5 12h14" /></span>{t("newChat")}</button>
+      {convs.length > 5 && <div className="find"><Icon d="M11 5a6 6 0 1 0 0 12 6 6 0 0 0 0-12M15.5 15.5 20 20" /><input type="search" value={find} onChange={e => setFind(e.target.value)} placeholder={t("findChat")} aria-label={t("findChat")} /></div>}
+      <div className="convs">{!convs.length ? <p className="small">{t("noChats")}</p> : !found.length ? <p className="small">{t("noMatch")}</p> : grouped(found).map(([k, g]) => <section key={k}><h2>{t(k)}</h2>{g.map(c => <div key={c.id} className={"conv" + (c.id === id ? " on" : "")}><button onClick={() => open("/sohbet/" + c.id)} aria-current={c.id === id}>{c.title}</button><button className="del" onClick={() => remove(c)} aria-label={t("deleteChat") + ": " + c.title}><Icon d="M5 7h14M10 7V4.5h4V7M7 7l.8 12.5h8.4L17 7" /></button></div>)}</section>)}</div>
+      <UserMenu onUsage={() => showPanel(true, "tokens")} />
     </aside>
     <div className="shade" onClick={() => setSide(false)} />
     <main>
-      <header><button className="icon-btn mobile" onClick={() => setSide(true)} aria-label={t("menu")}><Icon d="M4 7h16M4 12h16M4 17h16" /></button><nav>{user?.admin && <Link className="text-btn out" to="/yonetim">{t("admin")}</Link>}<PrefButtons /></nav></header>
+      <header><button className="icon-btn show-side" onClick={() => { if (innerWidth <= 760) setSide(true); else { setWide(true); keep("hz-side", "1"); } }} aria-label={t("menu")} title={t("menu")}><Icon d="M4 5h16v14H4zM9.5 5v14" /></button>
+        {current && <button className="title" onClick={() => showPanel(true, "conf")} title={t("tabConf")}>{current.title}</button>}
+        <button className={"icon-btn panel-btn" + (panel ? " on" : "")} aria-expanded={panel} onClick={() => showPanel(!panel)} aria-label={t("panel")} title={t("panel")}><Icon d="M4 5h16v14H4zM14.5 5v14" /></button></header>
       <div className="list" ref={list} onScroll={e => { const l = e.currentTarget; stick.current = l.scrollHeight - l.scrollTop - l.clientHeight < 60; }}>
-        {!msgs.length && !id ? <div className="empty"><h1>{t("hello").replace("{name}", user?.name ?? "")}</h1><p>{t("emptyHint")}</p></div>
+        {!msgs.length && !id ? <div className="empty"><img src="/hurzeka.svg" alt="" width="84" height="84" /><h1>{t("hello").replace("{name}", user?.name ?? "")}</h1><p>{t("emptyHint")}</p><div className="starters">{STARTERS.map(k => <button key={k} onClick={() => { setText(t(k) + " "); box.current?.focus(); }}>{t(k)}</button>)}</div></div>
           : <div className="col" aria-live="polite" aria-busy={busy}>{msgs.map((m, i) => <article key={i} className={m.role}>
             {!!m.files?.length && <div className="files">{m.files.map(f => f.kind === "image" ? <img key={f.id} src={"/api/files/" + f.id} alt={f.name} /> : <span className="chip" key={f.id}>{f.name}{f.truncated && ` (${t("fileCut")})`}</span>)}</div>}
             {m.role === "user" ? m.content && <div className="bubble">{m.content}</div> : <>
@@ -158,7 +196,8 @@ export default function ChatPage() {
             : <button className="send" disabled={uploading || (!text.trim() && !pending.length)} aria-label={t("send")} title={t("send")}><Icon d="M12 19V5M6 11l6-6 6 6" /></button>}
         </div>
       </form>
-      <p className="disclaimer">{t("disclaimer")}{user?.tokens != null && <> <Link to="/ayarlar">{t("tokensShort").replace("{n}", user.tokens.toLocaleString(lang))}</Link></>}</p>
+      <p className="disclaimer">{t("disclaimer")}{user?.tokens != null && <> <button onClick={() => showPanel(true, "tokens")}>{t("tokensShort").replace("{n}", user.tokens.toLocaleString(lang))}</button></>}</p>
     </main>
+    {panel && <><div className="shade-r" onClick={() => showPanel(false)} /><Drawer msgs={msgs} busy={busy} conf={conf} context={context} isNew={!id} saved={saved} tab={tab} setTab={setTab} onConf={changeConf} onFlush={() => void flush()} onJump={jump} onClose={() => showPanel(false)} onDelete={() => current && void remove(current)} /></>}
   </div>;
 }

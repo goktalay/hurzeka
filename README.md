@@ -37,6 +37,10 @@ Metinler `server/mail.py`, gönderim `hurzeka-mail` servisi (`server/mailer.py`)
 
 Word, PowerPoint, Excel ve PDF üretimi `server/office.py` içindedir: model Markdown yazar, sunucu dosyaya çevirir.
 
+## Yedek
+
+`hurzeka-backup.timer` her gece 04.00'te (Türkiye) veritabanını ve görselleri iki diske yazar: `/var/backups/hurzeka` ve `/nvme0n1-disk/hurzeka-backup`. 14 gün saklanır, hata olursa register@hurzeka.com'a mail gider. Elle almak için `sudo systemctl start hurzeka-backup`, dönmek için `sudo deploy/restore.sh <yedek klasörü>`. Sunucunun tamamen kaybına karşı dış kopya yoktur.
+
 ## Test ve günlükler
 
 ```bash

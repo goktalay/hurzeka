@@ -1,0 +1,12 @@
+[Unit]
+Description=Hurzeka gunluk yedek
+After=postgresql.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/hurzeka/deploy/backup.sh
+Nice=15
+IOSchedulingClass=idle
+PrivateTmp=yes
+PrivateNetwork=yes
+ProtectHome=yes
