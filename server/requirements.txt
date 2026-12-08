@@ -45,3 +45,4 @@ websockets==17.4
 xlsxwriter==3.3.5
 markdown-it-py==4.3.0
 mdurl==0.1.2
+psutil==7.2.2

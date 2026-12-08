@@ -12,7 +12,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import quote
 from datetime import datetime, timezone
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
 import asyncpg
@@ -54,9 +54,13 @@ async def lifespan(app: FastAPI):
         limits=httpx.Limits(max_connections=300), timeout=httpx.Timeout(300, connect=5))
     await app.state.db.execute((ROOT / "server/schema.sql").read_text())
     cfg.upload_dir.mkdir(parents=True, exist_ok=True)
-    cleaner = asyncio.create_task(cleanup(app))
+    for row in await app.state.db.fetch("SELECT key,value FROM settings"):
+        if row["key"] in ServerSettings.model_fields:
+            setattr(cfg, row["key"], json.loads(row["value"]))
+    jobs = [asyncio.create_task(cleanup(app)), asyncio.create_task(admin.sampler(app.state.db))]
     yield
-    cleaner.cancel()
+    for j in jobs:
+        j.cancel()
     await app.state.llm.aclose()
     await app.state.db.close()
 
@@ -67,6 +71,8 @@ async def cleanup(app):
             db = app.state.db
             await db.execute("DELETE FROM sessions WHERE expires_at < now()")
             await db.execute("DELETE FROM events WHERE at < now() - interval '1 day'")
+            await db.execute("DELETE FROM logs WHERE at < now() - interval '90 days'")
+            await db.execute("DELETE FROM metrics WHERE at < now() - interval '8 days'")
             await db.execute("DELETE FROM links WHERE expires_at < now()")
             await db.execute("DELETE FROM mails WHERE created_at < now() - interval '1 day'")
             await db.execute("DELETE FROM users WHERE NOT email_verified AND NOT approved AND NOT is_admin AND created_at < now() - interval '7 days'")
@@ -180,10 +186,13 @@ def unlimited(u):
 async def current_user(request: Request):
     t = request.cookies.get(COOKIE)
     u = t and await app.state.db.fetchrow(
-        "SELECT u.id,u.email,u.name,u.pw_hash,u.is_admin,u.token_balance,u.plan,u.renews_at,u.created_at FROM sessions s JOIN users u ON u.id=s.user_id "
+        "SELECT u.id,u.email,u.name,u.pw_hash,u.is_admin,u.token_balance,u.plan,u.renews_at,u.created_at,"
+        "coalesce(u.last_seen<now()-interval '1 minute',true) AS stale FROM sessions s JOIN users u ON u.id=s.user_id "
         "WHERE s.token_hash=$1 AND s.expires_at>now() AND u.active AND u.approved", token_hash(t))
     if not u:
         raise fail(401, "unauthorized")
+    if u["stale"]:
+        await app.state.db.execute("UPDATE users SET last_seen=now() WHERE id=$1", u["id"])
     return await renewed(u)
 
 
@@ -193,10 +202,18 @@ async def admin_user(u=Depends(current_user)):
     return u
 
 
-async def start_session(response: Response, user_id):
+async def note(db, uid, kind: str, request: Request | None = None, detail="", actor=None):
+    """Üye kaydı. IP ve cihaz yalnızca üyenin kendi işlemlerinde yazılır."""
+    own = (client_ip(request)[:45], admin.device(request.headers.get("user-agent", ""))) if request else ("", "")
+    await db.execute("INSERT INTO logs(user_id,kind,detail,ip,device,actor) VALUES($1,$2,$3,$4,$5,$6)", uid, kind, str(detail), *own, actor and actor["id"])
+
+
+async def start_session(request: Request, response: Response, user_id):
     t = secrets.token_urlsafe(32)
     await app.state.db.execute(
-        "INSERT INTO sessions VALUES($1,$2,now()+make_interval(days=>$3))", token_hash(t), user_id, cfg.session_days)
+        "INSERT INTO sessions(token_hash,user_id,expires_at,ip,device) VALUES($1,$2,now()+make_interval(days=>$3),$4,$5)",
+        token_hash(t), user_id, cfg.session_days, client_ip(request)[:45], admin.device(request.headers.get("user-agent", "")))
+    await note(app.state.db, user_id, "login", request)
     response.set_cookie(COOKIE, t, max_age=cfg.session_days * 86400, httponly=True,
                         secure=cfg.cookie_secure, samesite="lax", path="/")
 
@@ -240,6 +257,8 @@ async def new_captcha():
 @app.post("/api/register")
 async def register(b: Register, request: Request):
     """Hesap açar ama oturum başlatmaz: üye, yönetici onayından sonra girebilir."""
+    if not cfg.registration_open:
+        raise fail(403, "registration_closed")
     if not b.adult_and_terms:
         raise fail(400, "terms_required")
     if not b.name.strip():
@@ -257,8 +276,29 @@ async def register(b: Register, request: Request):
             "WHERE NOT users.email_verified AND NOT users.approved AND users.active RETURNING id", email, b.name.strip(), pw, b.lang)
         if not uid:
             raise fail(409, "email_taken")
+        await note(c, uid, "register", request)
         await send_link(c, uid, email, "verify", b.lang, 48)
     return {"pending": True}
+
+
+@app.get("/api/config")
+async def public_config():
+    return {"registration_open": cfg.registration_open, "approval_required": cfg.approval_required}
+
+
+async def approve(c, uid):
+    """Üyeliği açar ve yeni üyelerin paketini başlatır. Zaten açıksa None döner."""
+    u = await c.fetchrow("UPDATE users SET approved=true WHERE id=$1 AND NOT approved RETURNING email, lang, plan", uid)
+    if u and cfg.default_plan and not u["plan"]:
+        await set_plan(c, uid, cfg.default_plan)
+    return u
+
+
+async def set_plan(c, uid, plan):
+    if plan:
+        return await c.fetchval("UPDATE users u SET plan=p.id, token_balance=p.tokens, renews_at=now()+p.period FROM plans p "
+                                "WHERE u.id=$1 AND p.id=$2 RETURNING 1", uid, plan)
+    return await c.fetchval("UPDATE users SET plan=NULL, token_balance=0, renews_at=NULL WHERE id=$1 RETURNING 1", uid)
 
 
 class Token(BaseModel):
@@ -271,6 +311,10 @@ async def verify(b: Token, request: Request):
     async with app.state.db.acquire() as c, c.transaction():
         uid = await use_link(c, b.token, "verify")
         u = await c.fetchrow("UPDATE users SET email_verified=true WHERE id=$1 RETURNING name, approved", uid)
+        await note(c, uid, "verified", request)
+        if not cfg.approval_required:
+            await approve(c, uid)
+            return {"approved": True}
         admins = [] if u["approved"] else await c.fetch("SELECT email, lang FROM users WHERE is_admin AND active")
         if admins and await within("mail-admins", 10, "1 hour"):
             for a in admins:
@@ -294,6 +338,7 @@ async def forgot(b: Forgot, request: Request):
     if uid and await mail_allowed(email):
         async with app.state.db.acquire() as c, c.transaction():
             await send_link(c, uid, email, "reset", b.lang, 1)
+            await note(c, uid, "reset_request", request)
     return {}
 
 
@@ -309,6 +354,7 @@ async def reset(b: Reset, request: Request):
         uid = await use_link(c, b.token, "reset")
         await c.execute("UPDATE users SET pw_hash=$2, email_verified=true WHERE id=$1", uid, pw)
         await c.execute("DELETE FROM sessions WHERE user_id=$1", uid)
+        await note(c, uid, "reset", request)
     return {}
 
 
@@ -322,6 +368,8 @@ async def login(b: Login, request: Request, response: Response):
     try:
         await asyncio.to_thread(ph.verify, u["pw_hash"] if u else DUMMY_HASH, b.password)
     except VerificationError:
+        if u:
+            await note(app.state.db, u["id"], "login_failed", request)
         u = None
     if not u:
         raise fail(401, "bad_credentials")
@@ -332,21 +380,21 @@ async def login(b: Login, request: Request, response: Response):
             async with app.state.db.acquire() as c, c.transaction():
                 await send_link(c, u["id"], email, "verify", u["lang"], 48)
         raise fail(403, "unverified")
-    await start_session(response, u["id"])
+    await start_session(request, response, u["id"])
     return public(await renewed(u))
 
 
 @app.post("/api/logout")
 async def logout(request: Request, response: Response):
     if t := request.cookies.get(COOKIE):
-        await app.state.db.execute("DELETE FROM sessions WHERE token_hash=$1", token_hash(t))
+        if uid := await app.state.db.fetchval("DELETE FROM sessions WHERE token_hash=$1 RETURNING user_id", token_hash(t)):
+            await note(app.state.db, uid, "logout", request)
     response.delete_cookie(COOKIE, path="/", secure=cfg.cookie_secure, httponly=True, samesite="lax")
     return {}
 
 
 @app.get("/api/me")
 async def me(u=Depends(current_user)):
-    await app.state.db.execute("UPDATE users SET last_seen=now() WHERE id=$1", u["id"])
     return public(u)
 
 
@@ -367,10 +415,11 @@ class Rename(BaseModel):
 
 
 @app.post("/api/account/name")
-async def rename(b: Rename, u=Depends(current_user)):
+async def rename(b: Rename, request: Request, u=Depends(current_user)):
     if not b.name.strip():
         raise fail(400, "invalid")
     await app.state.db.execute("UPDATE users SET name=$2 WHERE id=$1", u["id"], b.name.strip())
+    await note(app.state.db, u["id"], "name", request)
     return {}
 
 
@@ -392,14 +441,29 @@ async def change_password(b: NewPassword, request: Request, u=Depends(current_us
         raise fail(403, "wrong_password")
     await app.state.db.execute("UPDATE users SET pw_hash=$2 WHERE id=$1", u["id"], await asyncio.to_thread(ph.hash, b.new))
     await app.state.db.execute("DELETE FROM links WHERE user_id=$1", u["id"])
+    await note(app.state.db, u["id"], "password", request)
     await drop_other_sessions(request, u["id"])
     return {}
 
 
 @app.post("/api/account/logout-others")
 async def logout_others(request: Request, u=Depends(current_user)):
+    await note(app.state.db, u["id"], "sessions_closed", request)
     await drop_other_sessions(request, u["id"])
     return {}
+
+
+async def stop_answers(uid):
+    for r in await app.state.db.fetch("SELECT id FROM conversations WHERE user_id=$1", uid):
+        if task := tasks.get(r["id"]):
+            task.cancel()
+
+
+async def drop_user(uid):
+    await stop_answers(uid)
+    rows = await app.state.db.fetch("SELECT id FROM files WHERE user_id=$1", uid)
+    await app.state.db.execute("DELETE FROM users WHERE id=$1", uid)
+    await drop_files(rows)
 
 
 class DeleteAccount(BaseModel):
@@ -413,9 +477,7 @@ async def delete_account(b: DeleteAccount, response: Response, u=Depends(current
         await asyncio.to_thread(ph.verify, u["pw_hash"], b.password)
     except VerificationError:
         raise fail(403, "wrong_password")
-    rows = await app.state.db.fetch("SELECT id FROM files WHERE user_id=$1", u["id"])
-    await app.state.db.execute("DELETE FROM users WHERE id=$1", u["id"])
-    await drop_files(rows)
+    await drop_user(u["id"])
     response.delete_cookie(COOKIE, path="/")
     return {}
 
@@ -704,6 +766,7 @@ async def generate(uid, conv, msgs, files, think, q: asyncio.Queue):
         if blocked:
             q.put_nowait({"type": "blocked"})
             await db.execute("UPDATE messages SET blocked=true WHERE id=$1", msgs[-1]["id"])
+            await db.execute("INSERT INTO logs(user_id,kind) SELECT id,'filtered' FROM users WHERE id=$1", uid)
         used = [(tokens or {}).get(k) or 0 for k in ("prompt_tokens", "completion_tokens")]
         try:
             if answer or blocked:
@@ -830,20 +893,47 @@ async def office_file(mid: int, n: int, u=Depends(current_user)):
                     headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}"})
 
 
-@app.get("/api/admin/overview")
-async def admin_overview(_=Depends(admin_user)):
+# --- Yönetim --------------------------------------------------------------
+
+@app.get("/api/admin/dashboard")
+async def admin_dashboard(span: Literal["hour", "day", "week"] = "hour", _=Depends(admin_user)):
+    step, points = await admin.history(app.state.db, span)
+    return {"step": step, "fields": admin.FIELDS, "points": points, "now": admin.recent[-1] if admin.recent else None, "totals": admin.totals,
+            "counts": dict(await app.state.db.fetchrow(admin.COUNTS))}
+
+
+@app.get("/api/admin/users")
+async def admin_users(_=Depends(admin_user)):
     await app.state.db.execute(RENEW, None)
-    system, rows = await asyncio.gather(admin.system(cfg.llm_url, cfg.upload_dir), app.state.db.fetch(admin.USERS))
-    plans = {r["id"]: r["tokens"] for r in await app.state.db.fetch("SELECT id,tokens FROM plans")}
-    return {"system": system, "plans": plans, "users": [{**dict(r), "id": str(r["id"]), "running": running.get(r["id"], 0)} for r in rows]}
+    return [{**dict(r), "running": running.get(r["id"], 0)} for r in await app.state.db.fetch(admin.USERS)]
+
+
+@app.get("/api/admin/users/{uid}")
+async def admin_user_detail(uid: UUID, _=Depends(admin_user)):
+    db = app.state.db
+    await db.execute(RENEW, uid)
+    u = await db.fetchrow("SELECT id,email,name,active,is_admin,approved,email_verified,lang,token_balance,plan,renews_at,created_at,last_seen FROM users WHERE id=$1", uid)
+    if not u:
+        raise fail(404, "not_found")
+
+    async def rows(q):
+        return [dict(r) for r in await db.fetch(q, uid)]
+
+    return {**dict(u), **dict(await db.fetchrow(admin.DETAIL, uid)), "storage_limit": cfg.user_storage_mb * 1_000_000, "running": running.get(uid, 0),
+            "daily": await rows(admin.DAILY),
+            "recent": await rows("SELECT at,prompt_tokens,completion_tokens,seconds FROM usage WHERE user_id=$1 ORDER BY at DESC LIMIT 50"),
+            "sessions": await rows("SELECT created_at,expires_at,ip,device FROM sessions WHERE user_id=$1 AND expires_at>now() ORDER BY created_at DESC"),
+            "logs": await rows("SELECT l.id,l.at,l.kind,l.detail,l.ip,l.device,a.name AS actor FROM logs l LEFT JOIN users a ON a.id=l.actor "
+                               "WHERE l.user_id=$1 ORDER BY l.id DESC LIMIT 300")}
 
 
 @app.post("/api/admin/users/{uid}/approve")
-async def admin_approve(uid: UUID, _=Depends(admin_user)):
+async def admin_approve(uid: UUID, a=Depends(admin_user)):
     async with app.state.db.acquire() as c, c.transaction():
-        u = await c.fetchrow("UPDATE users SET approved=true WHERE id=$1 AND NOT approved RETURNING email, lang", uid)
+        u = await approve(c, uid)
         if not u:
             raise fail(404, "not_found")
+        await note(c, uid, "approved", actor=a)
         await queue_mail(c, u["email"], "approved", u["lang"])
     return {}
 
@@ -856,32 +946,20 @@ async def admin_reject(uid: UUID, _=Depends(admin_user)):
     return {}
 
 
+PlanId = Literal["daily", "weekly", "monthly"]
+
+
 class Plan(BaseModel):
-    plan: Literal["daily", "weekly", "monthly"] | None
+    plan: PlanId | None
 
 
 @app.post("/api/admin/users/{uid}/plan")
-async def admin_plan(uid: UUID, b: Plan, _=Depends(admin_user)):
+async def admin_plan(uid: UUID, b: Plan, a=Depends(admin_user)):
     """Paketi hemen başlatır; None üyeyi sınırsız yapar."""
-    if b.plan:
-        done = await app.state.db.fetchval("UPDATE users u SET plan=p.id, token_balance=p.tokens, renews_at=now()+p.period FROM plans p "
-                                           "WHERE u.id=$1 AND p.id=$2 RETURNING 1", uid, b.plan)
-    else:
-        done = await app.state.db.fetchval("UPDATE users SET plan=NULL, token_balance=0, renews_at=NULL WHERE id=$1 RETURNING 1", uid)
-    if not done:
-        raise fail(404, "not_found")
-    return {}
-
-
-class PlanTokens(BaseModel):
-    tokens: int = Field(ge=1, le=1_000_000_000)
-
-
-@app.post("/api/admin/plans/{pid}")
-async def admin_plan_tokens(pid: str, b: PlanTokens, _=Depends(admin_user)):
-    """Yeni miktar, üyelerin bir sonraki yenilemesinde geçerli olur."""
-    if not await app.state.db.fetchval("UPDATE plans SET tokens=$2 WHERE id=$1 RETURNING 1", pid, b.tokens):
-        raise fail(404, "not_found")
+    async with app.state.db.acquire() as c, c.transaction():
+        if not await set_plan(c, uid, b.plan):
+            raise fail(404, "not_found")
+        await note(c, uid, "plan", detail=b.plan or "unlimited", actor=a)
     return {}
 
 
@@ -896,6 +974,7 @@ async def admin_tokens(uid: UUID, b: Grant, a=Depends(admin_user)):
         if left is None:
             raise fail(404, "not_found")
         await c.execute("INSERT INTO token_grants(user_id,amount,granted_by) VALUES($1,$2,$3)", uid, b.amount, a["id"])
+        await note(c, uid, "tokens", detail=b.amount, actor=a)
     return {"tokens": left}
 
 
@@ -904,15 +983,99 @@ class Active(BaseModel):
 
 
 @app.post("/api/admin/users/{uid}/active")
-async def admin_active(uid: UUID, b: Active, _=Depends(admin_user)):
+async def admin_active(uid: UUID, b: Active, a=Depends(admin_user)):
     if not await app.state.db.fetchval("UPDATE users SET active=$2 WHERE id=$1 AND NOT is_admin RETURNING 1", uid, b.active):
         raise fail(404, "not_found")
+    await note(app.state.db, uid, "unblocked" if b.active else "blocked", actor=a)
     if not b.active:
         await app.state.db.execute("DELETE FROM sessions WHERE user_id=$1", uid)
-        for r in await app.state.db.fetch("SELECT id FROM conversations WHERE user_id=$1", uid):
-            if task := tasks.get(r["id"]):
-                task.cancel()
+        await stop_answers(uid)
     return {}
+
+
+@app.post("/api/admin/users/{uid}/logout")
+async def admin_logout(uid: UUID, request: Request, a=Depends(admin_user)):
+    """Üyenin tüm oturumlarını kapatır; yönetici kendi üzerinde yaparsa bu cihaz açık kalır."""
+    if not await app.state.db.fetchval("SELECT 1 FROM users WHERE id=$1", uid):
+        raise fail(404, "not_found")
+    await drop_other_sessions(request, uid)
+    await note(app.state.db, uid, "sessions_closed", actor=a)
+    return {}
+
+
+@app.post("/api/admin/users/{uid}/reset-link")
+async def admin_reset_link(uid: UUID, a=Depends(admin_user)):
+    u = await app.state.db.fetchrow("SELECT email,lang FROM users WHERE id=$1 AND active AND approved", uid)
+    if not u:
+        raise fail(404, "not_found")
+    if not await mail_allowed(u["email"]):
+        raise fail(429, "rate_limited")
+    async with app.state.db.acquire() as c, c.transaction():
+        await send_link(c, uid, u["email"], "reset", u["lang"], 1)
+        await note(c, uid, "reset_request", actor=a)
+    return {}
+
+
+class AdminDelete(BaseModel):
+    email: str
+
+
+@app.post("/api/admin/users/{uid}/delete")
+async def admin_delete(uid: UUID, b: AdminDelete, _=Depends(admin_user)):
+    """Onay için üyenin e-postası yazılır. Yönetici hesapları buradan silinemez."""
+    email = await app.state.db.fetchval("SELECT email FROM users WHERE id=$1 AND NOT is_admin", uid)
+    if not email:
+        raise fail(404, "not_found")
+    if b.email.strip().lower() != email:
+        raise fail(400, "email_mismatch")
+    await drop_user(uid)
+    return {}
+
+
+@app.get("/api/admin/processes")
+async def admin_processes(_=Depends(admin_user)):
+    return await admin.processes()
+
+
+class ServerSettings(BaseModel):
+    registration_open: bool
+    approval_required: bool
+    default_plan: PlanId | None
+    messages_per_hour: int = Field(ge=1, le=2000)
+    concurrent_per_user: int = Field(ge=1, le=10)
+    user_storage_mb: int = Field(ge=10, le=100_000)
+    max_tokens: int = Field(ge=500, le=20_000)
+
+
+class ServerForm(ServerSettings):
+    plans: dict[PlanId, Annotated[int, Field(ge=1, le=1_000_000_000)]]
+
+
+@app.get("/api/admin/server")
+async def admin_server(_=Depends(admin_user)):
+    db = app.state.db
+    return {"settings": {**{k: getattr(cfg, k) for k in ServerSettings.model_fields}, "plans": {r["id"]: r["tokens"] for r in await db.fetch("SELECT id,tokens FROM plans")}},
+            "services": await admin.services(), "disks": admin.disks(), "database": await db.fetchval("SELECT pg_database_size(current_database())"),
+            "model": cfg.model_name, "context": cfg.context_tokens}
+
+
+@app.post("/api/admin/server")
+async def admin_save_server(b: ServerForm, _=Depends(admin_user)):
+    """Hemen geçerli olur. Yeni paket miktarı üyelerin bir sonraki yenilemesinde uygulanır."""
+    values = ServerSettings(**b.model_dump(exclude={"plans"})).model_dump()
+    async with app.state.db.acquire() as c, c.transaction():
+        await c.executemany("INSERT INTO settings VALUES($1,$2) ON CONFLICT (key) DO UPDATE SET value=excluded.value", [(k, json.dumps(v)) for k, v in values.items()])
+        await c.executemany("UPDATE plans SET tokens=$2 WHERE id=$1", list(b.plans.items()))
+    for k, v in values.items():
+        setattr(cfg, k, v)
+    return {}
+
+
+@app.get("/api/admin/cash")
+async def admin_cash(_=Depends(admin_user)):
+    """Ödeme altyapısı bağlanana kadar yalnızca üyelerin paket dağılımı."""
+    return {"plans": {r["plan"] or "unlimited": r["n"] for r in await app.state.db.fetch(
+        "SELECT plan, count(*) AS n FROM users WHERE approved AND NOT is_admin GROUP BY plan")}}
 
 
 @app.get("/api/health")

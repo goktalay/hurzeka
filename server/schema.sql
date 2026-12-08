@@ -114,3 +114,28 @@ CREATE TABLE IF NOT EXISTS events (
   at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS events_key ON events (key, at);
+
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT now();
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS ip text NOT NULL DEFAULT '';
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS device text NOT NULL DEFAULT '';
+-- Üye kayıtları: giriş, parola, üyelik işlemleri. Mesaj içeriği tutmaz, 90 gün sonra silinir.
+CREATE TABLE IF NOT EXISTS logs (
+  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  user_id uuid NOT NULL REFERENCES users ON DELETE CASCADE,
+  at timestamptz NOT NULL DEFAULT now(),
+  kind text NOT NULL,
+  detail text NOT NULL DEFAULT '',
+  ip text NOT NULL DEFAULT '',
+  device text NOT NULL DEFAULT '',
+  actor uuid REFERENCES users ON DELETE SET NULL
+);
+CREATE INDEX IF NOT EXISTS logs_user ON logs (user_id, id DESC);
+CREATE TABLE IF NOT EXISTS metrics (
+  at timestamptz NOT NULL DEFAULT now(),
+  gpu real, vram real, temp real, power real, cpu real, ram real, speed real, running real
+);
+CREATE INDEX IF NOT EXISTS metrics_at ON metrics (at);
+CREATE TABLE IF NOT EXISTS settings (
+  key text PRIMARY KEY,
+  value jsonb NOT NULL
+);

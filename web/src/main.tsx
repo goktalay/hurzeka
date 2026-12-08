@@ -55,7 +55,7 @@ function App() {
     <Route path="/parola-yenile" element={<Reset />} />
     <Route path="/sohbet/:id?" element={<Guarded><ChatPage /></Guarded>} />
     <Route path="/ayarlar" element={<Guarded><SettingsPage /></Guarded>} />
-    <Route path="/yonetim" element={<Guarded><AdminPage /></Guarded>} />
+    <Route path="/yonetim/*" element={<Guarded><AdminPage /></Guarded>} />
     <Route path="/sartlar" element={<Legal doc="terms" />} />
     <Route path="/gizlilik" element={<Legal doc="privacy" />} />
     <Route path="*" element={<Navigate to="/" replace />} />
