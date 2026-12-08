@@ -1,0 +1,34 @@
+[Unit]
+Description=Hurzeka internet aramasi
+After=network-online.target hurzeka-searxng.service
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+User=hurzeka-search
+WorkingDirectory=/opt/hurzeka
+Environment=HOME=/tmp
+# Istege bagli: BRAVE_KEY=... varsa SearXNG yerine Brave kullanilir.
+EnvironmentFile=-/etc/hurzeka-search.env
+ExecStart=/opt/hurzeka/.venv/bin/uvicorn server.searcher:app --host 127.0.0.1 --port 8003 --no-access-log --no-proxy-headers
+Restart=always
+RestartSec=10
+MemoryMax=2G
+TasksMax=200
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+CapabilityBoundingSet=
+InaccessiblePaths=/nvme0n1-disk -/run/postgresql
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+# Ozel aglar ve bulut ust veri adresi kapali. Yerel adresler kodda engellenir.
+IPAddressDeny=10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16 100.64.0.0/10 fc00::/7 fe80::/10
+
+[Install]
+WantedBy=multi-user.target

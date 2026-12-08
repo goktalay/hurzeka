@@ -8,7 +8,9 @@ from pathlib import Path
 from markdown_it import MarkdownIt
 
 # Yanıttaki dosya bloğu:  :::dosya rapor.docx\n ... \n:::
-BLOCK = re.compile(r"^:::dosya[ \t]+([^\n]+?\.(docx|pptx|xlsx|pdf))[ \t]*\n(.*?)\n:::[ \t]*$", re.M | re.S | re.I)
+TEXT = ("txt|md|csv|tsv|json|xml|html|htm|css|scss|js|mjs|ts|tsx|jsx|vue|svelte|py|java|kt|swift|c|h|cpp|hpp|cs|go|rs|php|rb|pl|lua|r|sql|sh|bat|ps1|yaml|yml|toml|ini|cfg|conf|env|"
+        "properties|gradle|log|tex|svg|srt|vtt|ino|scad|gcode")
+BLOCK = re.compile(rf"^:::dosya[ \t]+([^\n]+?\.(docx|pptx|xlsx|pdf|{TEXT}))[ \t]*\n(.*?)\n:::[ \t]*$", re.M | re.S | re.I)
 MIME = {
     "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
@@ -23,6 +25,8 @@ Uzantı docx, pptx, xlsx veya pdf olabilir. Bloğu kod çitine alma, içinde HTM
 - docx/pdf: "# " belge başlığı, "## " bölümler, paragraflar, listeler ve tablolar.
 - pptx: ilk slayt "# Sunum başlığı" ve altında tek satır alt başlık. Sonraki her slayt "## Slayt başlığı" ile başlar; altında en çok 6 kısa madde ya da bir tablo. Konuşmacı notu için "Not: ..." satırı.
 - xlsx: her sayfa için "## Sayfa adı" ve altında bir Markdown tablosu. Sayıları birimsiz ve binlik ayırıcısız, ondalığı noktayla yaz (1250.50). Hesaplanan hücrelere İngilizce işlev adlı formül yaz (=SUM(B2:B9)); başlık satırı 1. satırdır.
+- txt, csv, json, html, css, js, py gibi metin ve kod dosyaları: dosyanın içeriğini olduğu gibi yaz, Markdown ve kod çiti ekleme. Kullanıcı dosya istemedikçe kodu normal kod bloğunda göster.
+- Kullanıcı yüklediği arşivdeki (zip, rar...) dosyaları değiştirmeni isterse her değişen dosya için ayrı blok yaz ve ad olarak arşivdeki yolu aynen kullan (proje/ana.py). Değişmeyenleri yazma; sistem hepsini yeni bir zip olarak sunar.
 Dosya istenmediyse bu bloğu kullanma. Düzeltme istenirse dosyanın tamamını yeniden yaz. Blok dışında yalnızca bir iki cümlelik açıklama yap."""
 md = MarkdownIt("commonmark").enable(["table", "strikethrough"])
 ILLEGAL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f￾￿]")
@@ -294,5 +298,7 @@ def soffice(data, ext, to):
 
 
 def build(ext, src):
+    if ext not in MIME:
+        return (src + "\n").encode()
     if ext == "pdf": return soffice(docx(src), "docx", "pdf")
     return {"docx": docx, "pptx": pptx, "xlsx": xlsx}[ext](src)

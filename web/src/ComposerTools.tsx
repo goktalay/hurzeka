@@ -16,6 +16,8 @@ const KINDS: { key: Key; accept: string; d: string; camera?: boolean; faces?: bo
   { key: "pickExcel", need: "documents", accept: ".xlsx,.xlsm,.xls,.ods,.csv", d: "M4 5h16v14H4zM4 10h16M4 14.5h16M10 5v14" },
   { key: "pickSlides", need: "documents", accept: ".pptx,.ppt,.odp", d: "M3.5 5h17M5 5v10.5h14V5M12 15.5V20M9 20h6" },
   { key: "pickText", need: "documents", accept: ".txt,.md,.json,.xml,.html,.css,.js,.ts,.tsx,.py,.java,.c,.cpp,.cs,.go,.rs,.php,.rb,.sql,.sh,.yaml,.yml,.log,.epub,text/*", d: "M8.5 8L4.5 12l4 4M15.5 8l4 4-4 4" },
+  { key: "pickArchive", need: "archive", accept: ".zip,.rar,.7z,.tar,.gz,.tgz,.bz2,.tbz2,.xz,.txz,.zst,.cab,.iso", d: "M5 4h14v16H5zM12 4v2M12 8v2M12 12v1M10.5 14h3v3h-3z" },
+  { key: "pickModel", need: "model", accept: ".stl,.obj,.ply,.off,.3mf,.glb,.gltf,.step,.stp,.iges,.igs", d: "M12 3.5l7.5 4.2v8.6L12 20.5l-7.5-4.2V7.7zM4.5 7.7L12 12l7.5-4.3M12 12v8.5" },
   { key: "pickAny", accept: "", d: "M6 12h.01M12 12h.01M18 12h.01" },
 ];
 const touch = matchMedia("(pointer: coarse)").matches;

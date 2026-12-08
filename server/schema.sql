@@ -46,7 +46,7 @@ CREATE TABLE IF NOT EXISTS plans (
   period interval NOT NULL,
   tokens bigint NOT NULL
 );
-INSERT INTO plans VALUES ('daily','1 day',100000), ('weekly','7 days',500000), ('monthly','1 month',2000000) ON CONFLICT DO NOTHING;
+INSERT INTO plans(id,period,tokens) VALUES ('daily','1 day',100000), ('weekly','7 days',500000), ('monthly','1 month',2000000) ON CONFLICT DO NOTHING;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS plan text REFERENCES plans;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS renews_at timestamptz;
 ALTER TABLE users ALTER COLUMN token_balance SET DEFAULT 0;
@@ -156,4 +156,19 @@ CREATE INDEX IF NOT EXISTS usage_conv ON usage (conversation_id);
 -- Video ve ses arka planda işlenir.
 ALTER TABLE files ADD COLUMN IF NOT EXISTS state text NOT NULL DEFAULT 'ready';
 ALTER TABLE files DROP CONSTRAINT IF EXISTS files_kind_check;
-ALTER TABLE files ADD CONSTRAINT files_kind_check CHECK (kind IN ('image','document','media'));
+ALTER TABLE files ADD CONSTRAINT files_kind_check CHECK (kind IN ('image','document','media','archive','model'));
+
+-- Arşivin içindekiler ve 3B modelin ölçüleri; yanıtın internet kaynakları.
+ALTER TABLE files ADD COLUMN IF NOT EXISTS meta jsonb NOT NULL DEFAULT '{}';
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS sources jsonb NOT NULL DEFAULT '[]';
+ALTER TABLE plans ALTER COLUMN features SET DEFAULT '{think,documents,images,office,voice,media,faces,archive,model,search}';
+-- Yeni özellikler var olan paketlere bir kez eklenir; sonra panelden kapatılabilir.
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM settings WHERE key='added_tools') THEN
+    UPDATE plans SET features=ARRAY(SELECT DISTINCT unnest(features||'{archive,model,search}'::text[]));
+    UPDATE settings SET value=value||'["archive","model","search"]'::jsonb WHERE key='free_features';
+    INSERT INTO settings VALUES ('added_tools','true');
+  END IF;
+END $$;
+-- Arama motoruna giden sorgu sayısı, aylık sınır için. Kimin ne aradığı yazılmaz.
+CREATE TABLE IF NOT EXISTS search_usage (month date PRIMARY KEY, n int NOT NULL);

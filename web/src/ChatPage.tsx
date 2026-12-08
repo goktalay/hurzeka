@@ -4,10 +4,12 @@ import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import rehypeHighlight from "rehype-highlight";
 import remarkGfm from "remark-gfm";
 import Composer from "./ComposerTools";
+import FileDialog from "./FileDialog";
 import Drawer, { type Tab } from "./Drawer";
 import SettingsDialog, { type Section } from "./SettingsDialog";
+import { Thinking } from "./Thinking";
 import UserMenu from "./UserMenu";
-import { api, chat, codeOf, download, OFFICE, type Conf, type FileInfo, type Msg, upload } from "./api";
+import { api, chat, codeOf, download, OFFICE, type Conf, type FileInfo, type Msg, type Source, upload } from "./api";
 import { usePrefs, type Key } from "./i18n";
 import { Logo, useSession } from "./main";
 
@@ -24,13 +26,22 @@ function grouped(convs: Conv[]) {
 }
 type Pending = { key: number; name: string; size: number; sent: number; stop: AbortController; info?: FileInfo; work?: FileInfo };
 type Hit = { id: string; title: string; at: string; message: number | null; role: string | null; file: string | null; before: string; match: string; after: string };
-const MEDIA = /\.(mp4|mov|m4v|webm|mkv|avi|3gp|mpe?g|wmv|mp3|m4a|wav|og[ga]|opus|aac|flac|wma|amr)$/i;
+const MEDIA = /\.(mp4|mov|m4v|webm|mkv|avi|3gp|mpe?g|wmv|mp3|m4a|wav|og[ga]|opus|aac|flac|wma|amr|zip|rar|7z|tar|gz|tgz|t?bz2|t?xz|zst|cab|iso|stl|obj|ply|off|3mf|glb|gltf|step|stp|iges|igs)$/i;
 let seq = 0;
 const Icon = ({ d }: { d: string }) => <svg viewBox="0 0 24 24" aria-hidden="true"><path d={d} /></svg>;
 
 // Modelin yazdığı uzak görseller yüklenmez: adres üzerinden veri sızdırılabilir.
-const Answer = memo(({ text }: { text: string }) => <div className="md"><Markdown remarkPlugins={[remarkGfm]} rehypePlugins={[[rehypeHighlight, { detect: false }]]} components={{
-  img: ({ alt }) => <em>{alt}</em>, a: ({ href, children }) => <a href={href} target="_blank" rel="noopener noreferrer nofollow">{children}</a>,
+type Mark = { type: string; value?: string; url?: string; title?: string; children?: Mark[] };
+/** Metindeki [1] gibi numaraları kaynağın bağlantısına çevirir; kod içindekilere dokunmaz. */
+const cite = (sources: Source[]) => () => (tree: Mark) => {
+  const walk = (n: Mark) => { if (n.type === "link" || !n.children) return; n.children = n.children.flatMap(c => {
+    if (c.type !== "text") { walk(c); return [c]; }
+    return c.value!.split(/(\[\d{1,2}\])/).filter(Boolean).map(v => { const s = /^\[\d+\]$/.test(v) ? sources[+v.slice(1, -1) - 1] : undefined; return s ? { type: "link", url: s.url, title: s.title, children: [{ type: "text", value: v.slice(1, -1) }] } : { type: "text", value: v }; });
+  }); }; walk(tree);
+};
+const NONE: Source[] = [];
+const Answer = memo(({ text, sources = NONE }: { text: string; sources?: Source[] }) => <div className={"md" + (sources.length ? " cited" : "")}><Markdown remarkPlugins={sources.length ? [remarkGfm, cite(sources)] : [remarkGfm]} rehypePlugins={[[rehypeHighlight, { detect: false }]]} components={{
+  img: ({ alt }) => <em>{alt}</em>, a: ({ href, title, children }) => <a href={href} title={title} className={title && /^\d+$/.test(String(children)) ? "cite" : undefined} target="_blank" rel="noopener noreferrer nofollow">{children}</a>,
   table: ({ children }) => <div className="scroll"><table>{children}</table></div>,
 }}>{text}</Markdown></div>);
 
@@ -38,18 +49,34 @@ function OfficeCard({ name, body, closed, live, id, n }: { name: string; body: s
   const { t, err } = usePrefs(); const [busy, setBusy] = useState(false), [error, setError] = useState("");
   async function get() { setBusy(true); setError(""); try { await download(`/messages/${id}/files/${n}`, name); } catch (e) { setError(codeOf(e)); } setBusy(false); }
   return <div className="office"><div><strong>{name}</strong>{closed && id ? <button className="btn" disabled={busy} onClick={get}>{t(busy ? "building" : "download")}</button> : <span className="small">{t(live || closed ? "preparing" : "unfinished")}</span>}</div>
-    {error && <p className="error" role="alert">{err(error)}</p>}<details><summary>{t("preview")}</summary><Answer text={body} /></details></div>;
+    {error && <p className="error" role="alert">{err(error)}</p>}<details><summary>{t("preview")}</summary>{/\.(docx|pptx|xlsx|pdf)$/i.test(name) ? <Answer text={body} /> : <pre className="raw">{body}</pre>}</details></div>;
 }
 /** Yanıttaki dosya bloklarını indirilebilir kartlara çevirir. */
-function Reply({ m, live }: { m: Msg; live: boolean }) {
-  const out = []; let at = 0, n = 0;
+function Reply({ m, live, arc }: { m: Msg; live: boolean; arc?: FileInfo }) {
+  const out = []; let at = 0, n = 0, whole = 0;
   for (const f of m.content.matchAll(OFFICE)) {
-    const before = m.content.slice(at, f.index).trim(); if (before) out.push(<Answer key={"t" + at} text={before} />);
-    const closed = /\n:::[ \t]*$/.test(f[0]);
+    const before = m.content.slice(at, f.index).trim(); if (before) out.push(<Answer key={"t" + at} text={before} sources={m.sources} />);
+    const closed = /\n:::[ \t]*$/.test(f[0]); if (closed) whole++;
     out.push(<OfficeCard key={"f" + n} name={f[1].trim()} body={f[2]} closed={closed} live={live} id={m.id} n={n} />); n++; at = f.index + f[0].length;
   }
-  const rest = m.content.slice(at).trim(); if (rest) out.push(<Answer key={"t" + at} text={rest} />);
-  return <>{out}</>;
+  const rest = m.content.slice(at).trim(); if (rest) out.push(<Answer key={"t" + at} text={rest} sources={m.sources} />);
+  return <>{out}{!live && m.id && (whole > 1 || (!!whole && arc)) && <Zip id={m.id} arc={arc} />}</>;
+}
+/** Yanıttaki dosyalar tek zip; sohbette arşiv varsa onun değişmeyen dosyalarıyla birlikte. */
+function Zip({ id, arc }: { id: number; arc?: FileInfo }) {
+  const { t, err } = usePrefs(), [busy, setBusy] = useState(false), [error, setError] = useState("");
+  async function get(a?: FileInfo) { setBusy(true); setError(""); try { await download(`/messages/${id}/zip${a ? "?archive_id=" + a.id : ""}`, a ? a.name.replace(/\.[^.]+$/, "") + "-yeni.zip" : "dosyalar.zip"); } catch (e) { setError(codeOf(e)); } setBusy(false); }
+  return <div className="zip">{arc && <button className="btn primary" disabled={busy} onClick={() => void get(arc)}>{t("zipMerged").replace("{name}", arc.name)}</button>}<button className="btn" disabled={busy} onClick={() => void get()}>{t("zipOnly")}</button>{error && <p className="error" role="alert">{err(error)}</p>}</div>;
+}
+
+/** Arama adımları: yanıt hazırlanırken ne arandığı ve hangi sitelerin okunduğu. */
+function Steps({ m }: { m: Msg }) {
+  const { t } = usePrefs();
+  return <ul className="steps" aria-live="polite">{m.steps!.map((s, i) => <li key={i} className={s.step}><Icon d={s.step === "search" ? "M11 5a6 6 0 1 0 0 12 6 6 0 0 0 0-12M15.5 15.5 20 20" : s.step === "read" ? "M5 5h6l1 1 1-1h6v13h-6l-1 1-1-1H5zM12 6v13" : s.step === "repo" ? "M12 4v11M7.5 11l4.5 4.5 4.5-4.5M5 19.5h14" : "M12 7v6M12 16.5h.01M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17"} /><span>{t(`s_${s.step}`)}{!!s.items.length && ": " + s.items.join(", ")}</span></li>)}</ul>;
+}
+function Sources({ list }: { list: Source[] }) {
+  const { t } = usePrefs(), host = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch { return u; } };
+  return <details className="sources"><summary>{t("sources")} ({list.length})</summary><ol>{list.map(s => <li key={s.url}><a href={s.url} target="_blank" rel="noopener noreferrer nofollow">{s.title}</a> <small>{host(s.url)}</small></li>)}</ol></details>;
 }
 
 /** Modelin düşüncesi: yanıttan ayrı stilde, tek tek açılıp kapanabilir. */
@@ -57,7 +84,7 @@ function Thoughts({ m, live }: { m: Msg; live: boolean }) {
   const { t, lang } = usePrefs(); const [open, setOpen] = useState<boolean | null>(null), box = useRef<HTMLDivElement>(null);
   const on = open ?? live; // düşünürken açık, yanıt başlayınca kendiliğinden kapanır; kullanıcının seçimi önceliklidir
   useEffect(() => { if (live && box.current) box.current.scrollTop = box.current.scrollHeight; }, [m.reasoning, live]);
-  return <div className={"thoughts" + (live ? " live" : "")}><button aria-expanded={on} onClick={() => setOpen(!on)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M8.5 14.5a6 6 0 1 1 7 0V16h-7z" /></svg>{live ? t("thoughtLive") : t("thoughtFor").replace("{n}", Math.max(1, Math.round(m.think_seconds ?? 0)).toLocaleString(lang))}<svg className="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></button>
+  return <div className={"thoughts" + (live ? " live" : "")}><button aria-expanded={on} onClick={() => setOpen(!on)}>{live ? <Thinking label={t("thoughtLive")} /> : <><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M8.5 14.5a6 6 0 1 1 7 0V16h-7z" /></svg>{t("thoughtFor").replace("{n}", Math.max(1, Math.round(m.think_seconds ?? 0)).toLocaleString(lang))}</>}<svg className="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></button>
     {on && <div ref={box}>{m.reasoning}</div>}</div>;
 }
 
@@ -67,7 +94,7 @@ function Copy({ text }: { text: string }) {
 }
 
 export default function ChatPage() {
-  const { t, err, lang, think, thoughts, setThink } = usePrefs(), { user, setUser } = useSession(), nav = useNavigate(), { id } = useParams();
+  const { t, err, lang, think, search, thoughts, setThink, setSearch } = usePrefs(), { user, setUser } = useSession(), nav = useNavigate(), { id } = useParams();
   const [convs, setConvs] = useState<Conv[]>([]), [msgs, setMsgs] = useState<Msg[]>([]), [text, setText] = useState("");
   const [pending, setPending] = useState<Pending[]>([]), [busy, setBusy] = useState(false);
   const [error, setError] = useState(""), [side, setSide] = useState(false), [drag, setDrag] = useState(false);
@@ -78,6 +105,7 @@ export default function ChatPage() {
   const settings = (s: Section | null) => { setSide(false); setParams(p => { if (s) p.set("ayar", s); else p.delete("ayar"); return p; }, { replace: !s || !!ayar }); };
   const [conf, setConf] = useState<Conf>(EMPTY), [context, setContext] = useState(98304), [saved, setSaved] = useState(false);
   const confNow = useRef(conf), unsaved = useRef<{ id: string; conf: Conf }>(null), timer = useRef(0);
+  const [opened, setOpened] = useState<FileInfo | null>(null);
   const uploading = pending.some(p => !p.info);
 
   const problem = (e: unknown) => { const c = codeOf(e); if (c === "unauthorized") setUser(null); else setError(c); };
@@ -120,12 +148,21 @@ export default function ChatPage() {
   async function add(files: File[], faces = false) {
     setError("");
     if (pending.length + files.length > 6) return setError("too_many_files");
-    await Promise.all(files.map(async f => {
-      const key = ++seq, stop = new AbortController(); setPending(p => [...p, { key, name: f.name, size: f.size, sent: 0, stop }]);
+    await Promise.all(files.map(f => track(f.name, f.size, 0, (signal, on) => {
+      const big = MEDIA.test(f.name); if (f.size > (big ? 95e6 : 25e6)) throw big ? "media_too_large" : "file_too_large";
+      const fd = new FormData(); fd.append("file", f); if (faces) fd.append("faces", "true");
+      return upload<FileInfo>("/files", fd, signal, on);
+    })));
+  }
+  /** Arşivdeki bir dosyayı ayrı ek olarak ekler. */
+  function attach(f: FileInfo, n: number, e: { name: string; size: number }) {
+    setError(""); if (pending.length >= 6) return setError("too_many_files");
+    void track(e.name.split("/").pop()!, e.size, 1, () => api<FileInfo>(`/files/${f.id}/entries/${n}`, "POST"));
+  }
+  async function track(name: string, size: number, sent: number, start: (signal: AbortSignal, on: (sent: number) => void) => Promise<FileInfo>) {
+      const key = ++seq, stop = new AbortController(); setPending(p => [...p, { key, name, size, sent, stop }]);
       try {
-        const media = MEDIA.test(f.name); if (f.size > (media ? 95e6 : 25e6)) throw media ? "media_too_large" : "file_too_large";
-        const fd = new FormData(); fd.append("file", f); if (faces) fd.append("faces", "true");
-        let info = await upload<FileInfo>("/files", fd, stop.signal, sent => setPending(p => p.map(x => (x.key === key ? { ...x, sent } : x))));
+        let info = await start(stop.signal, sent => setPending(p => p.map(x => (x.key === key ? { ...x, sent } : x))));
         while (info.state === "working") { // video ve ses arka planda işlenir
           const now = info; setPending(p => p.map(x => (x.key === key ? { ...x, work: now } : x)));
           await new Promise(r => setTimeout(r, 1500));
@@ -136,7 +173,6 @@ export default function ChatPage() {
         if (dropped.current.has(key)) { void api("/files/" + info.id, "DELETE").catch(() => {}); return; }
         setPending(p => p.map(x => (x.key === key ? { ...x, info } : x)));
       } catch (e) { setPending(p => p.filter(x => x.key !== key)); if (!dropped.current.has(key)) problem(e); }
-    }));
   }
   /** accept: onay bekleyen son soruyu, üye sorumluluğu kabul edince yanıtlatır. */
   async function send(e?: FormEvent, accept = false) {
@@ -150,7 +186,7 @@ export default function ChatPage() {
     let started = false; const first = confNow.current;
     try {
       await flush();
-      await chat({ conversation_id: id ?? null, text: body, file_ids: files.map(f => f.id), think, accept, ...(!id && { settings: { ...first, title: null } }) }, ctl.signal, ev => {
+      await chat({ conversation_id: id ?? null, text: body, file_ids: files.map(f => f.id), think, search, accept, ...(!id && { settings: { ...first, title: null } }) }, ctl.signal, ev => {
         if (ctl.signal.aborted) return;
         if (ev.type === "start") {
           started = true;
@@ -163,6 +199,9 @@ export default function ChatPage() {
         else if (ev.type === "blocked") last(m => ({ ...m, thinking: false, content: "", reasoning: "", blocked: true }));
         else if (ev.type === "confirm") last(m => ({ ...m, thinking: false, confirm: true }));
         else if (ev.type === "think") last(m => ({ ...m, reasoning: (m.reasoning ?? "") + ev.text }));
+        else if (ev.type === "search") last(m => ({ ...m, steps: [...(m.steps ?? []), { step: ev.step, items: ev.items }] }));
+        else if (ev.type === "file") setMsgs(m => m.map((x, i) => (i === m.length - 2 ? { ...x, files: [...(x.files ?? []), ev.file] } : x)));
+        else if (ev.type === "sources") last(m => ({ ...m, sources: ev.sources }));
         else if (ev.type === "saved") last(m => ({ ...m, id: ev.id, think_seconds: ev.seconds, tokens_in: ev.tokens_in, tokens_out: ev.tokens_out }));
         else if (ev.type === "balance") setUser({ ...user!, tokens: ev.tokens });
         else if (ev.type === "length") last(m => ({ ...m, note: "length" }));
@@ -181,7 +220,7 @@ export default function ChatPage() {
   function status(p: Pending) {
     const pct = (v: number) => (Math.floor(v * 100) / 100).toLocaleString(lang, { style: "percent" }), mb = (v: number) => (v / 1e6).toLocaleString(lang, { maximumFractionDigits: 1, minimumFractionDigits: 1 });
     if (p.sent < 1) return { text: `${t("uploading")} ${pct(p.sent)}` + (p.size > 1e6 ? ` (${mb(p.sent * p.size)} / ${mb(p.size)} MB)` : ""), value: p.sent };
-    return p.work ? { text: `${t("working")} ${pct(p.work.progress)}`, value: p.work.progress } : { text: t("reading"), value: undefined };
+    return p.work?.kind === "media" ? { text: `${t("working")} ${pct(p.work.progress)}`, value: p.work.progress } : { text: t("reading"), value: undefined };
   }
   function unpick(p: Pending) { dropped.current.add(p.key); p.stop.abort(); const f = p.info ?? p.work; if (f) void api("/files/" + f.id, "DELETE").catch(() => {}); setPending(x => x.filter(y => y !== p && y.key !== p.key)); }
   async function remove(c: Conv) {
@@ -208,24 +247,27 @@ export default function ChatPage() {
       <div className="list" ref={list} onScroll={e => { const l = e.currentTarget; stick.current = l.scrollHeight - l.scrollTop - l.clientHeight < 60; }}>
         {!msgs.length && !id ? <div className="empty"><img src="/hurzeka.svg" alt="" width="84" height="84" /><h1>{t("hello").replace("{name}", user?.name ?? "")}</h1><p>{t("emptyHint")}</p><div className="starters">{STARTERS.map(k => <button key={k} onClick={() => { setText(t(k) + " "); box.current?.focus(); }}>{t(k)}</button>)}</div></div>
           : <div className="col" aria-live="polite" aria-busy={busy}>{msgs.map((m, i) => <article key={i} className={m.role}>
-            {!!m.files?.length && <div className="files">{m.files.map(f => f.kind === "image" ? <img key={f.id} src={"/api/files/" + f.id} alt={f.name} /> : <span className="chip" key={f.id}>{f.name}{f.truncated && ` (${t("fileCut")})`}</span>)}</div>}
+            {!!m.files?.length && <div className="files">{m.files.map(f => f.kind === "image" ? <img key={f.id} src={"/api/files/" + f.id} alt={f.name} /> : f.kind === "archive" || f.kind === "model" ? <button type="button" className={"chip open " + f.kind} key={f.id} onClick={() => setOpened(f)}>{f.kind === "model" && <img src={"/api/files/" + f.id} alt="" />}<span>{f.name}<small>{f.kind === "model" ? t("open3d") : t("openArchive").replace("{n}", String(f.meta.entries ?? 0))}</small></span></button> : <span className="chip" key={f.id}>{f.name}{f.truncated && ` (${t("fileCut")})`}</span>)}</div>}
             {m.role === "user" ? m.content && <div className="bubble">{m.content}</div> : <>
+              {!!m.steps?.length && <Steps m={m} />}
               {m.reasoning && thoughts && <Thoughts m={m} live={!!m.thinking} />}
-              {m.thinking && !(m.reasoning && thoughts) && <p className="wait"><i />{t(m.reasoning ? "thoughtLive" : "thinking")}</p>}
-              {m.blocked ? <p className="notice">{t("blocked")}</p> : m.confirm ? <div className="notice consent"><strong>{t("confirmTitle")}</strong><p>{t("confirmBody")}</p>{i === msgs.length - 1 && <button type="button" className="btn primary" disabled={busy} onClick={() => void send(undefined, true)}>{t("confirmYes")}</button>}</div> : m.content && <Reply m={m} live={busy && i === msgs.length - 1} />}
+              {m.thinking && !(m.reasoning && thoughts) && <p className="wait"><Thinking label={t(m.reasoning ? "thoughtLive" : m.steps?.length && !m.sources && !m.content && m.steps[m.steps.length - 1].step !== "failed" ? (m.steps[m.steps.length - 1].step === "search" ? "searching" : m.steps[m.steps.length - 1].step === "repo" ? "gettingRepo" : "readingPages") : "thinking")} /></p>}
+              {m.blocked ? <p className="notice">{t("blocked")}</p> : m.confirm ? <div className="notice consent"><strong>{t("confirmTitle")}</strong><p>{t("confirmBody")}</p>{i === msgs.length - 1 && <button type="button" className="btn primary" disabled={busy} onClick={() => void send(undefined, true)}>{t("confirmYes")}</button>}</div> : m.content && <Reply m={m} live={busy && i === msgs.length - 1} arc={msgs.slice(0, i).flatMap(x => x.files ?? []).filter(f => f.kind === "archive").pop()} />}
+              {!!m.sources?.length && !!m.content && !m.blocked && <Sources list={m.sources} />}
               {m.error && <p className="error">{err(m.error)}</p>}{m.note && <p className="notice">{t("cut")}</p>}
               {m.content && !(busy && i === msgs.length - 1) && <Copy text={m.content} />}</>}
           </article>)}</div>}
       </div>
       <form className={"composer" + (drag ? " drag" : "")} onSubmit={send}>
         {error && <p className="error" role="alert">{err(error)}</p>}
-        {!!pending.length && <div className="files">{pending.map(p => <span className="chip" key={p.key}>{p.info?.kind === "image" && <img src={"/api/files/" + p.info.id} alt="" />}{p.info ? p.name + (p.info.truncated ? ` (${t("fileCut")})` : "") : <span className="load"><span>{p.name}</span><small>{status(p).text}</small><progress value={status(p).value} aria-label={`${p.name}: ${status(p).text}`} /></span>}{<button type="button" onClick={() => unpick(p)} aria-label={t("removeFile") + ": " + p.name}><Icon d="M7 7l10 10M17 7 7 17" /></button>}</span>)}</div>}
+        {!!pending.length && <div className="files">{pending.map(p => <span className="chip" key={p.key}>{p.info?.kind === "image" && <img src={"/api/files/" + p.info.id} alt="" />}{p.info && (p.info.kind === "archive" || p.info.kind === "model") ? <button type="button" className="name" onClick={() => setOpened(p.info!)}>{p.name}</button> : p.info ? p.name + (p.info.truncated ? ` (${t("fileCut")})` : "") : <span className="load"><span>{p.name}</span><small>{status(p).text}</small><progress value={status(p).value} aria-label={`${p.name}: ${status(p).text}`} /></span>}{<button type="button" onClick={() => unpick(p)} aria-label={t("removeFile") + ": " + p.name}><Icon d="M7 7l10 10M17 7 7 17" /></button>}</span>)}</div>}
         <textarea ref={box} rows={1} value={text} maxLength={60000} placeholder={t("placeholder")} aria-label={t("placeholder")} autoFocus={matchMedia("(pointer: fine)").matches} onChange={e => setText(e.target.value)}
           onPaste={e => { if (e.clipboardData.files.length) { e.preventDefault(); void add([...e.clipboardData.files]); } }}
           onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && matchMedia("(pointer: fine)").matches) { e.preventDefault(); void send(); } }} />
         <div className="tools">
           <Composer onFiles={(f, faces) => void add(f, faces)} onError={problem} onText={x => { setText(v => (v.trim() ? v.trimEnd() + " " : "") + x); box.current?.focus(); }} />
           {user?.features.includes("think") && <button type="button" className={"toggle" + (think ? " on" : "")} aria-pressed={think} title={t("thinkHint")} onClick={() => setThink(!think)}>{t("think")}</button>}
+          {user?.features.includes("search") && <button type="button" className={"toggle" + (search ? " on" : "")} aria-pressed={search} title={t("searchHint")} onClick={() => setSearch(!search)} aria-label={t("search")}><span className="long">{t("search")}</span><span className="short">{t("searchShort")}</span></button>}
           {busy ? <button type="button" className="send" onClick={stop} aria-label={t("stop")} title={t("stop")}><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7.5" y="7.5" width="9" height="9" rx="1.5" fill="currentColor" /></svg></button>
             : <button className="send" disabled={uploading || (!text.trim() && !pending.length)} aria-label={t("send")} title={t("send")}><Icon d="M12 19V5M6 11l6-6 6 6" /></button>}
         </div>
@@ -233,6 +275,7 @@ export default function ChatPage() {
       <p className="disclaimer">{t("disclaimer")}{user?.tokens != null && <> <button onClick={() => showPanel(true, "tokens")}>{t("tokensShort").replace("{n}", user.tokens.toLocaleString(lang))}</button></>}</p>
     </main>
     {panel && <><div className="shade-r" onClick={() => showPanel(false)} /><Drawer msgs={msgs} busy={busy} conf={conf} context={context} isNew={!id} saved={saved} tab={tab} setTab={setTab} onConf={changeConf} onFlush={() => void flush()} onJump={jump} onClose={() => showPanel(false)} onDelete={() => current && void remove(current)} /></>}
+    {opened && <FileDialog key={opened.id} f={opened} onAttach={(n, e) => attach(opened, n, e)} onClose={() => setOpened(null)} />}
     {ayar && <SettingsDialog section={["genel", "kullanim", "guvenlik", "hesap"].includes(ayar) ? ayar : "genel"} onSection={settings} onClose={() => settings(null)} />}
   </div>;
 }

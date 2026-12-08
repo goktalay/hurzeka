@@ -10,12 +10,15 @@ import sys
 import zipfile
 from pathlib import Path
 
+from . import archive, model3d
+
 MAX_TEXT = 400_000
 MAX_SCAN_PAGES = 8
 IMAGES = {"png", "jpg", "jpeg", "webp", "gif", "bmp", "tif", "tiff", "heic", "heif", "avif"}
 MEDIA = {"mp4", "mov", "m4v", "webm", "mkv", "avi", "3gp", "mpg", "mpeg", "wmv", "mp3", "m4a", "wav", "ogg", "oga", "opus", "aac", "flac", "wma", "amr"}
 MAX_FRAMES = 10
 SAFE = ["-protocol_whitelist", "file,pipe", "-format_whitelist", "matroska,webm,mov,mp4,m4a,3gp,avi,mpeg,mpegts,asf,ogg,wav,mp3,flac,aac,amr"]
+SLOW = MEDIA | archive.KINDS | model3d.KINDS  # arka planda işlenir
 OFFICE_OLD = {"doc", "xls", "ppt", "odt", "ods", "odp", "rtf"}
 
 
@@ -215,8 +218,8 @@ def describe(seen):
 
 def main():
     src, out, ext, faces = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3], sys.argv[4:] == ["yuz"]
-    resource.setrlimit(resource.RLIMIT_CPU, (600, 600) if ext in MEDIA else (90, 90))
-    kind = "document"
+    resource.setrlimit(resource.RLIMIT_CPU, (600, 600) if ext in SLOW else (90, 90))
+    kind, meta = "document", {}
     if ext in IMAGES:
         from PIL import Image
         import pillow_heif
@@ -234,6 +237,15 @@ def main():
     elif ext in MEDIA:
         text, n, cut = media(src, out, faces)
         kind = "media"
+    elif ext in archive.KINDS:
+        resource.setrlimit(resource.RLIMIT_AS, (4 << 30, 4 << 30))
+        resource.setrlimit(resource.RLIMIT_FSIZE, (archive.MAX_TOTAL + 1_000_000,) * 2)
+        text, cut, entries = archive.unpack(src, out, ext, plain, 120_000)
+        n, kind, meta = 0, "archive", {"entries": entries}
+    elif ext in model3d.KINDS:
+        resource.setrlimit(resource.RLIMIT_AS, (12 << 30, 12 << 30))
+        text, meta = model3d.inspect(src, out, ext)
+        n, cut, kind = 1, False, "model"
     else:
         if ext in OFFICE_OLD:
             subprocess.run(
@@ -253,7 +265,7 @@ def main():
     if not text.strip() and not n:
         raise ValueError("empty")
     (out / "result.json").write_text(json.dumps(
-        {"kind": kind, "text": text[:MAX_TEXT], "images": n, "truncated": bool(cut or len(text) > MAX_TEXT)}))
+        {"kind": kind, "text": text[:MAX_TEXT], "images": n, "truncated": bool(cut or len(text) > MAX_TEXT), "meta": meta}))
 
 
 if __name__ == "__main__":

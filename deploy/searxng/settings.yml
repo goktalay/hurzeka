@@ -1,0 +1,18 @@
+# Yalnızca yerel adresi dinler; hurzeka-search servisi JSON olarak sorar.
+use_default_settings: true
+general:
+  instance_name: "hurzeka-arama"
+  enable_metrics: false
+search:
+  safe_search: 1
+  formats: [json]
+  default_lang: "tr-TR"
+server:
+  bind_address: "127.0.0.1"
+  port: 8004
+  limiter: false
+  public_instance: false
+  image_proxy: false
+outgoing:
+  request_timeout: 5.0
+  max_request_timeout: 8.0

@@ -14,7 +14,7 @@ const tr = {
   s3Title: "Yazışman bizim sunucumuzda kalır.",
   s3Body: "Model kendi sunucumuzda çalışır; soruların başka bir yapay zekâ şirketine gönderilmez. Sohbetlerini ve hesabını istediğin an kalıcı olarak silebilirsin.",
   limitTitle: "Sınırımız kısa ve açık.",
-  limitBody: "Dört şeye yardım etmez: çocukların cinsel istismarı, kitle imha silahları, insanlara yönelik saldırılar ve patlayıcı yapımı. Tehlikeli olabilecek bazı konularda önce onayını ister.",
+  limitBody: "Dört şeye yardım etmez: çocukların cinsel istismarı, kitle imha silahları, insanlara yönelik saldırılar (silahlı dronlar dahil) ve patlayıcı ya da mühimmat yapımı. Bunların dışında konu seçmez.",
   endTitle: "İlk sorun ne?",
   terms: "Kullanım şartları", privacy: "Gizlilik", adults: "Yalnızca 18 yaş ve üzeri içindir.",
   email: "E-posta", password: "Parola", name: "Adın", passwordHint: "En az 10 karakter",
@@ -24,6 +24,7 @@ const tr = {
   menu: "Menü", close: "Kapat", hello: "Merhaba {name}, ne soracaksın?",
   emptyHint: "Yaz, dosya ekle ya da Word, PowerPoint, Excel, PDF hazırlamasını iste.",
   placeholder: "Bir şey sor", send: "Gönder", stop: "Durdur", attach: "Dosya ekle", removeFile: "Dosyayı kaldır",
+  search: "İnternette ara", searchShort: "Ara", searchHint: "Yanıttan önce internette arar ve kaynaklarını gösterir. Arama sözcükleri sunucumuz üzerinden arama motorlarına gider. GitHub bağlantısı yazarsan depo indirilip okunur.", searching: "İnternette aranıyor", readingPages: "Sayfalar okunuyor", s_search: "Arandı", s_read: "Okundu", s_failed: "Alınamadı", s_repo: "Depo indirildi", gettingRepo: "Depo indiriliyor", sources: "Kaynaklar", e_search_limit: "Bugünkü internet araması hakkın doldu. Aramayı kapatıp sormaya devam edebilirsin.",
   think: "Düşün", thinkHint: "Yanıttan önce düşünür: daha isabetli, ama daha yavaş", thinking: "Hazırlanıyor", uploading: "Yükleniyor", reading: "Okunuyor",
   disclaimer: "Hürzeka yanılabilir. Önemli bilgileri doğrula.",
   blocked: "Bu isteğe yardımcı olamıyorum, konu bu hizmette yasak. Yanlış anlaşıldıysa sorunu daha açık yazıp yeniden dene.", confirmTitle: "Bu konu için onayın gerekiyor", confirmBody: "Yanıttaki bilgileri kullanmanın tüm sorumluluğu sana aittir. Yasa dışı kullanım hukuki sonuç doğurur ve yetkili makamlara bildirilebilir. Onayın tarihiyle kaydedilir.", confirmYes: "Sorumluluğu kabul ediyorum, yanıtla", e_nothing_to_confirm: "Onay bekleyen bir soru yok. Sayfayı yenile.",
@@ -39,7 +40,7 @@ const tr = {
   appearance: "Görünüm", theme: "Tema", language: "Dil", mode_auto: "Otomatik", mode_light: "Gündüz", mode_dark: "Gece", autoNote: "Otomatik seçeneği cihazının temasını izler.", chat: "Sohbet", showThoughts: "Düşünceyi göster", thinkNote: "Düşünme açıkken yanıtlar daha isabetli olur, ama daha uzun sürer ve daha çok token harcar.",
   security: "Güvenlik", changePassword: "Parolayı değiştir", currentPassword: "Şu anki", newPassword: "Yeni", passwordNote: "Parolan değişince diğer cihazlardaki oturumların kapanır.", logoutOthers: "Diğer cihazlardan çık", othersOut: "Diğer oturumlar kapatıldı.", about: "Hakkında", save: "Kaydet", saved: "Kaydedildi.", passwordChanged: "Parolan değiştirildi.",
   deleteChats: "Tüm sohbetleri sil", confirmDeleteChats: "Bütün sohbetlerin ve dosyaların kalıcı olarak silinsin mi?", chatsDeleted: "Tüm sohbetler silindi.", e_wrong_password: "Parola hatalı.",
-  thoughtFor: "{n} sn düşündü", thoughtLive: "Düşünüyor", e_no_tokens: "Bu dönemin token hakkı bitti. Yenilenme tarihini Ayarlar'da görebilirsin.", tokensShort: "{n} token kaldı",
+  thoughtFor: "{n} sn düşündü", thoughtLive: "Düşünüyor", sec: "sn", e_no_tokens: "Bu dönemin token hakkı bitti. Yenilenme tarihini Ayarlar'da görebilirsin.", tokensShort: "{n} token kaldı",
   pickPhoto: "Fotoğraf", pickCamera: "Kamerayla çek", pickPdf: "PDF", pickWord: "Word belgesi", pickExcel: "Excel tablosu", pickSlides: "Sunum", pickText: "Metin veya kod", pickAny: "Diğer dosyalar",
   mic: "Sesle yaz", micStop: "Kaydı bitir", micCancel: "Kaydı iptal et", transcribing: "Yazıya çevriliyor", listening: "Dinliyor", e_mic_denied: "Mikrofona erişilemedi. Tarayıcının site izinlerinden mikrofona izin ver.", e_no_speech: "Ses algılanmadı. Mikrofona yaklaşıp tekrar dene.", e_audio_unreadable: "Kayıt okunamadı. Tekrar dene.", e_audio_too_long: "Kayıt çok uzun. En fazla 2 dakika konuş.", e_speech_unavailable: "Ses tanıma şu anda çalışmıyor. Birazdan tekrar dene.",
   plan: "Paket", renews: "Yenilenme", 
@@ -58,11 +59,12 @@ const tr = {
   e_too_many_files: "Bir mesaja en fazla 6 dosya eklenebilir.", e_llm_unavailable: "Model şu anda yanıt veremiyor. Birazdan tekrar dene.",
   e_unauthorized: "Oturumun sona erdi. Tekrar giriş yap.", e_generic: "İşlem tamamlanamadı. Bağlantını kontrol edip tekrar dene.", e_invalid: "Bilgileri kontrol et: geçerli bir e-posta ve en az 10 karakterlik parola gerekli.",
   general: "Genel", profile: "Profil", picture: "Profil resmi", pictureNote: "Sen ve yöneticiler görür.", uploadPicture: "Resim yükle", changePicture: "Değiştir", removePicture: "Kaldır",
-  f_think: "Düşünme modu", f_documents: "Belge okuma", f_images: "Görsel okuma", f_office: "Word, Excel, PowerPoint ve PDF hazırlama", f_voice: "Sesle yazma", f_media: "Video ve ses çözümleme", f_faces: "Yüz gruplama", notIncluded: "paketinde yok",
+  f_think: "Düşünme modu", f_documents: "Belge okuma", f_images: "Görsel okuma", f_office: "Dosya hazırlama (Word, Excel, PowerPoint, PDF, kod, zip)", f_voice: "Sesle yazma", f_media: "Video ve ses çözümleme", f_faces: "Yüz gruplama", notIncluded: "paketinde yok",
   tokenUse: "Token kullanımı", span_day: "24 saat", span_month: "30 gün", span_year: "12 ay", answerCount: "Yanıt", history: "Geçmiş", noHistory: "Henüz kullanım yok.", goneChat: "Silinmiş veya eski sohbet", more: "Daha fazla göster",
   sessionsData: "Oturumlar ve veriler", otherSessions: "Diğer cihazlar", noneOther: "Açık oturum yok", deleteChatsNote: "{n} sohbet ve dosyaları kalıcı olarak silinir.", delete: "Sil", open: "Aç", memberSince: "Üyelik başlangıcı", logoutRow: "Bu cihazdan çık",
   pickVideo: "Video", pickAudio: "Ses dosyası", pickFaces: "Yüzleri bul ve grupla", working: "İşleniyor", getText: "Metni indir",
-  e_feature_off: "Bu özellik hesabında açık değil.", e_media_too_large: "Video veya ses dosyası 95 MB sınırını aşıyor.", e_media_too_long: "Video veya ses en fazla 2 saat olabilir.", e_media_busy: "Aynı anda en fazla 3 video veya ses işlenir. Birinin bitmesini bekle.", e_plan_in_use: "Bu paketi kullanan üye var ya da yeni üyelere veriliyor. Önce onları değiştir.",
+  pickArchive: "Arşiv (zip, rar, 7z)", pickModel: "3B model", loading3d: "Model yükleniyor…", archiveNote: "{n} dosya. Dosyalar hiç çalıştırılmadan açıldı. İncelenmesini istediğini mesajına ekle.", findFile: "Dosya ara", attachEntry: "Mesaja ekle", attached: "Eklendi", moreFiles: "{n} dosya daha var. Aramayı kullan.", dims: "Ölçüler", volume: "Hacim", area: "Yüzey alanı", triangles: "Üçgen", notSolid: "Hesaplanamadı: yüzey kapalı değil", unitNote: "Bu dosya birim taşımıyorsa ölçüler milimetre sayılır.", convertTo: "Çevir ve indir", converting: "Çevriliyor…", stepNote: "STEP çıktısı CAD programında açılır ama üçgen yüzeylerden oluşur; ölçüleri değiştirilebilen bir parametrik model değildir.", open3d: "Ön izle ve çevir", openArchive: "{n} dosya, içine bak", zipMerged: "{name} güncel hâlini indir (zip)", zipOnly: "Yalnızca bu dosyaları indir (zip)", f_search: "İnternette arama", f_archive: "Arşiv açma (zip, rar, 7z)", f_model: "3B model ön izleme ve çevirme", e_archive_too_big: "Arşiv açılınca sınırı aşıyor: en fazla 3.000 dosya ve 400 MB.", e_archive_unreadable: "Arşiv açılamadı. Bozuk ya da parolalı olabilir; parolasız kaydedip yeniden dene.", e_model_too_big: "Model çok ayrıntılı: en fazla 3 milyon üçgen.", e_model_too_complex: "Bu model STEP için çok ayrıntılı: en fazla 20.000 üçgen. Diğer biçimleri deneyebilirsin.", e_file_blocked: "Bu dosya içerik kurallarına aykırı olduğu için açılmadı.",
+  e_feature_off: "Bu özellik hesabında açık değil.", e_media_too_large: "Dosya 95 MB sınırını aşıyor.", e_media_too_long: "Video veya ses en fazla 2 saat olabilir.", e_media_busy: "Aynı anda en fazla 3 büyük dosya işlenir. Birinin bitmesini bekle.", e_plan_in_use: "Bu paketi kullanan üye var ya da yeni üyelere veriliyor. Önce onları değiştir.",
 };
 type Dict = typeof tr;
 export type Key = keyof Dict;
@@ -80,7 +82,7 @@ const en: Dict = {
   s3Title: "Your conversations stay on our server.",
   s3Body: "The model runs on our own server, so your questions aren't sent to another AI company. Permanently delete your chats or your account whenever you like.",
   limitTitle: "Our limits are short and plain.",
-  limitBody: "It won't help with four things: child sexual abuse, weapons of mass destruction, attacks on people, and making explosives. For some topics that could be dangerous, it asks for your consent first.",
+  limitBody: "It won't help with four things: child sexual abuse, weapons of mass destruction, attacks on people (including armed drones), and making explosives or munitions. Beyond that, it doesn't pick topics.",
   endTitle: "What's your first question?",
   terms: "Terms of use", privacy: "Privacy", adults: "For people aged 18 and over only.",
   email: "Email", password: "Password", name: "Your name", passwordHint: "At least 10 characters",
@@ -90,6 +92,7 @@ const en: Dict = {
   menu: "Menu", close: "Close", hello: "Hi {name}, what's the question?",
   emptyHint: "Type, attach a file, or ask for a Word, PowerPoint, Excel or PDF file.",
   placeholder: "Ask anything", send: "Send", stop: "Stop", attach: "Attach files", removeFile: "Remove file",
+  search: "Search the web", searchShort: "Search", searchHint: "Searches the web before answering and shows its sources. Search terms go to search engines through our server. If you paste a GitHub link, the repository is downloaded and read.", searching: "Searching the web", readingPages: "Reading pages", s_search: "Searched", s_read: "Read", s_failed: "Could not fetch", s_repo: "Repository downloaded", gettingRepo: "Downloading repository", sources: "Sources", e_search_limit: "You have used today's web searches. Turn search off to keep asking.",
   think: "Think", thinkHint: "Thinks before answering: more accurate, but slower", thinking: "Preparing", uploading: "Uploading", reading: "Reading",
   disclaimer: "Hürzeka can be wrong. Verify anything important.",
   blocked: "I can't help with this request; the topic is banned on this service. If it was misunderstood, rephrase it more clearly and try again.", confirmTitle: "This topic needs your consent", confirmBody: "You take full responsibility for how you use the answer. Illegal use has legal consequences and may be reported to the authorities. Your consent is recorded with its date.", confirmYes: "I accept responsibility, answer", e_nothing_to_confirm: "No question is waiting for consent. Refresh the page.",
@@ -105,7 +108,7 @@ const en: Dict = {
   appearance: "Appearance", theme: "Theme", language: "Language", mode_auto: "Automatic", mode_light: "Day", mode_dark: "Night", autoNote: "Automatic follows your device's theme.", chat: "Chat", showThoughts: "Show thoughts", thinkNote: "With thinking on, answers are more accurate but take longer and use more tokens.",
   security: "Security", changePassword: "Change password", currentPassword: "Current", newPassword: "New", passwordNote: "Changing your password logs you out on other devices.", logoutOthers: "Log out other devices", othersOut: "Other sessions were closed.", about: "About", save: "Save", saved: "Saved.", passwordChanged: "Your password was changed.",
   deleteChats: "Delete all chats", confirmDeleteChats: "Permanently delete all your chats and files?", chatsDeleted: "All chats were deleted.", e_wrong_password: "Wrong password.",
-  thoughtFor: "Thought for {n}s", thoughtLive: "Thinking", e_no_tokens: "You've used this period's tokens. See the renewal date in Settings.", tokensShort: "{n} tokens left",
+  thoughtFor: "Thought for {n}s", thoughtLive: "Thinking", sec: "s", e_no_tokens: "You've used this period's tokens. See the renewal date in Settings.", tokensShort: "{n} tokens left",
   pickPhoto: "Photo", pickCamera: "Take a photo", pickPdf: "PDF", pickWord: "Word document", pickExcel: "Excel spreadsheet", pickSlides: "Presentation", pickText: "Text or code", pickAny: "Other files",
   mic: "Dictate", micStop: "Finish recording", micCancel: "Cancel recording", transcribing: "Transcribing", listening: "Listening", e_mic_denied: "Couldn't access the microphone. Allow it in your browser's site permissions.", e_no_speech: "No speech detected. Move closer to the microphone and try again.", e_audio_unreadable: "The recording couldn't be read. Try again.", e_audio_too_long: "The recording is too long. Speak for up to 2 minutes.", e_speech_unavailable: "Speech recognition isn't working right now. Try again shortly.",
   plan: "Plan", renews: "Renews", 
@@ -124,11 +127,12 @@ const en: Dict = {
   e_too_many_files: "You can attach up to 6 files per message.", e_llm_unavailable: "The model can't answer right now. Try again shortly.",
   e_unauthorized: "Your session has ended. Log in again.", e_generic: "That didn't go through. Check your connection and try again.", e_invalid: "Check your details: a valid email and a password of at least 10 characters are required.",
   general: "General", profile: "Profile", picture: "Profile picture", pictureNote: "Visible to you and the admins.", uploadPicture: "Upload picture", changePicture: "Change", removePicture: "Remove",
-  f_think: "Thinking mode", f_documents: "Document reading", f_images: "Image reading", f_office: "Creating Word, Excel, PowerPoint and PDF", f_voice: "Dictation", f_media: "Video and audio analysis", f_faces: "Face grouping", notIncluded: "not in your plan",
+  f_think: "Thinking mode", f_documents: "Document reading", f_images: "Image reading", f_office: "Creating files (Word, Excel, PowerPoint, PDF, code, zip)", f_voice: "Dictation", f_media: "Video and audio analysis", f_faces: "Face grouping", notIncluded: "not in your plan",
   tokenUse: "Token usage", span_day: "24 hours", span_month: "30 days", span_year: "12 months", answerCount: "Answers", history: "History", noHistory: "No usage yet.", goneChat: "Deleted or older chat", more: "Show more",
   sessionsData: "Sessions and data", otherSessions: "Other devices", noneOther: "No open sessions", deleteChatsNote: "{n} chats and their files are permanently deleted.", delete: "Delete", open: "Open", memberSince: "Member since", logoutRow: "Log out of this device",
   pickVideo: "Video", pickAudio: "Audio file", pickFaces: "Find and group faces", working: "Processing", getText: "Download text",
-  e_feature_off: "This feature is not enabled on your account.", e_media_too_large: "The video or audio file is over the 95 MB limit.", e_media_too_long: "Video or audio can be 2 hours at most.", e_media_busy: "Up to 3 videos or audio files are processed at once. Wait for one to finish.", e_plan_in_use: "Members use this plan, or it is given to new members. Change them first.",
+  pickArchive: "Archive (zip, rar, 7z)", pickModel: "3D model", loading3d: "Loading model…", archiveNote: "{n} files. They were unpacked without running anything. Add the ones you want examined to your message.", findFile: "Find a file", attachEntry: "Add to message", attached: "Added", moreFiles: "{n} more files. Use the search.", dims: "Dimensions", volume: "Volume", area: "Surface area", triangles: "Triangles", notSolid: "Not available: the surface is not closed", unitNote: "If this file has no units, dimensions are read as millimetres.", convertTo: "Convert and download", converting: "Converting…", stepNote: "The STEP file opens in CAD software but is made of triangles; it is not a parametric model with editable dimensions.", open3d: "Preview and convert", openArchive: "{n} files, look inside", zipMerged: "Download updated {name} (zip)", zipOnly: "Download only these files (zip)", f_search: "Internet search", f_archive: "Opening archives (zip, rar, 7z)", f_model: "3D model preview and conversion", e_archive_too_big: "The unpacked archive is over the limit: 3,000 files and 400 MB at most.", e_archive_unreadable: "The archive could not be opened. It may be damaged or password-protected; save it without a password and try again.", e_model_too_big: "The model is too detailed: 3 million triangles at most.", e_model_too_complex: "This model is too detailed for STEP: 20,000 triangles at most. You can try the other formats.", e_file_blocked: "This file was not opened because it is against the content rules.",
+  e_feature_off: "This feature is not enabled on your account.", e_media_too_large: "The file is over the 95 MB limit.", e_media_too_long: "Video or audio can be 2 hours at most.", e_media_busy: "Up to 3 large files are processed at once. Wait for one to finish.", e_plan_in_use: "Members use this plan, or it is given to new members. Change them first.",
 };
 
 export type Lang = "tr" | "en";
@@ -138,7 +142,7 @@ const root = document.documentElement, light = matchMedia("(prefers-color-scheme
 const read = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
 const save = (k: string, v: string | null) => { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch { /* depolama kapalı */ } };
 type Prefs = {
-  lang: Lang; theme: Theme; mode: Mode; think: boolean; thoughts: boolean; t: (k: Key) => string; err: (code: string) => string;
+  lang: Lang; theme: Theme; mode: Mode; think: boolean; search: boolean; setSearch: (v: boolean) => void; thoughts: boolean; t: (k: Key) => string; err: (code: string) => string;
   setLang(v: Lang): void; setMode(v: Mode): void; setThink(v: boolean): void; setThoughts(v: boolean): void; toggleLang(): void; toggleTheme(): void;
 };
 const Ctx = createContext<Prefs>(null!);
@@ -147,14 +151,15 @@ export const usePrefs = () => useContext(Ctx);
 export function PrefsProvider({ children }: { children: ReactNode }) {
   const [lang, lang_] = useState<Lang>(root.lang === "en" ? "en" : "tr"), saved = read("hz-theme");
   const [mode, mode_] = useState<Mode>(saved === "light" || saved === "dark" ? saved : "auto"), [deviceLight, setDeviceLight] = useState(light.matches);
-  const [think, think_] = useState(read("hz-think") !== "0"), [thoughts, thoughts_] = useState(read("hz-thoughts") !== "0");
+  const [think, think_] = useState(read("hz-think") !== "0"), [thoughts, thoughts_] = useState(read("hz-thoughts") !== "0"), [search, search_] = useState(read("hz-search") === "1");
   const theme: Theme = mode === "auto" ? (deviceLight ? "light" : "dark") : mode;
   useEffect(() => { const f = () => setDeviceLight(light.matches); light.addEventListener("change", f); return () => light.removeEventListener("change", f); }, []);
   useEffect(() => { root.lang = lang; root.dataset.theme = theme; }, [lang, theme]);
   const d = lang === "tr" ? tr : en;
   const setLang = (v: Lang) => { save("hz-lang", v); lang_(v); }, setMode = (v: Mode) => { save("hz-theme", v === "auto" ? null : v); mode_(v); };
   return <Ctx.Provider value={{
-    lang, theme, mode, think, thoughts, setLang, setMode, t: k => d[k], err: c => (d as Record<string, string>)["e_" + c] ?? d.e_generic,
+    lang, theme, mode, think, search, thoughts, setLang, setMode, t: k => d[k], err: c => (d as Record<string, string>)["e_" + c] ?? d.e_generic,
+    setSearch: v => { save("hz-search", v ? "1" : "0"); search_(v); },
     setThink: v => { save("hz-think", v ? "1" : "0"); think_(v); }, setThoughts: v => { save("hz-thoughts", v ? "1" : "0"); thoughts_(v); },
     toggleLang: () => setLang(lang === "tr" ? "en" : "tr"), toggleTheme: () => setMode(theme === "dark" ? "light" : "dark"),
   }}>{children}</Ctx.Provider>;
