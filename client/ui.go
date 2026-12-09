@@ -33,35 +33,42 @@ var texts = map[string][2]string{
 Kullanım:
   hurzeka              Bulunduğun klasörde oturum açar
   hurzeka -p "istek"   Tek isteği çalıştırır ve çıkar
-  hurzeka remote       Oturumu sitedeki Code sayfasından yönetmeni sağlar
+  hurzeka --remote     Oturumu açar ve sitedeki Code sekmesinde de gösterir
+  hurzeka remote       Terminalsiz oturum: yalnızca siteden yönetilir
   hurzeka login        Bu bilgisayarı hesabına bağlar
   hurzeka logout       Bağlantıyı kaldırır
   hurzeka --version    Sürümü yazar
 
-Oturumda: /yardim, /temizle, /cikis. Yanıtı durdurmak için Ctrl+C.
-Dosya değişiklikleri onayını ister; komutlar her seferinde ayrı onaylanır.`,
+Oturumda: /yardim, /temizle, /remote, /otomatik, /cikis. Yanıtı durdurmak için Ctrl+C.
+Dosya değişiklikleri ve komutlar onayını ister; oturum boyunca izin verebilir ya da /otomatik ile hiç sormamasını seçebilirsin.`,
 		`Hürzeka Code: a coding assistant that works in your project folder.
 
 Usage:
   hurzeka              Start a session in the current folder
   hurzeka -p "task"    Run one request and exit
-  hurzeka remote       Lets you drive the session from the Code page on the site
+  hurzeka --remote     Start a session and also show it in the Code tab on the site
+  hurzeka remote       Session without a terminal: driven only from the site
   hurzeka login        Connect this computer to your account
   hurzeka logout       Remove the connection
   hurzeka --version    Print the version
 
-In a session: /help, /clear, /exit. Press Ctrl+C to stop an answer.
-File changes need your approval; commands are approved one by one.`},
+In a session: /help, /clear, /remote, /auto, /exit. Press Ctrl+C to stop an answer.
+File changes and commands need your approval; you can allow them for the session, or use /auto to never be asked.`},
 	"loginOpen":          {"Bu bilgisayarı hesabına bağlamak için şu adresi aç:", "To connect this computer to your account, open:"},
 	"loginCode":          {"ve ekrandaki kodun şu olduğunu doğrula:", "and check that the code shown there is:"},
 	"loginWait":          {"Onay bekleniyor", "Waiting for approval"},
 	"loginDone":          {"Bağlandı: %s", "Connected: %s"},
 	"logoutDone":         {"Bağlantı kaldırıldı.", "Disconnected."},
 	"banner":             {"Hürzeka Code %s  ·  %s\nKlasör: %s\n/yardim yazarak komutları görebilirsin. Çıkmak için /cikis.", "Hürzeka Code %s  ·  %s\nFolder: %s\nType /help for commands, /exit to quit."},
-	"commands":           {"/yardim  bu liste\n/temizle  konuşmayı sıfırlar\n/cikis  çıkar\nSatır sonuna \\ koyarsan alt satıra devam edersin.", "/help  this list\n/clear  reset the conversation\n/exit  quit\nEnd a line with \\ to continue on the next line."},
+	"commands":           {"/yardim  bu liste\n/temizle  konuşmayı sıfırlar\n/remote  oturumu sitedeki Code sekmesinde de gösterir, yeniden yazınca kapatır\n/otomatik  onay sormadan çalışır, yeniden yazınca yine sorar\n/cikis  çıkar\nSatır sonuna \\ koyarsan alt satıra devam edersin.", "/help  this list\n/clear  reset the conversation\n/remote  also show this session in the Code tab on the site; type again to turn off\n/auto  work without asking for approval; type again to ask again\n/exit  quit\nEnd a line with \\ to continue on the next line."},
 	"remoteOn":           {"Uzaktan kontrol açık. Klasör: %s\nOturumu şuradan yönet: %s\nBu pencere açık kaldıkça oturum sürer. Kapatmak için Ctrl+C.", "Remote control is on. Folder: %s\nDrive the session from: %s\nThe session lasts while this window stays open. Press Ctrl+C to end it."},
+	"remoteAlso":         {"Uzaktan kontrol açık. Bu oturumu şuradan da yönetebilirsin: %s", "Remote control is on. You can also drive this session from: %s"},
+	"remoteOff":          {"Uzaktan kontrol kapandı.", "Remote control is off."},
+	"fromSite":           {"siteden", "from the site"},
+	"autoOn":             {"Tamamen otomatik: dosya değişiklikleri ve komutlar onay sorulmadan yapılacak. Kapatmak için /otomatik.", "Fully automatic: file changes and commands will run without asking. Type /auto to turn off."},
+	"autoOff":            {"Onay modu: dosya değişiklikleri ve komutlar için yeniden sorulacak.", "Approval mode: you will be asked again before file changes and commands."},
 	"remoteWait":         {"(yanıt siteden bekleniyor)", "(waiting for the answer from the site)"},
-	"remoteGone":         {"Uzaktan oturum sunucuda kapandı.", "The remote session was closed on the server."},
+	"remoteGone":         {"Uzaktan kontrol kapandı: bu bilgisayarın bağlantısı geçersiz.", "Remote control is off: this computer's connection is no longer valid."},
 	"cleared":            {"Konuşma sıfırlandı.", "Conversation cleared."},
 	"thinking":           {"düşünüyor…", "thinking…"},
 	"stopped":            {"Durduruldu.", "Stopped."},
@@ -72,8 +79,7 @@ File changes need your approval; commands are approved one by one.`},
 	"askWrite":           {"Bu dosya yazılsın mı?", "Write this file?"},
 	"askEdit":            {"Bu değişiklik yapılsın mı?", "Apply this change?"},
 	"askRun":             {"Bu komut çalıştırılsın mı?", "Run this command?"},
-	"choices":            {"[e] evet  [h] hayır  [d] bu oturumda hep evet  (ya da ne istediğini yaz): ", "[y] yes  [n] no  [a] always in this session  (or type what you want instead): "},
-	"choicesRun":         {"[e] evet  [h] hayır  (ya da ne istediğini yaz): ", "[y] yes  [n] no  (or type what you want instead): "},
+	"choices":            {"[e] evet  [h] hayır  [d] bu oturumda hep evet  [o] tamamen otomatik  (ya da ne istediğini yaz): ", "[y] yes  [n] no  [a] always in this session  [o] fully automatic  (or type what you want instead): "},
 	"newFile":            {"yeni dosya, %d satır", "new file, %d lines"},
 	"overwrite":          {"üzerine yazılacak: %d satır yerine %d satır", "overwrites: %d lines become %d lines"},
 	"more":               {"… %d satır daha", "… %d more lines"},

@@ -1,6 +1,7 @@
 import { createContext, lazy, Suspense, useContext, useEffect, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Link, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import Logo3D from "./Logo3D";
 import "@fontsource-variable/bricolage-grotesque";
 import "@fontsource-variable/figtree";
 import "./style.css";
@@ -19,7 +20,7 @@ const Ctx = createContext<Session>(null!);
 export const useSession = () => useContext(Ctx);
 
 export function Logo() {
-  return <Link to="/" className="logo"><img src="/hurzeka.svg" alt="" width="30" height="30" />Hürzeka</Link>;
+  return <Link to="/" className="logo"><Logo3D />Hürzeka</Link>;
 }
 export function PrefButtons() {
   const { lang, theme, t, toggleLang, toggleTheme } = usePrefs();
@@ -60,6 +61,7 @@ function App() {
     <Route path="/parola-yenile" element={<Reset />} />
     <Route path="/sohbet/:id?" element={<Guarded><ChatPage /></Guarded>} />
     <Route path="/code" element={<Guarded><CodePage /></Guarded>} />
+    <Route path="/code/:sid" element={<Guarded><ChatPage /></Guarded>} />
     <Route path="/ayarlar" element={<Navigate to="/sohbet?ayar=genel" replace />} />
     <Route path="/yonetim/*" element={<Guarded><AdminPage /></Guarded>} />
     <Route path="/sartlar" element={<Legal doc="terms" />} />

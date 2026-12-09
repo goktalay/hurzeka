@@ -12,9 +12,10 @@ dir="${HOME}/.local/bin"
 mkdir -p "$dir"
 tmp="$(mktemp)"
 trap 'rm -f "$tmp" "$tmp.sum"' EXIT
-curl -fsSL "$base/hurzeka-linux-$arch" -o "$tmp"
 curl -fsSL "$base/SHA256SUMS" -o "$tmp.sum"
 want="$(grep " hurzeka-linux-$arch\$" "$tmp.sum" | cut -d' ' -f1)"
+# Adrese özet eklenir: ara bellekteki eski sürüm yerine özeti yayımlanan dosya iner.
+curl -fsSL "$base/hurzeka-linux-$arch?v=$want" -o "$tmp"
 have="$(sha256sum "$tmp" | cut -d' ' -f1)"
 if [ -z "$want" ] || [ "$want" != "$have" ]; then echo "İndirilen dosya doğrulanamadı." >&2; exit 1; fi
 chmod 755 "$tmp"

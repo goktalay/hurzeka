@@ -1979,11 +1979,12 @@ async def code_chat(b: CodeChat, u=Depends(code_user)):
 
 
 # --- Code: uzaktan kontrol ---------------------------------------------------
-# Üye kendi bilgisayarında `hurzeka remote` başlatır; oturumu sitedeki Code sayfasından yönetir.
+# Üye kendi bilgisayarındaki oturumda uzaktan kontrolü açar (`/remote`, `hurzeka --remote` ya da terminalsiz `hurzeka remote`);
+# oturum sitede sohbet listesinin Code sekmesine düşer ve oradan da yönetilir.
 # Sunucu yalnızca aktarır: olaylar ve mesajlar bellekte durur, oturum kapanınca silinir, veritabanına yazılmaz.
 
 REMOTE: dict[str, dict] = {}
-REMOTE_EVENTS = {"user", "think", "delta", "tool", "ask", "answered", "result", "notice", "busy", "idle"}
+REMOTE_EVENTS = {"user", "think", "delta", "tool", "ask", "answered", "result", "notice", "busy", "idle", "mode"}
 
 
 def remote_sweep():
@@ -2010,17 +2011,22 @@ class RemoteOpen(BaseModel):
     name: str = Field(default="", max_length=80)
     cwd: str = Field(default="", max_length=300)
     os: str = Field(default="", max_length=40)
+    # Üyenin kendi panelinde görünen erişim bilgileri; yalnızca bellekte durur.
+    user: str = Field(default="", max_length=60)
+    version: str = Field(default="", max_length=20)
+    nets: list[str] = Field(default=[], max_length=8)  # "arayüz adres/önek"
 
 
 @app.post("/api/code/agent/open")
-async def agent_open(b: RemoteOpen, u=Depends(code_user)):
+async def agent_open(b: RemoteOpen, request: Request, u=Depends(code_user)):
     remote_sweep()
     if sum(1 for v in REMOTE.values() if v["user"] == u["id"]) >= 5:
         raise fail(429, "rate_limited")
     sid = secrets.token_urlsafe(16)
     clean = lambda v: "".join(c for c in v if c.isprintable())
     REMOTE[sid] = {"user": u["id"], "key": u["key_id"], "name": clean(b.name) or "?", "cwd": clean(b.cwd), "os": clean(b.os), "since": time.time(), "seen": time.monotonic(),
-                   "events": [], "seq": 0, "size": 0, "busy": False, "inbox": asyncio.Queue(maxsize=50), "new": asyncio.Event(), "closed": False}
+                   "ip": client_ip(request)[:45], "login": clean(b.user), "version": clean(b.version), "nets": [clean(n)[:80] for n in b.nets],
+                   "events": [], "seq": 0, "size": 0, "busy": False, "title": "", "mode": "ask", "inbox": asyncio.Queue(maxsize=50), "new": asyncio.Event(), "closed": False}
     await note(app.state.db, u["id"], "code_remote", None, clean(b.name))
     return {"id": sid}
 
@@ -2051,6 +2057,10 @@ async def agent_events(sid: str, b: RemoteEvents, u=Depends(code_user)):
             one["always"] = True
         if one["type"] in ("busy", "idle"):
             s["busy"] = one["type"] == "busy"
+        if one["type"] == "mode":
+            s["mode"] = "auto" if one.get("value") == "auto" else "ask"
+        if one["type"] == "user" and not s["title"]:
+            s["title"] = " ".join(one.get("text", "").split())[:60]
         s["seq"] += 1
         one["n"] = s["seq"]
         s["events"].append(one)
@@ -2093,7 +2103,8 @@ def remote_user(u):
 @app.get("/api/code/remote")
 async def remote_list(u=Depends(current_user)):
     remote_user(u)
-    return {"sessions": [{"id": k, "name": v["name"], "cwd": v["cwd"], "os": v["os"], "since": v["since"], "busy": v["busy"]} for k, v in REMOTE.items() if v["user"] == u["id"]]}
+    return {"sessions": [{"id": k, "name": v["name"], "cwd": v["cwd"], "os": v["os"], "since": v["since"], "busy": v["busy"], "title": v["title"], "mode": v["mode"],
+                          "ip": v["ip"], "user": v["login"], "version": v["version"], "nets": v["nets"]} for k, v in REMOTE.items() if v["user"] == u["id"]]}
 
 
 @app.get("/api/code/remote/{sid}/events")
@@ -2105,14 +2116,14 @@ async def remote_events(sid: str, after: int = 0, u=Depends(current_user)):
             await asyncio.wait_for(s["new"].wait(), 25)
         except asyncio.TimeoutError:
             pass
-    return {"events": [e for e in s["events"] if e["n"] > after], "busy": s["busy"], "closed": s["closed"]}
+    return {"events": [e for e in s["events"] if e["n"] > after], "busy": s["busy"], "closed": s["closed"], "mode": s["mode"]}
 
 
 class RemoteSend(BaseModel):
-    type: Literal["message", "answer", "stop"]
+    type: Literal["message", "answer", "stop", "mode", "close"]  # mode: onay modu (ask/auto); close: uzaktan kontrolü kapatır
     text: str = Field(default="", max_length=20_000)
     ask: str = Field(default="", max_length=40)
-    value: Literal["yes", "no", "always", ""] = ""
+    value: Literal["yes", "no", "always", "auto", "ask", ""] = ""
 
 
 @app.post("/api/code/remote/{sid}/send")

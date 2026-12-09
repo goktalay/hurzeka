@@ -11,6 +11,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 )
 
 type call struct {
@@ -40,6 +41,35 @@ type session struct {
 	cancel  context.CancelFunc
 	ctx     context.Context
 	remote  *remote
+	lines   chan input  // terminalden okunan satırlar; ekransız uzaktan oturumda nil
+	auto    atomic.Bool // tamamen otomatik: dosya değişiklikleri ve komutlar onay sorulmadan yapılır
+}
+
+// Onay modunu değiştirir ve siteye bildirir.
+func (s *session) setAuto(on bool) {
+	s.auto.Store(on)
+	value, text := "ask", msg("autoOff")
+	if on {
+		value, text = "auto", msg("autoOn")
+	}
+	fmt.Println(yellow(text))
+	s.emit("mode", "value", value)
+}
+
+type input struct {
+	text string
+	err  error
+}
+
+// Terminali tek yerden okur: istek de onay da buradan beklenir, böylece aynı anda siteden geleni de dinlemek mümkün olur.
+func (s *session) readInput() {
+	for {
+		t, err := s.readLine()
+		s.lines <- input{t, err}
+		if err != nil {
+			return
+		}
+	}
 }
 
 const maxSteps = 60
@@ -73,38 +103,66 @@ func (s *session) readLine() (string, error) {
 	return strings.TrimRight(line, "\r\n"), nil
 }
 
+// Oturum döngüsü: istek terminalden ya da, uzaktan kontrol açıksa, siteden gelir.
 func (s *session) repl() {
-	fmt.Printf("%s\n\n", fmt.Sprintf(msg("banner"), version, s.cfg.Name, s.root))
+	if s.lines != nil {
+		fmt.Printf("%s\n\n", fmt.Sprintf(msg("banner"), version, s.cfg.Name, s.root))
+	}
 	for {
-		fmt.Print(accent("› "))
-		line, err := s.readLine()
-		if err != nil {
-			fmt.Println()
-			return
+		if s.lines != nil {
+			fmt.Print(accent("› "))
 		}
-		for strings.HasSuffix(line, "\\") {
-			fmt.Print(dim("  "))
-			more, err := s.readLine()
-			if err != nil {
-				break
+		var remote chan string
+		if s.remote != nil {
+			remote = s.remote.msgs
+		}
+		var text string
+		select {
+		case l := <-s.lines:
+			if l.err != nil {
+				fmt.Println()
+				return
 			}
-			line = strings.TrimSuffix(line, "\\") + "\n" + more
+			text = l.text
+			for strings.HasSuffix(text, "\\") {
+				fmt.Print(dim("  "))
+				more := <-s.lines
+				if more.err != nil {
+					break
+				}
+				text = strings.TrimSuffix(text, "\\") + "\n" + more.text
+			}
+			text = strings.TrimSpace(text)
+			switch strings.ToLower(text) {
+			case "":
+				continue
+			case "/cikis", "/çıkış", "/exit", "/quit":
+				return
+			case "/yardim", "/yardım", "/help":
+				fmt.Println(msg("commands"))
+				continue
+			case "/temizle", "/clear":
+				s.msgs = nil
+				fmt.Println(dim(msg("cleared")))
+				s.emit("notice", "text", msg("cleared"))
+				continue
+			case "/otomatik", "/auto":
+				s.setAuto(!s.auto.Load())
+				continue
+			case "/remote", "/uzaktan":
+				s.toggleRemote()
+				continue
+			}
+		case text = <-remote:
+			if s.lines != nil {
+				fmt.Print("\r")
+			}
+			fmt.Println(accent("› ") + text)
 		}
-		line = strings.TrimSpace(line)
-		switch strings.ToLower(line) {
-		case "":
-			continue
-		case "/cikis", "/çıkış", "/exit", "/quit":
-			return
-		case "/yardim", "/yardım", "/help":
-			fmt.Println(msg("commands"))
-			continue
-		case "/temizle", "/clear":
-			s.msgs = nil
-			fmt.Println(dim(msg("cleared")))
-			continue
-		}
-		s.turn(line)
+		s.emit("user", "text", text)
+		s.emit("busy")
+		s.turn(text)
+		s.emit("idle")
 		fmt.Println()
 	}
 }

@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-var version = "0.1.0"
+var version = "0.3.0"
 
 type config struct {
 	Server string `json:"server"`
@@ -197,16 +197,26 @@ func main() {
 			}
 		}
 	}()
+	// Ekransız uzaktan oturum: terminal okunmaz, istekler ve onaylar yalnızca siteden gelir.
 	if len(args) > 0 && (args[0] == "remote" || args[0] == "uzaktan") {
-		s.runRemote()
+		if !s.openRemote() {
+			os.Exit(1)
+		}
+		s.repl()
 		return
 	}
+	s.lines = make(chan input, 1)
+	go s.readInput()
 	if len(args) > 1 && (args[0] == "-p" || args[0] == "--print") {
 		s.oneShot = true
 		s.turn(strings.Join(args[1:], " "))
 		return
 	}
+	if len(args) > 0 && (args[0] == "--remote" || args[0] == "-r") {
+		s.openRemote()
+	}
 	s.repl()
+	s.closeRemote()
 }
 
 func fail(err error) {

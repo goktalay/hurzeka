@@ -263,70 +263,74 @@ func (s *session) search(ctx context.Context, a args) (string, error) {
 	return b.String(), nil
 }
 
-// Onay ister. Kullanıcı başka bir şey yazarsa bu ret sayılır ve yazdığı modele iletilir.
+// Onay ister: terminalden ya da, uzaktan kontrol açıksa, siteden; hangisi önce yanıtlarsa o geçerlidir.
+// Kullanıcı başka bir şey yazarsa bu ret sayılır ve yazdığı modele iletilir. Yanıt gelene ya da durdurulana kadar hiçbir şey çalışmaz.
 func (s *session) approve(kind, question string, allowAlways bool, title, detail string) (bool, string) {
-	if s.always[kind] {
+	if s.auto.Load() || s.always[kind] {
 		s.emit("tool", "text", title)
 		return true, ""
 	}
-	if s.remote != nil {
-		return s.approveRemote(kind, question, allowAlways, title, detail)
-	}
-	choices := msg("choices")
-	if !allowAlways {
-		choices = msg("choicesRun")
-	}
-	fmt.Print(bold(question) + " " + choices)
-	line, err := s.readLine()
-	if err != nil {
-		fmt.Println()
-		return false, ""
-	}
-	switch strings.ToLower(strings.TrimSpace(line)) {
-	case "e", "evet", "y", "yes":
-		return true, ""
-	case "d", "daima", "a", "always":
-		if allowAlways {
-			s.always[kind] = true
-			return true, ""
-		}
-		return false, ""
-	case "h", "hayır", "hayir", "n", "no", "":
-		return false, ""
-	}
-	return false, strings.TrimSpace(line)
-}
-
-// Onayı siteden bekler. Yanıt gelene ya da oturum durdurulana kadar hiçbir şey çalışmaz.
-func (s *session) approveRemote(kind, question string, allowAlways bool, title, detail string) (bool, string) {
 	id := newID()
-	fields := []string{"id", id, "kind", kind, "title", title, "text", detail}
-	s.emit("ask", fields...)
-	if allowAlways {
-		s.remote.mu.Lock()
-		s.remote.pending[len(s.remote.pending)-1]["always"] = true
-		s.remote.mu.Unlock()
+	var site chan answer
+	if s.remote != nil {
+		e := map[string]any{"type": "ask", "id": id, "kind": kind, "title": title, "text": detail}
+		if allowAlways {
+			e["always"] = true
+		}
+		s.emitEvent(e)
+		site = s.remote.answers
 	}
-	fmt.Println(bold(question) + " " + dim(msg("remoteWait")))
+	if s.lines == nil {
+		fmt.Println(bold(question) + " " + dim(msg("remoteWait")))
+	} else {
+		fmt.Print(bold(question) + " " + msg("choices"))
+	}
+	done := func(value, reason string) (bool, string) {
+		if value == "always" && !allowAlways {
+			value = "no"
+		}
+		s.emit("answered", "id", id, "value", value)
+		if value == "always" {
+			s.always[kind] = true
+		}
+		if value == "auto" {
+			s.setAuto(true)
+		}
+		return value != "no", strings.TrimSpace(reason)
+	}
 	for {
 		select {
-		case a := <-s.remote.answers:
+		case l := <-s.lines:
+			if l.err != nil {
+				fmt.Println()
+				return done("no", "")
+			}
+			switch strings.ToLower(strings.TrimSpace(l.text)) {
+			case "e", "evet", "y", "yes":
+				return done("yes", "")
+			case "d", "daima", "a", "always":
+				return done("always", "")
+			case "o", "otomatik", "auto":
+				return done("auto", "")
+			case "h", "hayır", "hayir", "n", "no", "":
+				return done("no", "")
+			}
+			return done("no", l.text)
+		case a := <-site:
 			if a.Ask != id {
 				continue
 			}
 			value := a.Value
-			if value == "always" && !allowAlways {
+			if value != "yes" && value != "always" && value != "auto" {
 				value = "no"
 			}
-			s.emit("answered", "id", id, "value", value)
-			fmt.Println(dim("  → " + value))
-			if value == "always" {
-				s.always[kind] = true
+			if s.lines != nil {
+				fmt.Print("\r")
 			}
-			return value == "yes" || value == "always", strings.TrimSpace(a.Text)
+			fmt.Println(dim("  → " + value + " (" + msg("fromSite") + ")"))
+			return done(value, a.Text)
 		case <-s.ctx.Done():
-			s.emit("answered", "id", id, "value", "no")
-			return false, ""
+			return done("no", "")
 		}
 	}
 }
@@ -455,7 +459,7 @@ func (s *session) runCommand(ctx context.Context, a args) (string, error) {
 	fmt.Println("\n" + accent("● run_command"))
 	show("  $ ", bold, a.Command, 20)
 	// Komutlarda "hep evet" yoktur: her komut ayrı onaylanır.
-	if ok, reason := s.approve("run", msg("askRun"), false, "run_command", "$ "+a.Command); !ok {
+	if ok, reason := s.approve("run", msg("askRun"), true, "run_command", "$ "+a.Command); !ok {
 		return declined(reason), nil
 	}
 	seconds := a.Timeout
