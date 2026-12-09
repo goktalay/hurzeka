@@ -6,7 +6,6 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -18,7 +17,7 @@ import (
 	"time"
 )
 
-var version = "0.3.0"
+var version = "0.4.2"
 
 type config struct {
 	Server string `json:"server"`
@@ -93,46 +92,19 @@ func post(path, token string, body any, out any) (int, string, error) {
 }
 
 func login() (config, error) {
-	host, _ := os.Hostname()
-	var d struct {
-		DeviceCode string `json:"device_code"`
-		UserCode   string `json:"user_code"`
-		URL        string `json:"url"`
-		Interval   int    `json:"interval"`
-	}
-	st, code, err := post("/api/code/device", "", map[string]string{"name": host + " (" + osName() + ")"}, &d)
+	d, err := deviceStart()
 	if err != nil {
 		return config{}, err
-	}
-	if st != 200 {
-		return config{}, errors.New(msg("e_" + code))
 	}
 	fmt.Printf("\n%s\n\n  %s\n\n%s %s\n\n", msg("loginOpen"), bold(d.URL), msg("loginCode"), bold(d.UserCode))
 	openBrowser(d.URL)
 	fmt.Print(dim(msg("loginWait")))
-	for i := 0; i < 200; i++ {
-		time.Sleep(time.Duration(max(d.Interval, 2)) * time.Second)
-		var t struct {
-			Pending bool   `json:"pending"`
-			Token   string `json:"token"`
-			Name    string `json:"name"`
-		}
-		st, code, err := post("/api/code/device/token", "", map[string]string{"device_code": d.DeviceCode}, &t)
-		if err != nil {
-			continue
-		}
-		if st != 200 {
-			fmt.Println()
-			return config{}, errors.New(msg("e_" + code))
-		}
-		if t.Token != "" {
-			c := config{Server: serverURL(), Token: t.Token, Name: t.Name}
-			fmt.Printf("\n%s\n", green(fmt.Sprintf(msg("loginDone"), t.Name)))
-			return c, saveConfig(c)
-		}
-		fmt.Print(dim("."))
+	c, err := deviceWait(d, func() { fmt.Print(dim(".")) })
+	fmt.Println()
+	if err == nil {
+		fmt.Println(green(fmt.Sprintf(msg("loginDone"), c.Name)))
 	}
-	return config{}, errors.New(msg("e_expired"))
+	return c, err
 }
 
 func osName() string {
@@ -147,6 +119,10 @@ func osName() string {
 
 func main() {
 	args := os.Args[1:]
+	if gui != "" || (len(args) > 0 && (args[0] == "app" || args[0] == "uygulama")) {
+		runApp()
+		return
+	}
 	if len(args) > 0 {
 		switch args[0] {
 		case "--version", "-v", "version":
@@ -170,6 +146,22 @@ func main() {
 			return
 		}
 	}
+	// Seçenekler: -c önceki oturumu sürdürür, -r uzaktan kontrolü açar; "remote" ekransız çalışır.
+	var cont, far, headless bool
+	for len(args) > 0 {
+		switch args[0] {
+		case "-c", "--continue", "--devam":
+			cont = true
+		case "-r", "--remote":
+			far = true
+		case "remote", "uzaktan":
+			headless = true
+		default:
+			goto parsed
+		}
+		args = args[1:]
+	}
+parsed:
 	enableColors()
 	c := loadConfig()
 	if c.Token == "" {
@@ -197,22 +189,35 @@ func main() {
 			}
 		}
 	}()
+	if len(args) > 1 && (args[0] == "-p" || args[0] == "--print") {
+		s.oneShot = true
+		s.lines = make(chan input, 1)
+		go s.readInput()
+		s.turn(strings.Join(args[1:], " "))
+		return
+	}
+	if cont {
+		if s.load("") {
+			fmt.Println(dim(fmt.Sprintf(msg("resumed"), len(s.msgs))))
+		} else {
+			fmt.Println(dim(msg("noSaved")))
+		}
+	} else if _, err := os.Stat(statePath(root)); err == nil {
+		fmt.Println(dim(msg("canResume")))
+	}
 	// Ekransız uzaktan oturum: terminal okunmaz, istekler ve onaylar yalnızca siteden gelir.
-	if len(args) > 0 && (args[0] == "remote" || args[0] == "uzaktan") {
+	if headless {
+		s.done = make(chan struct{})
 		if !s.openRemote() {
 			os.Exit(1)
 		}
 		s.repl()
+		s.closeRemote()
 		return
 	}
 	s.lines = make(chan input, 1)
 	go s.readInput()
-	if len(args) > 1 && (args[0] == "-p" || args[0] == "--print") {
-		s.oneShot = true
-		s.turn(strings.Join(args[1:], " "))
-		return
-	}
-	if len(args) > 0 && (args[0] == "--remote" || args[0] == "-r") {
+	if far {
 		s.openRemote()
 	}
 	s.repl()

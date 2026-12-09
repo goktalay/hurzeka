@@ -4,11 +4,14 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -41,8 +44,58 @@ type session struct {
 	cancel  context.CancelFunc
 	ctx     context.Context
 	remote  *remote
-	lines   chan input  // terminalden okunan satırlar; ekransız uzaktan oturumda nil
-	auto    atomic.Bool // tamamen otomatik: dosya değişiklikleri ve komutlar onay sorulmadan yapılır
+	lines   chan input    // terminalden okunan satırlar; ekransız uzaktan oturumda nil
+	auto    atomic.Bool   // tamamen otomatik: dosya değişiklikleri ve komutlar onay sorulmadan yapılır
+	resume  string        // sitedeki oturum kimliği: aynı klasörde sürdürülünce yazışma kaldığı yerden devam eder
+	done    chan struct{} // ekransız oturum bununla biter
+	once    sync.Once
+}
+
+// Ekransız oturumu bitirir: uzaktan kontrol kapandıysa bekleyecek bir şey kalmaz.
+func (s *session) quit() {
+	s.once.Do(func() {
+		if s.done != nil {
+			close(s.done)
+		}
+	})
+	s.interrupt()
+}
+
+// Klasörün son oturumu: konuşma ve sitedeki oturum kimliği. "hurzeka -c" bununla kaldığı yerden sürer.
+type saved struct {
+	ID   string           `json:"id"`
+	Root string           `json:"root"`
+	Msgs []map[string]any `json:"msgs"`
+}
+
+func statePath(root string) string {
+	h := sha256.Sum256([]byte(root))
+	return filepath.Join(filepath.Dir(configPath()), "sessions", hex.EncodeToString(h[:8])+".json")
+}
+
+func (s *session) save() {
+	if s.oneShot || (len(s.msgs) == 0 && s.resume == "") {
+		return
+	}
+	p := statePath(s.root)
+	if os.MkdirAll(filepath.Dir(p), 0o700) != nil {
+		return
+	}
+	s.mu.Lock()
+	b, _ := json.Marshal(saved{ID: s.resume, Root: s.root, Msgs: s.msgs})
+	s.mu.Unlock()
+	_ = os.WriteFile(p, b, 0o600)
+}
+
+// Klasörün saklanan oturumunu yükler; yoksa false. only verilirse yalnızca o kimlikteki oturum yüklenir.
+func (s *session) load(only string) bool {
+	var v saved
+	b, err := os.ReadFile(statePath(s.root))
+	if err != nil || json.Unmarshal(b, &v) != nil || (only != "" && v.ID != only) {
+		return false
+	}
+	s.msgs, s.resume = v.Msgs, v.ID
+	return len(v.Msgs) > 0 || v.ID != ""
 }
 
 // Onay modunu değiştirir ve siteye bildirir.
@@ -143,6 +196,7 @@ func (s *session) repl() {
 				continue
 			case "/temizle", "/clear":
 				s.msgs = nil
+				s.save()
 				fmt.Println(dim(msg("cleared")))
 				s.emit("notice", "text", msg("cleared"))
 				continue
@@ -153,6 +207,8 @@ func (s *session) repl() {
 				s.toggleRemote()
 				continue
 			}
+		case <-s.done:
+			return
 		case text = <-remote:
 			if s.lines != nil {
 				fmt.Print("\r")
@@ -162,6 +218,7 @@ func (s *session) repl() {
 		s.emit("user", "text", text)
 		s.emit("busy")
 		s.turn(text)
+		s.save()
 		s.emit("idle")
 		fmt.Println()
 	}
@@ -375,6 +432,7 @@ func (s *session) step(ctx context.Context) (string, []call, string) {
 			}
 			defer fmt.Println(dim("  " + note))
 			s.emit("notice", "text", note)
+			s.emitEvent(map[string]any{"type": "usage", "in": e.TokensIn, "out": e.TokensOut})
 		}
 	}
 	if thinking {

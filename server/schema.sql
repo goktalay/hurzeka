@@ -228,3 +228,33 @@ CREATE TABLE IF NOT EXISTS memories (
 );
 CREATE INDEX IF NOT EXISTS memories_user ON memories(user_id, id);
 ALTER TABLE users ADD COLUMN IF NOT EXISTS memory boolean NOT NULL DEFAULT true;
+
+-- Yanıt uzunluğu sınırı kalktı: eski kayıtlı değer bir kez 0'a (sınırsız) çekilir; yönetici sonradan yeniden sınır koyabilir.
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM settings WHERE key='unlimited_answers') THEN
+    UPDATE settings SET value='0' WHERE key='max_tokens';
+    INSERT INTO settings VALUES ('unlimited_answers','true');
+  END IF;
+END $$;
+
+-- Hürzeka Code oturumları: program kapansa da yazışma sitede okunabilir ve aynı klasörde sürdürülebilir.
+CREATE TABLE IF NOT EXISTS code_sessions (
+  id text PRIMARY KEY,
+  user_id uuid NOT NULL REFERENCES users ON DELETE CASCADE,
+  key_id uuid REFERENCES code_tokens ON DELETE SET NULL,
+  name text NOT NULL,
+  cwd text NOT NULL DEFAULT '',
+  os text NOT NULL DEFAULT '',
+  title text NOT NULL DEFAULT '',
+  info jsonb NOT NULL DEFAULT '{}',
+  created_at timestamptz NOT NULL DEFAULT now(),
+  seen_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS code_sessions_user ON code_sessions(user_id, seen_at DESC);
+CREATE TABLE IF NOT EXISTS code_events (
+  session_id text NOT NULL REFERENCES code_sessions ON DELETE CASCADE,
+  n integer NOT NULL,
+  event jsonb NOT NULL,
+  PRIMARY KEY (session_id, n)
+);
+

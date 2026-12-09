@@ -235,3 +235,9 @@ button.chip.open{font:inherit;color:inherit;cursor:pointer;text-align:left}.chip
 @media(max-width:760px){.head-btn{padding:0;width:2.5rem;justify-content:center}.head-btn span{display:none}}
 .code-panel>header strong{font-size:1.02rem}.code-panel .pairs dd{text-align:right;overflow-wrap:anywhere;min-width:0}.code-panel .pairs dt small{color:var(--soft);font-weight:400}.code-panel .net dd small{display:block;color:var(--soft);font-size:.8rem}.code-panel .small.warn{color:var(--bad)}.code-panel .segments{display:flex}.code-panel .segments button{flex:1}
 .conv.code .code-title{display:inline-block;max-width:100%;vertical-align:bottom;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* Saklanan Code oturumları: bağlantı kesik simgesi, sürdürme satırı, bağlı bilgisayar */
+.off-icon{width:1rem;height:1rem;flex:none;fill:none;stroke:var(--bad);stroke-width:2;stroke-linecap:round;stroke-linejoin:round;vertical-align:-.15em;margin-right:.4rem}
+.code-off{display:flex;align-items:center;gap:.5rem;margin:0 0 .5rem;padding:.55rem .7rem;border-radius:.7rem;background:color-mix(in srgb,var(--bad) 9%,transparent);font-size:.9rem}.code-off span{flex:1;min-width:0}.code-off .off-icon{width:1.2rem;height:1.2rem;margin:0}
+.code-host{display:flex;align-items:center;margin:.2rem .6rem .6rem}.live-dot.still{animation:none;background:var(--ok,#2a8f4a)}.code-pick{margin:0 .4rem .6rem}.head-btn+.head-more{margin-left:.2rem}.head-more+.panel-btn{margin-left:.2rem}
+.conv.code .code-title{max-width:calc(100% - 1.5rem)}

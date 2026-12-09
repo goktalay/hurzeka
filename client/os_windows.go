@@ -4,10 +4,14 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
+	"strings"
 	"syscall"
 	"unicode/utf16"
 	"unsafe"
@@ -59,8 +63,91 @@ func shellName() string { return "powershell" }
 
 func shellCommand(ctx context.Context, command string) *exec.Cmd {
 	c := exec.CommandContext(ctx, "powershell", "-NoProfile", "-NonInteractive", "-Command", "[Console]::OutputEncoding=[Text.Encoding]::UTF8; "+command)
+	hide(c)
 	c.Cancel = func() error {
-		return exec.Command("taskkill", "/T", "/F", "/PID", strconv.Itoa(c.Process.Pid)).Run()
+		k := exec.Command("taskkill", "/T", "/F", "/PID", strconv.Itoa(c.Process.Pid))
+		hide(k)
+		return k.Run()
 	}
 	return c
+}
+
+// Pencereli uygulamada komutlar konsol penceresi açmadan çalışır.
+func hide(c *exec.Cmd) {
+	if gui != "" {
+		c.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	}
+}
+
+var (
+	user32       = syscall.NewLazyDLL("user32.dll")
+	messageBox   = user32.NewProc("MessageBoxW")
+	setStdHandle = kernel32.NewProc("SetStdHandle")
+)
+
+// Klasör seçme penceresi: Windows'un kendi penceresi PowerShell üzerinden açılır, her zaman en önde durur.
+// Seçilen yol Türkçe harfler bozulmasın diye base64 olarak okunur. Vazgeçilirse boş döner.
+const pickScript = `Add-Type -AssemblyName System.Windows.Forms
+$f = New-Object System.Windows.Forms.Form
+$f.TopMost = $true; $f.ShowInTaskbar = $false; $f.Opacity = 0; $f.StartPosition = 'CenterScreen'
+$f.Show(); $f.Activate()
+$d = New-Object System.Windows.Forms.FolderBrowserDialog
+$d.Description = $env:HURZEKA_TITLE; $d.ShowNewFolderButton = $true
+if ($d.ShowDialog($f) -eq [System.Windows.Forms.DialogResult]::OK) { [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($d.SelectedPath)) }
+$f.Close()`
+
+func pickFolder(title string) string {
+	c := exec.Command("powershell", "-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-Command", pickScript)
+	c.Env = append(os.Environ(), "HURZEKA_TITLE="+title)
+	hide(c)
+	out, err := c.Output()
+	fmt.Fprintf(os.Stderr, "klasör seçimi: %q %v\n", strings.TrimSpace(string(out)), err)
+	if err != nil {
+		return ""
+	}
+	b, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(out)))
+	if err != nil {
+		return ""
+	}
+	return string(b)
+}
+
+// Pencereli uygulamanın konsolu yoktur: yazdıkları ve beklenmeyen hatalar bu dosyaya gider.
+func logTo(p string) {
+	f, err := os.OpenFile(p, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
+		return
+	}
+	os.Stdout, os.Stderr = f, f
+	setStdHandle.Call(uintptr(uint32(0xfffffff4)), f.Fd())
+	setStdHandle.Call(uintptr(uint32(0xfffffff5)), f.Fd())
+}
+
+func notify(text string) {
+	t, _ := syscall.UTF16PtrFromString(text)
+	c, _ := syscall.UTF16PtrFromString("Hürzeka Code")
+	messageBox.Call(0, uintptr(unsafe.Pointer(t)), uintptr(unsafe.Pointer(c)), 0x40|0x40000)
+}
+
+// Siteyi adres çubuğu olmayan kendi penceresinde açar ve pencere kapanana kadar bekler.
+// Edge ya da Chrome kendi profil klasörüyle açılır; ikisi de yoksa varsayılan tarayıcı kullanılır.
+func openWindow(url string) {
+	var places []string
+	for _, root := range []string{os.Getenv("ProgramFiles(x86)"), os.Getenv("ProgramFiles"), os.Getenv("LOCALAPPDATA")} {
+		if root != "" {
+			places = append(places, filepath.Join(root, "Microsoft", "Edge", "Application", "msedge.exe"), filepath.Join(root, "Google", "Chrome", "Application", "chrome.exe"))
+		}
+	}
+	for _, exe := range places {
+		if _, err := os.Stat(exe); err != nil {
+			continue
+		}
+		profile := filepath.Join(filepath.Dir(configPath()), "pencere")
+		c := exec.Command(exe, "--app="+url, "--user-data-dir="+profile, "--no-first-run", "--no-default-browser-check", "--window-size=1280,860")
+		if c.Run() == nil {
+			return
+		}
+	}
+	openBrowser(url)
+	notify(msg("appFallback"))
 }

@@ -6,44 +6,54 @@ import { Thinking } from "./Thinking";
 import { Segments } from "./UserMenu";
 import { api, codeOf } from "./api";
 import { usePrefs } from "./i18n";
+import { useSession } from "./main";
 
 const tr = {
   title: "Uzaktan kontrol", lead: "Bilgisayarındaki hurzeka oturumunda /remote yazarak (ya da hurzeka --remote ile başlatarak) açtığın oturumu buradan, telefonundan ya da başka bir bilgisayardan yönet. Dosyalar ve komutlar yine o bilgisayarda çalışır; onayları buradan verirsin.",
-  none: "Açık oturum yok. Proje klasöründe hurzeka oturumunda /remote yaz ya da şunu çalıştır:", open: "Aç", back: "Oturumlar", working: "Çalışıyor", ready: "Hazır", since: "{d} tarihinde başladı",
+  none: "Oturum yok. Proje klasöründe hurzeka oturumunda /remote yaz ya da şunu çalıştır:", open: "Aç", back: "Oturumlar", working: "Çalışıyor", ready: "Hazır", since: "{d} tarihinde başladı",
   runsThere: "Dosyalar ve komutlar o bilgisayarda çalışır.", ph: "Ne yapılmasını istiyorsun?", send: "Gönder", stop: "Durdur", thinking: "düşünüyor…", yes: "Evet", no: "Hayır", always: "Bu oturumda hep evet", reason: "Hayır diyorsan yerine ne istediğini yazabilirsin", 
   a_yes: "Onaylandı", a_no: "Reddedildi", a_always: "Bu oturumda hep onaylı", a_auto: "Onaylandı, tamamen otomatiğe geçildi",
-  panel: "Oturum", close: "Kapat", p_session: "Bu oturum", p_state: "Durum", p_started: "Başlangıç", p_folder: "Klasör", p_approvals: "Onaylar", m_ask: "Sor", m_auto: "Tamamen otomatik",
+  panel: "Oturum", p_title: "Oturum adı", p_seen: "Son bağlantı", p_id: "Oturum kimliği", ctx: "Bağlam doluluğu", ctxNote: "Son adımda modele giden konuşmanın bağlam penceresine oranı. Dolmaya yaklaşınca program eski adımları kısaltır.", noUsage: "Bu oturum için henüz token kaydı yok. Kayıt, programın 0.4.2 ve sonraki sürümlerinde tutulur.", close: "Kapat", p_session: "Bu oturum", p_state: "Durum", p_started: "Başlangıç", p_folder: "Klasör", p_approvals: "Onaylar", m_ask: "Sor", m_auto: "Tamamen otomatik",
   askNote: "Dosya değişiklikleri ve komutlar için onayın istenir. Onay kartında \"Bu oturumda hep evet\" dersen o tür işlem bu oturumda bir daha sorulmaz.", autoNote: "Dosya değişiklikleri ve komutlar onay sorulmadan yapılıyor.",
   autoAsk: "Tamamen otomatik modda program dosyaları değiştirir ve komutları sana sormadan, o bilgisayarda senin yetkinle çalıştırır. Açılsın mı?",
   p_access: "Bilgisayar ve erişim", p_name: "Bilgisayar", p_user: "Kullanıcı", p_os: "İşletim sistemi", p_ip: "İnternet adresi (IP)", p_local: "Yerel adres", p_net: "Ağ", p_version: "Program sürümü", unknown: "Bilinmiyor",
-  closeRemote: "Uzaktan kontrolü kapat", closeAsk: "Bu oturum siteden kaldırılsın mı? Bilgisayardaki oturum açık kalır; orada /remote yazarak yeniden açabilirsin.", closed: "Oturum kapandı. Bilgisayardaki program durmuş ya da bağlantısı kaldırılmış.", empty: "Oturum hazır. İlk isteğini yaz.",
+  closeRemote: "Bağlantıyı kes", closeAsk: "Bu oturumun siteyle bağlantısı kesilsin mi? Yazışma burada kalır; bilgisayarda /remote yazarak ya da hurzeka -c ile yeniden bağlayabilirsin.",
+  offline: "Bağlantı kesik", offNote: "Bu oturumun bilgisayarla bağlantısı yok; yazışmayı okuyabilirsin. Sürdürmek için o bilgisayarda aynı klasörde şunu çalıştır: hurzeka -c --remote", offHost: "Bu oturumun bilgisayarla bağlantısı yok; yazışmayı okuyabilirsin. Bilgisayarındaki uygulama açık: aynı klasörde sürdürebilirsin.", resume: "Sürdür", noHistory: "Bu oturumda henüz yazışma yok.",
+  del: "Oturumu sil", deleteAsk: "Bu oturum ve yazışması siteden kalıcı olarak silinsin mi? Bilgisayarındaki dosyalara dokunulmaz.", deleted: "Bu oturum silindi.", keepNote: "Yazışma ve bu bilgiler, sen silene ya da hesabını kapatana kadar sunucuda saklanır.", s_off: "bağlantı kesik", closed: "Oturum kapandı. Bilgisayardaki program durmuş ya da bağlantısı kaldırılmış.", empty: "Oturum hazır. İlk isteğini yaz.",
   q_files: "Dosya değişikliği onayı", q_run: "Komut onayı", warn: "Onayladığın komut o bilgisayarda senin yetkinle çalışır. Tanımadığın komutu onaylama.",
 };
 const en: typeof tr = {
   title: "Remote control", lead: "Drive a session you opened by typing /remote in hurzeka on your computer (or started with hurzeka --remote) from here, from your phone or another computer. Files and commands still run on that computer; you approve them here.",
-  none: "No open session. Type /remote in a hurzeka session in your project folder, or run:", open: "Open", back: "Sessions", working: "Working", ready: "Ready", since: "Started {d}",
+  none: "No sessions. Type /remote in a hurzeka session in your project folder, or run:", open: "Open", back: "Sessions", working: "Working", ready: "Ready", since: "Started {d}",
   runsThere: "Files and commands run on that computer.", ph: "What should be done?", send: "Send", stop: "Stop", thinking: "thinking…", yes: "Yes", no: "No", always: "Always in this session", reason: "If you say no, you can write what you want instead",
   a_yes: "Approved", a_no: "Declined", a_always: "Always approved in this session", a_auto: "Approved, switched to fully automatic",
-  panel: "Session", close: "Close", p_session: "This session", p_state: "State", p_started: "Started", p_folder: "Folder", p_approvals: "Approvals", m_ask: "Ask", m_auto: "Fully automatic",
+  panel: "Session", p_title: "Session name", p_seen: "Last connected", p_id: "Session id", ctx: "Context used", ctxNote: "Share of the context window taken by the conversation sent to the model in the last step. Near the limit the program shortens older steps.", noUsage: "No token record for this session yet. Recording starts with program version 0.4.2.", close: "Close", p_session: "This session", p_state: "State", p_started: "Started", p_folder: "Folder", p_approvals: "Approvals", m_ask: "Ask", m_auto: "Fully automatic",
   askNote: "You are asked before file changes and commands. If you choose \"Always in this session\" on an approval card, that kind of action is not asked again in this session.", autoNote: "File changes and commands run without asking.",
   autoAsk: "In fully automatic mode the program changes files and runs commands on that computer with your rights, without asking you. Turn it on?",
   p_access: "Computer and access", p_name: "Computer", p_user: "User", p_os: "Operating system", p_ip: "Internet address (IP)", p_local: "Local address", p_net: "Network", p_version: "Program version", unknown: "Unknown",
-  closeRemote: "Turn off remote control", closeAsk: "Remove this session from the site? The session on the computer stays open; type /remote there to bring it back.", closed: "The session is closed. The program on the computer has stopped or its connection was removed.", empty: "The session is ready. Write your first request.",
+  closeRemote: "Disconnect", closeAsk: "Disconnect this session from the site? The conversation stays here; reconnect by typing /remote on the computer or with hurzeka -c.",
+  offline: "Disconnected", offNote: "This session is not connected to the computer; you can still read the conversation. To continue, run this in the same folder on that computer: hurzeka -c --remote", offHost: "This session is not connected to the computer; you can still read the conversation. The app on your computer is open: you can continue in the same folder.", resume: "Continue", noHistory: "No conversation in this session yet.",
+  del: "Delete session", deleteAsk: "Permanently delete this session and its conversation from the site? Files on your computer are not touched.", deleted: "This session was deleted.", keepNote: "The conversation and these details are kept on the server until you delete them or close your account.", s_off: "disconnected", closed: "The session is closed. The program on the computer has stopped or its connection was removed.", empty: "The session is ready. Write your first request.",
   q_files: "File change approval", q_run: "Command approval", warn: "A command you approve runs on that computer with your rights. Do not approve a command you do not recognise.",
 };
-export type Session = { id: string; name: string; cwd: string; os: string; since: number; busy: boolean; title?: string; mode?: "ask" | "auto"; ip?: string; user?: string; version?: string; nets?: string[] };
+export type Session = { id: string; name: string; cwd: string; os: string; since: number; busy: boolean; online?: boolean; seen?: number; host?: string | null; title?: string; mode?: "ask" | "auto"; ip?: string; user?: string; version?: string; nets?: string[] };
 /** Açık Code oturumları; görünür sayfada birkaç saniyede bir yenilenir. on: false iken sorulmaz. */
-export function useSessions(on: boolean) {
-  const [list, setList] = useState<Session[]>();
+export type Host = { id: string; name: string; os: string; version: string };
+/** Code oturumları (bağlı olsun olmasın) ve pencereli uygulaması açık bilgisayarlar; görünür sayfada birkaç saniyede bir yenilenir. on: false iken sorulmaz. */
+export function useCode(on: boolean) {
+  const [data, setData] = useState<{ sessions: Session[]; hosts: Host[]; context?: number }>();
   useEffect(() => {
     if (!on) return; let live = true, timer = 0;
-    const tick = async () => { if (!document.hidden) try { const r = await api<{ sessions: Session[] }>("/code/remote"); if (live) setList(r.sessions); } catch { /* sayfa hatayı başka yerde gösterir */ } if (live) timer = window.setTimeout(tick, 4000); };
+    const tick = async () => { if (!document.hidden) try { const r = await api<{ sessions: Session[]; hosts: Host[]; context?: number }>("/code/remote"); if (live) setData(r); } catch { /* sayfa hatayı başka yerde gösterir */ } if (live) timer = window.setTimeout(tick, 3000); };
     void tick(); return () => { live = false; clearTimeout(timer); };
   }, [on]);
-  return list;
+  return data;
 }
+export const useSessions = (on: boolean) => useCode(on)?.sessions;
+/** Bağlantı kesik simgesi. */
+export const Offline = ({ label }: { label: string }) => <svg className="off-icon" viewBox="0 0 24 24" role="img" aria-label={label}><title>{label}</title><path d="M3 3l18 18M8.5 16.5a5 5 0 0 1 7 0M5 13a10 10 0 0 1 4.2-2.6M19 13a10 10 0 0 0-5-2.8M2 9a15 15 0 0 1 4.3-2.9M22 9a15 15 0 0 0-11.4-3.8M12 20h.01" /></svg>;
 export const remoteTexts = (lang: string) => (lang === "tr" ? tr : en);
-type Ev = { n: number; type: string; text?: string; id?: string; kind?: string; title?: string; value?: string; always?: boolean };
+type Ev = { n: number; type: string; in?: number; out?: number; text?: string; id?: string; kind?: string; title?: string; value?: string; always?: boolean };
 type Item = { key: number; type: "user" | "text" | "tool" | "ask" | "result" | "notice"; text: string; id?: string; kind?: string; title?: string; always?: boolean; value?: string };
 
 /** Olay akışını ekrandaki satırlara çevirir: art arda gelen metin parçaları tek yanıtta birleşir. */
@@ -61,17 +71,20 @@ function fold(items: Item[], evs: Ev[]) {
 const Diff = ({ text }: { text: string }) => <pre className="diff">{text.split("\n").map((l, i) => <span key={i} className={l.startsWith("+ ") ? "add" : l.startsWith("- ") ? "del" : ""}>{l}{"\n"}</span>)}</pre>;
 
 /** Bir oturumun ekranı. onBack varsa Code sayfasındaki kutu görünümü; yoksa sohbet sayfasının ana alanı: sohbetle aynı düzen, aynı yazı kutusu. */
-export function View({ s, c, onBack, onMode }: { s: Session; c: typeof tr; onBack?(): void; onMode?(m: "ask" | "auto"): void }) {
-  const { err } = usePrefs(), [items, setItems] = useState<Item[]>([]), [busy, setBusy] = useState(s.busy), [thinking, setThinking] = useState(false), [closed, setClosed] = useState(false), [text, setText] = useState(""), [reason, setReason] = useState(""), [error, setError] = useState("");
+export function View({ s, c, onBack, onMode, onResume, onUsage }: { s: Session; c: typeof tr; onBack?(): void; onMode?(m: "ask" | "auto"): void; onResume?(): void; onUsage?(u: Usage[]): void }) {
+  const used = useRef<Usage[]>([]);
+  const { err } = usePrefs(), [items, setItems] = useState<Item[]>([]), [busy, setBusy] = useState(s.busy), [thinking, setThinking] = useState(false), [online, setOnline] = useState(s.online !== false), [gone, setGone] = useState(false), [text, setText] = useState(""), [reason, setReason] = useState(""), [error, setError] = useState("");
   const end = useRef<HTMLDivElement>(null), box = useRef<HTMLTextAreaElement>(null);
+  const closed = !online;
   useEffect(() => {
     let on = true, after = 0, timer = 0;
     const tick = async () => {
       try {
-        const r = await api<{ events: Ev[]; busy: boolean; closed: boolean; mode?: "ask" | "auto" }>(`/code/remote/${s.id}/events?after=${after}`); if (!on) return; if (r.mode) onMode?.(r.mode);
-        if (r.events.length) { after = r.events[r.events.length - 1].n; setItems(x => fold(x, r.events)); const lastKind = r.events.filter(e => e.type !== "busy" && e.type !== "idle").pop()?.type; if (lastKind) setThinking(lastKind === "think"); }
-        setBusy(r.busy); if (r.closed) return setClosed(true); timer = window.setTimeout(tick, 50);
-      } catch (e) { if (!on) return; if (codeOf(e) === "not_found") return setClosed(true); timer = window.setTimeout(tick, 3000); }
+        const r = await api<{ events: Ev[]; busy: boolean; online?: boolean; mode?: "ask" | "auto" }>(`/code/remote/${s.id}/events?after=${after}`); if (!on) return; if (r.mode) onMode?.(r.mode);
+        if (r.events.length) { after = r.events[r.events.length - 1].n; setItems(x => fold(x, r.events));
+          if (r.events.some(e => e.type === "user" || e.type === "usage")) { const u = [...used.current]; for (const e of r.events) { if (e.type === "user") u.push({ key: e.n, q: e.text ?? "", a: 0, b: 0, last: 0 }); else if (e.type === "usage" && u.length) { const l = u[u.length - 1]; u[u.length - 1] = { ...l, a: l.a + (e.in ?? 0), b: l.b + (e.out ?? 0), last: (e.in ?? 0) + (e.out ?? 0) }; } } used.current = u; onUsage?.(u.filter(x => x.a + x.b > 0)); } const lastKind = r.events.filter(e => e.type !== "busy" && e.type !== "idle").pop()?.type; if (lastKind) setThinking(lastKind === "think"); }
+        setBusy(r.busy); setOnline(r.online !== false); timer = window.setTimeout(tick, 50);
+      } catch (e) { if (!on) return; if (codeOf(e) === "not_found") { setGone(true); return setOnline(false); } timer = window.setTimeout(tick, 3000); }
     };
     void tick(); return () => { on = false; clearTimeout(timer); };
   }, [s.id]);
@@ -91,15 +104,16 @@ export function View({ s, c, onBack, onMode }: { s: Session; c: typeof tr; onBac
     for (const x of items) { if (x.type === "user") turns.push({ key: x.key, user: x, parts: [] }); else if (turns.length && !turns[turns.length - 1].user) turns[turns.length - 1].parts.push(x); else turns.push({ key: x.key, parts: [x] }); }
     return <>
       <div className="list"><div className="col code-col" aria-live="polite" aria-busy={busy}>
-        {!items.length && !closed && <p className="small">{c.empty}</p>}
-        {turns.map(g => g.user ? <article key={g.key} className="user"><div className="bubble">{g.user.text}</div></article> : <article key={g.key} className="assistant">{g.parts.map(part)}</article>)}
-        {thinking && busy && !closed && <p className="wait"><Thinking label={c.thinking} /></p>}{closed && <p className="notice">{c.closed}</p>}<div ref={end} /></div></div>
+        {!items.length && <p className="small">{closed ? c.noHistory : c.empty}</p>}
+        {turns.map(g => g.user ? <article key={g.key} id={"code-turn-" + g.key} className="user"><div className="bubble">{g.user.text}</div></article> : <article key={g.key} className="assistant">{g.parts.map(part)}</article>)}
+        {thinking && busy && !closed && <p className="wait"><Thinking label={c.thinking} /></p>}<div ref={end} /></div></div>
       <form className="composer" onSubmit={submit}>{error && <p className="error" role="alert">{error}</p>}
-        <textarea ref={box} rows={1} value={text} maxLength={20000} onChange={e => setText(e.target.value)} placeholder={closed ? c.closed : c.ph} aria-label={c.ph} disabled={closed} onKeyDown={enter} />
+        {closed && <p className="code-off" role="status"><Offline label={c.offline} /><span>{gone ? c.deleted : s.host ? c.offHost : c.offNote}</span>{!gone && s.host && onResume && <button type="button" className="btn primary" onClick={onResume}>{c.resume}</button>}</p>}
+        <textarea ref={box} rows={1} value={text} maxLength={20000} onChange={e => setText(e.target.value)} placeholder={closed ? c.offline : c.ph} aria-label={c.ph} disabled={closed} onKeyDown={enter} />
         <div className="tools"><span className="code-where" title={s.cwd}>{s.name} · {s.cwd}</span>
           {busy && !closed ? <button type="button" className="send stop" onClick={() => void send({ type: "stop" })} aria-label={c.stop} title={c.stop}><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7.5" y="7.5" width="9" height="9" rx="1.5" fill="currentColor" /></svg></button>
             : <button className="send" disabled={closed || !text.trim()} aria-label={c.send} title={c.send}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" /></svg></button>}</div></form>
-      <p className="disclaimer" role="status">{closed ? "" : busy ? c.working : c.ready} · {c.runsThere}</p></>;
+      <p className="disclaimer" role="status">{closed ? c.offline : busy ? c.working : c.ready} · {c.runsThere}</p></>;
   }
   return <div className="remote">
     <div className="remote-top"><button className="btn" onClick={onBack}>← {c.back}</button><span><strong>{s.name}</strong><small>{s.cwd}</small></span><span className={"state" + (busy ? " on" : "")} role="status">{closed ? "" : busy ? c.working : c.ready}</span></div>
@@ -120,28 +134,45 @@ function net(line: string) {
   return { name, ip, id: [id >>> 24, (id >>> 16) & 255, (id >>> 8) & 255, id & 255].join(".") + "/" + n };
 }
 /** Code oturumunun sağ paneli: oturum bilgisi, onay modu, bilgisayarın erişim bilgileri. Sohbetteki panelle aynı kabuk. */
-export function Panel({ s, c, live, onClose }: { s: Session; c: typeof tr; live?: "ask" | "auto"; onClose(): void }) {
+export type Usage = { key: number; q: string; a: number; b: number; last: number };
+/** Code oturumunun sağ paneli, sohbetteki panelle aynı kabuk: Token sekmesi (kullanım) ve Ayarlar sekmesi (ad, onay modu, bilgisayar ve erişim). */
+export function Panel({ s, c, live, usage, context, onClose, onResume, onDeleted }: { s: Session; c: typeof tr; live?: "ask" | "auto"; usage: Usage[]; context: number; onClose(): void; onResume?(): void; onDeleted(): void }) {
   // Mod oturumun olay akışından canlı gelir; tıklanan değer program onaylayana kadar (en çok 4 sn) öne alınır.
-  const { lang, err } = usePrefs(), real = live ?? s.mode ?? "ask", [want, setWant] = useState<"ask" | "auto">(), [error, setError] = useState(""), mode = want ?? real;
+  const off = s.online === false;
+  const { lang, err, t } = usePrefs(), { user } = useSession(), real = live ?? s.mode ?? "ask", [want, setWant] = useState<"ask" | "auto">(), [error, setError] = useState(""), mode = want ?? real, [tab, setTab] = useState<"tokens" | "conf">("conf");
+  const shown = s.title || s.cwd.split(/[\\/]/).filter(Boolean).pop() || s.name, [name, setName] = useState(shown);
+  useEffect(() => { setName(shown); }, [s.id, shown]);
   useEffect(() => { if (!want) return; if (want === real) return setWant(undefined); const t = window.setTimeout(() => setWant(undefined), 4000); return () => clearTimeout(t); }, [want, real]);
   const send = (body: object) => { setError(""); return api(`/code/remote/${s.id}/send`, "POST", body).then(() => true, e => { setError(err(codeOf(e))); return false; }); };
   const pick = (v: "ask" | "auto") => { if (v === mode || (v === "auto" && !confirm(c.autoAsk))) return; setWant(v); void send({ type: "mode", value: v }).then(ok => { if (!ok) setWant(undefined); }); };
+  const rename = () => { const v = name.trim(); if (!v || v === shown) return setName(shown); setError(""); api(`/code/remote/${s.id}/title`, "POST", { title: v }).catch(e => { setError(err(codeOf(e))); setName(shown); }); };
   const Pair = ({ k, v }: { k: string; v?: string }) => <div><dt>{k}</dt><dd>{v || c.unknown}</dd></div>;
+  const num = (v: number) => v.toLocaleString(lang), a = usage.reduce((x, r) => x + r.a, 0), b = usage.reduce((x, r) => x + r.b, 0), last = usage[usage.length - 1], full = last ? Math.min(1, last.last / context) : 0;
   return <section className="drawer code-panel" aria-label={c.panel} onKeyDown={e => { if (e.key === "Escape") onClose(); }}>
-    <header><strong>{c.panel}</strong><button className="icon-btn" onClick={onClose} aria-label={c.close} title={c.close}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg></button></header>
-    <div id="drawer-body"><div className="conf">
+    <header><div role="tablist">{([["tokens", t("tabTokens")], ["conf", t("tabConf")]] as const).map(([k, label]) => <button key={k} role="tab" aria-selected={k === tab} aria-controls="drawer-body" onClick={() => setTab(k)}>{label}</button>)}</div>
+      <button className="icon-btn" onClick={onClose} aria-label={c.close} title={c.close}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg></button></header>
+    <div id="drawer-body" role="tabpanel">{tab === "tokens" ? <>
+      <section><h3>{c.p_session}</h3><p className="big-num">{num(a + b)} <span>token</span></p>
+        <dl className="pairs"><div><dt>{t("tokIn")}</dt><dd>{num(a)}</dd></div><div><dt>{t("tokOut")}</dt><dd>{num(b)}</dd></div></dl>
+        <div className="meter"><span>{c.ctx}</span><span>{full.toLocaleString(lang, { style: "percent", maximumFractionDigits: full < 0.1 ? 1 : 0 })}</span><progress value={full} max={1} aria-label={c.ctx} /></div><p className="small">{usage.length ? c.ctxNote : c.noUsage}</p></section>
+      {!!usage.length && <section><h3>{t("perAnswer")}</h3><ul className="answers">{[...usage].reverse().map(r => <li key={r.key}><button onClick={() => document.getElementById("code-turn-" + r.key)?.scrollIntoView({ block: "start", behavior: "smooth" })} title={t("showInChat")}><span>{r.q}</span><strong>{num(r.a + r.b)}</strong></button></li>)}</ul></section>}
+      <section><h3>{t("account")}</h3><dl className="pairs"><div><dt>{t("tokensLeft")}</dt><dd>{user?.tokens == null ? t("unlimited") : num(user.tokens)}</dd></div></dl></section>
+    </> : <div className="conf">
       {error && <p className="error" role="alert">{error}</p>}
-      <section><h3>{c.p_session}</h3><dl className="pairs"><Pair k={c.p_state} v={s.busy ? c.working : c.ready} /><Pair k={c.p_started} v={new Date(s.since * 1000).toLocaleString(lang, { dateStyle: "medium", timeStyle: "short" })} /><Pair k={c.p_folder} v={s.cwd} /></dl></section>
-      <div><h3>{c.p_approvals}</h3><Segments<"ask" | "auto"> label={c.p_approvals} value={mode} options={[["ask", c.m_ask], ["auto", c.m_auto]]} onChange={pick} /><p className={"small" + (mode === "auto" ? " warn" : "")}>{mode === "auto" ? c.autoNote : c.askNote}</p></div>
+      <label>{c.p_title}<input value={name} maxLength={80} onChange={e => setName(e.target.value)} onBlur={rename} onKeyDown={e => { if (e.key === "Enter") e.currentTarget.blur(); }} /></label>
+      <section><h3>{c.p_session}</h3><dl className="pairs"><Pair k={c.p_state} v={off ? c.offline : s.busy ? c.working : c.ready} /><Pair k={c.p_started} v={new Date(s.since * 1000).toLocaleString(lang, { dateStyle: "medium", timeStyle: "short" })} />{s.seen && off && <Pair k={c.p_seen} v={new Date(s.seen * 1000).toLocaleString(lang, { dateStyle: "medium", timeStyle: "short" })} />}<Pair k={c.p_folder} v={s.cwd} /><Pair k={c.p_id} v={s.id} /></dl></section>
+      {!off && <div><h3>{c.p_approvals}</h3><Segments<"ask" | "auto"> label={c.p_approvals} value={mode} options={[["ask", c.m_ask], ["auto", c.m_auto]]} onChange={pick} /><p className={"small" + (mode === "auto" ? " warn" : "")}>{mode === "auto" ? c.autoNote : c.askNote}</p></div>}
       <section><h3>{c.p_access}</h3><dl className="pairs"><Pair k={c.p_name} v={s.name} /><Pair k={c.p_user} v={s.user} /><Pair k={c.p_os} v={s.os} /><Pair k={c.p_ip} v={s.ip} />
         {(s.nets ?? []).map(net).map(n => <div key={n.name + n.ip} className="net"><dt>{c.p_local} <small>{n.name}</small></dt><dd>{n.ip}<small>{c.p_net}: {n.id}</small></dd></div>)}
         <Pair k={c.p_version} v={s.version} /></dl></section>
-      <button type="button" className="btn danger" onClick={() => { if (confirm(c.closeAsk)) void send({ type: "close" }); }}>{c.closeRemote}</button>
-    </div></div></section>;
+      {off ? s.host && onResume && <button type="button" className="btn primary" onClick={onResume}>{c.resume}</button> : <button type="button" className="btn" onClick={() => { if (confirm(c.closeAsk)) void send({ type: "close" }); }}>{c.closeRemote}</button>}
+      <button type="button" className="btn danger" onClick={() => { if (confirm(c.deleteAsk)) api(`/code/remote/${s.id}`, "DELETE").then(onDeleted, e => setError(err(codeOf(e)))); }}>{c.del}</button>
+      <p className="small">{c.keepNote}</p>
+    </div>}</div></section>;
 }
 
 export default function Remote() {
   const { lang } = usePrefs(), c = lang === "tr" ? tr : en, [open, setOpen] = useState<Session>(), list = useSessions(!open);
   return <section className="box" id="uzaktan"><h2>{c.title}</h2>{open ? <View s={open} c={c} onBack={() => setOpen(undefined)} /> : <><p>{c.lead}</p>
-    {!list ? null : !list.length ? <><p className="small">{c.none}</p><div className="cmd"><code>hurzeka --remote</code></div></> : <ul className="devices">{list.map(s => <li key={s.id}><span><strong>{s.name}</strong><small>{s.cwd} · {c.since.replace("{d}", new Date(s.since * 1000).toLocaleString(lang, { dateStyle: "medium", timeStyle: "short" }))} · {s.busy ? c.working : c.ready}</small></span><button className="btn primary" onClick={() => setOpen(s)}>{c.open}</button></li>)}</ul>}</>}</section>;
+    {!list ? null : !list.length ? <><p className="small">{c.none}</p><div className="cmd"><code>hurzeka --remote</code></div></> : <ul className="devices">{list.map(s => <li key={s.id}><span><strong>{s.name}</strong><small>{s.cwd} · {c.since.replace("{d}", new Date(s.since * 1000).toLocaleString(lang, { dateStyle: "medium", timeStyle: "short" }))} · {s.online === false ? c.s_off : s.busy ? c.working : c.ready}</small></span><button className="btn primary" onClick={() => setOpen(s)}>{c.open}</button></li>)}</ul>}</>}</section>;
 }

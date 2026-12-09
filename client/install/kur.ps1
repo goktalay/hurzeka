@@ -20,5 +20,18 @@ if (($path -split ";") -notcontains $dir) {
 }
 # Acik olan bu pencerede de hemen calissin; yeni pencereler kalici ayari kendisi okur.
 if (($env:Path -split ";") -notcontains $dir) { $env:Path = $env:Path.TrimEnd(";") + ";" + $dir }
+# Pencereli uygulama: ayni klasore iner, Baslat menusune kisayolu eklenir. Indirilemezse terminal programi yine kurulmus olur.
+try {
+  $app = Join-Path $dir "Hurzeka-Code.exe"
+  $wantApp = ($sums -split "`n" | Where-Object { $_ -match " hurzeka-code-windows-amd64\.exe\s*$" }) -replace "\s.*$", ""
+  if ($wantApp) {
+    Invoke-WebRequest -UseBasicParsing "$base/hurzeka-code-windows-amd64.exe?v=$wantApp" -OutFile "$app.indirilen"
+    if ((Get-FileHash -Algorithm SHA256 "$app.indirilen").Hash.ToLower() -ne $wantApp) { Remove-Item "$app.indirilen"; throw "dogrulanamadi" }
+    Move-Item -Force "$app.indirilen" $app
+    $lnk = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path ([Environment]::GetFolderPath("Programs")) "Hurzeka Code.lnk"))
+    $lnk.TargetPath = $app; $lnk.Save()
+    Write-Host "Pencereli uygulama: Baslat menusunde 'Hurzeka Code'"
+  }
+} catch { Write-Host "Pencereli uygulama kurulamadi: $_" }
 Write-Host "Kuruldu: $file"
 Write-Host "Proje klasorunde 'hurzeka' yazarak basla."

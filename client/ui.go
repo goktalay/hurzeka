@@ -33,7 +33,9 @@ var texts = map[string][2]string{
 Kullanım:
   hurzeka              Bulunduğun klasörde oturum açar
   hurzeka -p "istek"   Tek isteği çalıştırır ve çıkar
+  hurzeka -c           Bu klasördeki önceki oturumu sürdürür
   hurzeka --remote     Oturumu açar ve sitedeki Code sekmesinde de gösterir
+  hurzeka app          Pencereli uygulama: oturumlar siteden, klasör seçilerek başlatılır
   hurzeka remote       Terminalsiz oturum: yalnızca siteden yönetilir
   hurzeka login        Bu bilgisayarı hesabına bağlar
   hurzeka logout       Bağlantıyı kaldırır
@@ -46,6 +48,8 @@ Dosya değişiklikleri ve komutlar onayını ister; oturum boyunca izin verebili
 Usage:
   hurzeka              Start a session in the current folder
   hurzeka -p "task"    Run one request and exit
+  hurzeka -c           Continue the previous session in this folder
+  hurzeka app          Windowed app: start sessions from the site by picking a folder
   hurzeka --remote     Start a session and also show it in the Code tab on the site
   hurzeka remote       Session without a terminal: driven only from the site
   hurzeka login        Connect this computer to your account
@@ -67,13 +71,22 @@ File changes and commands need your approval; you can allow them for the session
 	"fromSite":           {"siteden", "from the site"},
 	"autoOn":             {"Tamamen otomatik: dosya değişiklikleri ve komutlar onay sorulmadan yapılacak. Kapatmak için /otomatik.", "Fully automatic: file changes and commands will run without asking. Type /auto to turn off."},
 	"autoOff":            {"Onay modu: dosya değişiklikleri ve komutlar için yeniden sorulacak.", "Approval mode: you will be asked again before file changes and commands."},
+	"resumed":            {"Bu klasördeki önceki oturum sürdürülüyor (%d mesaj).", "Continuing the previous session in this folder (%d messages)."},
+	"noSaved":            {"Bu klasörde sürdürülecek oturum yok; yeni oturum başladı.", "No saved session in this folder; started a new one."},
+	"canResume":          {"Bu klasörde önceki bir oturum var. Sürdürmek için: hurzeka -c", "There is an earlier session in this folder. To continue it: hurzeka -c"},
+	"remoteDeleted":      {"Oturum siteden silindi; uzaktan kontrol kapandı.", "The session was deleted on the site; remote control is off."},
+	"appError":           {"Oturumda beklenmeyen bir hata oldu: %v", "An unexpected error occurred in the session: %v"},
+	"appRunning":         {"Hürzeka Code zaten açık.", "Hürzeka Code is already running."},
+	"pickTitle":          {"Oturumun çalışacağı proje klasörünü seç", "Choose the project folder for the session"},
+	"noFolder":           {"Klasör bulunamadı: %s", "Folder not found: %s"},
+	"appFallback":        {"Hürzeka Code çalışıyor ve tarayıcıda açıldı. Kapatmak için Tamam'a bas; açık oturumlar da kapanır.", "Hürzeka Code is running and opened in your browser. Press OK to quit; open sessions will close too."},
 	"remoteWait":         {"(yanıt siteden bekleniyor)", "(waiting for the answer from the site)"},
 	"remoteGone":         {"Uzaktan kontrol kapandı: bu bilgisayarın bağlantısı geçersiz.", "Remote control is off: this computer's connection is no longer valid."},
 	"cleared":            {"Konuşma sıfırlandı.", "Conversation cleared."},
 	"thinking":           {"düşünüyor…", "thinking…"},
 	"stopped":            {"Durduruldu.", "Stopped."},
 	"blocked":            {"Bu istek içerik kurallarına takıldı.", "This request was stopped by the content rules."},
-	"cut":                {"Yanıt uzunluk sınırında kesildi.", "The answer was cut at the length limit."},
+	"cut":                {"Yanıt modelin bağlam sınırında kesildi; sürdürmek için \"devam et\" yaz.", "The answer was cut at the model's context limit; type \"continue\" to carry on."},
 	"steps":              {"Adım sınırına ulaşıldı. Devam etmek için yeni bir istek yaz.", "Step limit reached. Send a new request to continue."},
 	"trimmed":            {"Eski araç çıktıları kısaltıldı.", "Older tool output was shortened."},
 	"askWrite":           {"Bu dosya yazılsın mı?", "Write this file?"},

@@ -7,7 +7,7 @@ import Composer from "./ComposerTools";
 import FileDialog from "./FileDialog";
 import Drawer, { type Tab } from "./Drawer";
 import SettingsDialog, { type Section } from "./SettingsDialog";
-import { Panel as CodePanel, remoteTexts, useSessions, View as CodeView } from "./Remote";
+import { Offline, Panel as CodePanel, remoteTexts, useCode, View as CodeView, type Usage } from "./Remote";
 import { Segments } from "./UserMenu";
 import { Thinking } from "./Thinking";
 import UserMenu from "./UserMenu";
@@ -108,8 +108,13 @@ export default function ChatPage() {
   const { t, err, lang, think, search, thoughts, setThink, setSearch } = usePrefs(), { user, setUser } = useSession(), nav = useNavigate(), { id, sid } = useParams();
   // Kenar çubuğu iki sekmelidir: sohbetler ve bilgisayarda açılıp uzaktan kontrole alınan Code oturumları.
   const [codeMode, setCodeMode] = useState<"ask" | "auto">();
-  useEffect(() => setCodeMode(undefined), [sid]);
-  const canCode = !!user?.features.includes("code"), [sideTab, setSideTab] = useState<"chat" | "code">(sid ? "code" : "chat"), codes = useSessions(canCode && (sideTab === "code" || !!sid)), code = codes?.find(s => s.id === sid);
+  const [codeUsage, setCodeUsage] = useState<Usage[]>([]);
+  useEffect(() => { setCodeMode(undefined); setCodeUsage([]); }, [sid]);
+  const canCode = !!user?.features.includes("code"), [sideTab, setSideTab] = useState<"chat" | "code">(sid || location.hash === "#code" ? "code" : "chat"), codeData = useCode(canCode && (sideTab === "code" || !!sid)), codes = codeData?.sessions, hosts = codeData?.hosts ?? [], code = codes?.find(s => s.id === sid);
+  // Bağlı bilgisayarda oturum başlatma: klasör orada seçilir; yeni oturum listeye düşünce açılır.
+  const [starting, setStarting] = useState<{ known: Set<string>; until: number }>(), ct = remoteTexts(lang);
+  const startCode = (resume?: string) => { const h = (resume && codes?.find(s => s.id === resume)?.host) || hosts[0]?.id; if (!h) return; void api(`/code/host/${h}/start`, "POST", { resume: resume ?? "" }).then(() => { if (!resume) setStarting({ known: new Set(codes?.map(s => s.id)), until: Date.now() + 180_000 }); }, e => alert(err(codeOf(e)))); };
+  useEffect(() => { if (!starting) return; const fresh = codes?.find(s => s.online && !starting.known.has(s.id)); if (fresh) { setStarting(undefined); nav("/code/" + fresh.id); } else if (Date.now() > starting.until || (codeData && !hosts.length)) { setStarting(undefined); if (codeData && !hosts.length) alert(t("codeLost")); } }, [codes, starting, hosts.length]);
   const codeName = (s: { title?: string; cwd: string; name: string }) => s.title || s.cwd.split(/[\\/]/).filter(Boolean).pop() || s.name;
   useEffect(() => { if (sid) setSideTab("code"); }, [sid]);
   const [convs, setConvs] = useState<Conv[]>([]), [msgs, setMsgs] = useState<Msg[]>([]), [text, setText] = useState("");
@@ -326,7 +331,7 @@ export default function ChatPage() {
       <div className="side-top"><Logo /><button className="icon-btn" onClick={() => { if (side) setSide(false); else { setWide(false); keep("hz-side", "0"); } }} aria-label={t("hideSide")} title={t("hideSide")}><Icon d="M4 5h16v14H4zM9.5 5v14M16 9.5 13.5 12l2.5 2.5" /></button></div>
       {canCode && <div className="side-tabs"><Segments<"chat" | "code"> label={t("sideTabs")} value={sideTab} options={[["chat", t("tabChats")], ["code", "Code"]]} onChange={setSideTab} /></div>}
       {sideTab === "code" ? <>
-        <div className="convs">{!codes ? null : !codes.length ? <p className="small">{t("codeNone")}</p> : <section><h2>{t("codeOpen")}</h2>{codes.map(s => <div key={s.id} className={"conv code" + (s.id === sid ? " on" : "")}><button onClick={() => open("/code/" + s.id)} aria-current={s.id === sid}>{s.busy && <span className="live-dot" role="img" aria-label={t("answering")} title={t("answering")} />}<span className="code-title">{codeName(s)}</span><small>{s.name} · {s.cwd}</small></button></div>)}</section>}</div>
+        <div className="convs">{starting && <p className="notice code-pick">{t("codePick")}</p>}{hosts.map(h => <p key={h.id} className="small code-host"><span className="live-dot still" />{t("codeHost").replace("{n}", h.name)}</p>)}{!codes ? null : !codes.length ? <p className="small">{t("codeNone")}</p> : <section><h2>{t("codeOpen")}</h2>{codes.map(s => <div key={s.id} className={"conv code" + (s.id === sid ? " on" : "")}><button onClick={() => open("/code/" + s.id)} aria-current={s.id === sid}>{s.online === false ? <Offline label={ct.offline} /> : s.busy && <span className="live-dot" role="img" aria-label={t("answering")} title={t("answering")} />}<span className="code-title">{codeName(s)}</span><small>{s.name} · {s.cwd}</small></button></div>)}</section>}</div>
       </> : <>
       {!!convs.length && <div className="find"><Icon d="M11 5a6 6 0 1 0 0 12 6 6 0 0 0 0-12M15.5 15.5 20 20" /><input type="search" value={find} onChange={e => setFind(e.target.value)} placeholder={t("findChat")} aria-label={t("findChat")} /></div>}
       <div className="convs">{!convs.length ? <p className="small">{t("noChats")}</p> : hits ? (!hits.length ? <p className="small">{t("noMatch")}</p> : <ul className="hits" aria-live="polite">{hits.map(h => <li key={h.id + h.message}><button onClick={() => open(`/sohbet/${h.id}${h.message ? "?m=" + h.message : ""}`)}><strong>{h.title}</strong><small>{h.match ? <>{h.before}<mark>{h.match}</mark>{h.after}</> : h.file ?? new Date(h.at).toLocaleDateString(lang, { dateStyle: "medium" })}</small></button></li>)}</ul>) : grouped(convs).map(([k, g]) => <section key={k}><h2>{t(k)}</h2>{g.map(c => <div key={c.id} className={"conv" + (c.id === id ? " on" : "")}><button onClick={() => open("/sohbet/" + c.id)} aria-current={c.id === id}>{c.live && <span className="live-dot" role="img" aria-label={t("answering")} title={t("answering")} />}{c.title}</button><button className="del" onClick={() => remove(c)} aria-label={t("deleteChat") + ": " + c.title}><Icon d="M5 7h14M10 7V4.5h4V7M7 7l.8 12.5h8.4L17 7" /></button></div>)}</section>)}</div>
@@ -336,11 +341,12 @@ export default function ChatPage() {
     <div className="shade" onClick={() => setSide(false)} />
     <main>
       <header><button className="icon-btn show-side" onClick={() => { if (innerWidth <= 760) setSide(true); else { setWide(true); keep("hz-side", "1"); } }} aria-label={t("menu")} title={t("menu")}><Icon d="M4 5h16v14H4zM9.5 5v14" /></button>
-        {sid ? code && <span className="title">{codeName(code)}</span> : current && <button className="title" onClick={() => showPanel(true, "conf")} title={t("tabConf")}>{current.title}</button>}
-        {sid || sideTab === "code" ? <button className="head-btn" onClick={() => open("/code")} title={t("codeSetup")}><Icon d="M8.5 8 4.5 12l4 4M15.5 8l4 4-4 4M13.5 5.5l-3 13" /><span>{t("codeSetup")}</span></button>
+        {sid ? code && <button className="title" onClick={() => showPanel(true)} title={t("tabConf")}>{codeName(code)}</button> : current && <button className="title" onClick={() => showPanel(true, "conf")} title={t("tabConf")}>{current.title}</button>}
+        {sid || sideTab === "code" ? (hosts.length ? <><button className="head-btn" onClick={() => startCode()} title={t("codeNew") + " · " + hosts[0].name}><Icon d="M12 5v14M5 12h14" /><span>{t("codeNew")}</span></button><button className="icon-btn head-more" onClick={() => open("/code")} aria-label={t("codeSetup")} title={t("codeSetup")}><Icon d="M8.5 8 4.5 12l4 4M15.5 8l4 4-4 4M13.5 5.5l-3 13" /></button></>
+          : <button className="head-btn" onClick={() => open("/code")} title={t("codeSetup")}><Icon d="M8.5 8 4.5 12l4 4M15.5 8l4 4-4 4M13.5 5.5l-3 13" /><span>{t("codeSetup")}</span></button>)
           : <button className="head-btn" onClick={() => { open("/sohbet"); box.current?.focus(); }} title={t("newChat")}><Icon d="M12 5v14M5 12h14" /><span>{t("newChat")}</span></button>}
         {(!sid || code) && <button className={"icon-btn panel-btn" + (panel ? " on" : "")} aria-expanded={panel} onClick={() => showPanel(!panel)} aria-label={t("panel")} title={t("panel")}><Icon d="M4 5h16v14H4zM14.5 5v14" /></button>}</header>
-      {sid ? (code ? <CodeView key={code.id} s={code} c={remoteTexts(lang)} onMode={setCodeMode} /> : <div className="list">{codes && <div className="empty"><p>{t("codeGone")}</p></div>}</div>) : <>
+      {sid ? (code ? <CodeView key={code.id} s={code} c={ct} onMode={setCodeMode} onUsage={setCodeUsage} onResume={() => startCode(code.id)} /> : <div className="list">{codes && <div className="empty"><p>{t("codeGone")}</p></div>}</div>) : <>
       <div className="list" ref={list} onScroll={e => { const l = e.currentTarget; stick.current = l.scrollHeight - l.scrollTop - l.clientHeight < 60; }}>
         {!msgs.length && !id ? <div className="empty"><Logo3D big /><h1>{t("hello").replace("{name}", user?.name ?? "")}</h1><p>{t("emptyHint")}</p><div className="starters">{STARTERS.map(k => <button key={k} onClick={() => { setText(t(k) + " "); box.current?.focus(); }}>{t(k)}</button>)}</div></div>
           : <div className="col" aria-live="polite" aria-busy={busy}>{msgs.map((m, i) => <article key={i} className={m.role}>
@@ -373,7 +379,7 @@ export default function ChatPage() {
       <p className="disclaimer">{t("disclaimer")}{user?.tokens != null && <> <button onClick={() => showPanel(true, "tokens")}>{t("tokensShort").replace("{n}", user.tokens.toLocaleString(lang))}</button></>}</p>
       </>}
     </main>
-    {panel && sid && code && <><div className="shade-r" onClick={() => showPanel(false)} /><CodePanel s={code} c={remoteTexts(lang)} live={codeMode} onClose={() => showPanel(false)} /></>}
+    {panel && sid && code && <><div className="shade-r" onClick={() => showPanel(false)} /><CodePanel s={code} c={ct} live={codeMode} usage={codeUsage} context={codeData?.context ?? 98304} onClose={() => showPanel(false)} onResume={() => startCode(code.id)} onDeleted={() => { showPanel(false); nav("/sohbet#code"); }} /></>}
     {panel && !sid && <><div className="shade-r" onClick={() => showPanel(false)} /><Drawer msgs={msgs} busy={busy} conf={conf} others={convs.filter(c => c.id !== id)} context={context} isNew={!id} saved={saved} tab={tab} setTab={setTab} onConf={changeConf} onFlush={() => void flush()} onJump={jump} onClose={() => showPanel(false)} onDelete={() => current && void remove(current)} /></>}
     {user && !user.consent && !ayar && <Consent onAccount={() => settings("hesap")} onYes={() => api("/account/consent", "POST").then(() => setUser({ ...user, consent: true }), problem)} />}
     {opened && <FileDialog key={opened.id} f={opened} onAttach={(n, e) => attach(opened, n, e)} onClose={() => setOpened(null)} />}

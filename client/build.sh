@@ -9,6 +9,8 @@ for t in linux/amd64 linux/arm64 windows/amd64; do
   [ "${t%/*}" = windows ] && name="$name.exe"
   CGO_ENABLED=0 GOOS="${t%/*}" GOARCH="${t#*/}" GOFLAGS=-trimpath go build -ldflags "-s -w" -o "$out/$name" .
 done
+# Windows için konsolsuz, pencereli uygulama: aynı program, farklı bağlama seçeneği.
+CGO_ENABLED=0 GOOS=windows GOARCH=amd64 GOFLAGS=-trimpath go build -ldflags "-s -w -H=windowsgui -X main.gui=1" -o "$out/hurzeka-code-windows-amd64.exe" .
 cp install/kur.sh install/kur.ps1 "$out/"
 printf '%s\n' "$v" > "$out/surum.txt"
 (cd "$out" && sha256sum hurzeka-* > SHA256SUMS)

@@ -4,9 +4,12 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
+	"os/signal"
 	"runtime"
+	"strings"
 	"syscall"
 )
 
@@ -38,4 +41,34 @@ func shellCommand(ctx context.Context, command string) *exec.Cmd {
 	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	c.Cancel = func() error { return syscall.Kill(-c.Process.Pid, syscall.SIGKILL) }
 	return c
+}
+
+// Klasör seçme penceresi: masaüstünde zenity ya da kdialog. HURZEKA_PICK verilirse o klasör seçilmiş sayılır (deneme için).
+func pickFolder(title string) string {
+	if v := os.Getenv("HURZEKA_PICK"); v != "" {
+		return v
+	}
+	for _, c := range [][]string{{"zenity", "--file-selection", "--directory", "--title=" + title}, {"kdialog", "--getexistingdirectory", ".", "--title", title}} {
+		if out, err := exec.Command(c[0], c[1:]...).Output(); err == nil {
+			return strings.TrimSpace(string(out))
+		}
+	}
+	return ""
+}
+
+func notify(text string) { fmt.Fprintln(os.Stderr, text) }
+
+func hide(*exec.Cmd) {}
+
+func logTo(string) {}
+
+// Siteyi tarayıcıda açar ve program durdurulana (Ctrl+C) kadar bekler.
+func openWindow(url string) {
+	fmt.Println(url)
+	if os.Getenv("HURZEKA_NO_WINDOW") == "" {
+		openBrowser(url)
+	}
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
+	<-sig
 }

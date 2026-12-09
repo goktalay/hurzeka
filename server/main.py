@@ -1350,7 +1350,7 @@ async def generate(uid, conv, msgs, files, think, search, allowed, q: Run, extra
                 q.put_nowait({"type": "search", "step": "failed", "items": []})
                 put_first(prompt, "İnternet araması şu an çalışmıyor. Yanıta bunu tek cümleyle belirterek başla, sonra bildiğin kadarıyla yanıtla. Kullanıcının sorusu:")
         body = {
-            "model": cfg.llm_model, "messages": prompt, "stream": True, "max_tokens": cfg.max_tokens,
+            "model": cfg.llm_model, "messages": prompt, "stream": True, **({"max_tokens": cfg.max_tokens} if cfg.max_tokens else {}),
             "stream_options": {"include_usage": True, "continuous_usage_stats": True},
             "chat_template_kwargs": {"enable_thinking": think},
             **({"temperature": 0.6, "top_p": 0.9, "top_k": 20} if think else
@@ -1912,7 +1912,7 @@ async def code_chat(b: CodeChat, u=Depends(code_user)):
             st["blocked"] = True
             return
         body = {"model": cfg.llm_model, "messages": [{"role": "system", "content": system}, *msgs], "tools": codeagent.TOOLS, "stream": True,
-                "max_tokens": 8000, "temperature": 0.4, "top_p": 0.9, "stream_options": {"include_usage": True, "continuous_usage_stats": True},
+                **({"max_tokens": cfg.max_tokens} if cfg.max_tokens else {}), "temperature": 0.4, "top_p": 0.9, "stream_options": {"include_usage": True, "continuous_usage_stats": True},
                 "chat_template_kwargs": {"enable_thinking": b.think}}
         async with llm.stream("POST", "/chat/completions", json=body) as r:
             if r.status_code != 200:
@@ -1983,27 +1983,51 @@ async def code_chat(b: CodeChat, u=Depends(code_user)):
 # oturum sitede sohbet listesinin Code sekmesine düşer ve oradan da yönetilir.
 # Sunucu yalnızca aktarır: olaylar ve mesajlar bellekte durur, oturum kapanınca silinir, veritabanına yazılmaz.
 
-REMOTE: dict[str, dict] = {}
-REMOTE_EVENTS = {"user", "think", "delta", "tool", "ask", "answered", "result", "notice", "busy", "idle", "mode"}
+REMOTE: dict[str, dict] = {}  # bağlı (program açık) oturumlar; geçmişleri code_sessions / code_events tablolarında kalır
+HOSTS: dict[str, dict] = {}  # pencereli uygulaması açık bilgisayarlar: siteden klasör seçtirip oturum başlatılabilir
+GONE: set[str] = set()  # siteden silinen oturumlar: program yeniden açmaya çalışmasın diye 410 döner
+REMOTE_EVENTS = {"user", "think", "delta", "tool", "ask", "answered", "result", "notice", "busy", "idle", "mode", "usage"}
+CODE_SESSIONS_MAX = 50
+clean = lambda v: "".join(c for c in v if c.isprintable())
 
 
 def remote_sweep():
     now = time.monotonic()
     for sid in [k for k, v in REMOTE.items() if now - v["seen"] > 90]:
         remote_drop(sid)
+    for hid in [k for k, v in HOSTS.items() if now - v["seen"] > 90]:
+        HOSTS.pop(hid, None)
 
 
 def remote_drop(sid):
+    """Bağlantı biter; yazışma veritabanında kalır."""
     s = REMOTE.pop(sid, None)
     if s:
         s["closed"] = True
         s["new"].set()
 
 
+async def remote_row(sid: str, uid):
+    r = await app.state.db.fetchrow("SELECT * FROM code_sessions WHERE id=$1 AND user_id=$2", sid, uid)
+    if not r:
+        raise fail(404, "not_found")
+    return r
+
+
 def remote_of(sid: str, uid):
     s = REMOTE.get(sid)
     if not s or s["user"] != uid:
-        raise fail(404, "not_found")
+        raise fail(409, "offline")
+    return s
+
+
+async def remote_load(row, key):
+    """Saklanan oturumu belleğe alır: program yeniden bağlandı."""
+    events = [json.loads(r["event"]) for r in await app.state.db.fetch(
+        "SELECT event FROM (SELECT n,event FROM code_events WHERE session_id=$1 ORDER BY n DESC LIMIT 3000) x ORDER BY n", row["id"])]
+    s = {"user": row["user_id"], "key": key, "events": events, "seq": events[-1]["n"] if events else 0, "size": sum(len(e.get("text", "")) for e in events),
+         "busy": False, "title": row["title"], "mode": "ask", "seen": time.monotonic(), "inbox": asyncio.Queue(maxsize=50), "new": asyncio.Event(), "closed": False}
+    REMOTE[row["id"]] = s
     return s
 
 
@@ -2011,29 +2035,48 @@ class RemoteOpen(BaseModel):
     name: str = Field(default="", max_length=80)
     cwd: str = Field(default="", max_length=300)
     os: str = Field(default="", max_length=40)
-    # Üyenin kendi panelinde görünen erişim bilgileri; yalnızca bellekte durur.
+    # Üyenin kendi panelinde görünen erişim bilgileri.
     user: str = Field(default="", max_length=60)
     version: str = Field(default="", max_length=20)
     nets: list[str] = Field(default=[], max_length=8)  # "arayüz adres/önek"
+    resume: str = Field(default="", max_length=40)  # sürdürülen oturum
+
+
+def remote_info(b, request):
+    return json.dumps({"ip": client_ip(request)[:45], "user": clean(b.user), "version": clean(b.version), "nets": [clean(n)[:80] for n in b.nets]})
 
 
 @app.post("/api/code/agent/open")
 async def agent_open(b: RemoteOpen, request: Request, u=Depends(code_user)):
+    db = app.state.db
     remote_sweep()
-    if sum(1 for v in REMOTE.values() if v["user"] == u["id"]) >= 5:
+    row = b.resume and await db.fetchrow("SELECT * FROM code_sessions WHERE id=$1 AND user_id=$2", b.resume, u["id"])
+    if not row and sum(1 for v in REMOTE.values() if v["user"] == u["id"]) >= 5:
         raise fail(429, "rate_limited")
+    if row:
+        remote_drop(row["id"])
+        await db.execute("UPDATE code_sessions SET key_id=$2,name=$3,os=$4,info=$5,seen_at=now() WHERE id=$1", row["id"], u["key_id"], clean(b.name) or "?", clean(b.os), remote_info(b, request))
+        await remote_load(row, u["key_id"])
+        return {"id": row["id"], "resumed": True}
     sid = secrets.token_urlsafe(16)
-    clean = lambda v: "".join(c for c in v if c.isprintable())
-    REMOTE[sid] = {"user": u["id"], "key": u["key_id"], "name": clean(b.name) or "?", "cwd": clean(b.cwd), "os": clean(b.os), "since": time.time(), "seen": time.monotonic(),
-                   "ip": client_ip(request)[:45], "login": clean(b.user), "version": clean(b.version), "nets": [clean(n)[:80] for n in b.nets],
-                   "events": [], "seq": 0, "size": 0, "busy": False, "title": "", "mode": "ask", "inbox": asyncio.Queue(maxsize=50), "new": asyncio.Event(), "closed": False}
-    await note(app.state.db, u["id"], "code_remote", None, clean(b.name))
-    return {"id": sid}
+    row = await db.fetchrow("INSERT INTO code_sessions(id,user_id,key_id,name,cwd,os,info) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *",
+                            sid, u["id"], u["key_id"], clean(b.name) or "?", clean(b.cwd), clean(b.os), remote_info(b, request))
+    await db.execute("DELETE FROM code_sessions WHERE user_id=$1 AND id NOT IN (SELECT id FROM code_sessions WHERE user_id=$1 ORDER BY seen_at DESC LIMIT $2)", u["id"], CODE_SESSIONS_MAX)
+    await remote_load(row, u["key_id"])
+    await note(db, u["id"], "code_remote", None, clean(b.name))
+    return {"id": sid, "resumed": False}
 
 
-def agent_session(sid, u):
-    s = remote_of(sid, u["id"])
-    if s["key"] != u["key_id"]:
+async def agent_session(sid, u):
+    s = REMOTE.get(sid)
+    if not s:  # sunucu yeniden başladı ya da bağlantı zaman aşımına uğradı: saklanan oturum yeniden bağlanır
+        if sid in GONE:
+            raise fail(410, "gone")
+        row = await app.state.db.fetchrow("SELECT * FROM code_sessions WHERE id=$1 AND user_id=$2 AND key_id=$3", sid, u["id"], u["key_id"])
+        if not row:
+            raise fail(410 if sid in GONE else 404, "not_found")
+        s = REMOTE.get(sid) or await remote_load(row, u["key_id"])
+    if s["user"] != u["id"] or s["key"] != u["key_id"]:
         raise fail(404, "not_found")
     s["seen"] = time.monotonic()
     return s
@@ -2045,7 +2088,8 @@ class RemoteEvents(BaseModel):
 
 @app.post("/api/code/agent/{sid}/events")
 async def agent_events(sid: str, b: RemoteEvents, u=Depends(code_user)):
-    s = agent_session(sid, u)
+    s = await agent_session(sid, u)
+    fresh = []
     for e in b.events:
         if e.get("type") not in REMOTE_EVENTS:
             continue
@@ -2055,27 +2099,43 @@ async def agent_events(sid: str, b: RemoteEvents, u=Depends(code_user)):
                 one[k] = e[k][:cap]
         if e.get("always") is True:
             one["always"] = True
+        for k in ("in", "out"):  # usage: adımın okuduğu ve yazdığı token
+            if type(e.get(k)) is int and 0 <= e[k] < 10_000_000:
+                one[k] = e[k]
         if one["type"] in ("busy", "idle"):
             s["busy"] = one["type"] == "busy"
         if one["type"] == "mode":
             s["mode"] = "auto" if one.get("value") == "auto" else "ask"
         if one["type"] == "user" and not s["title"]:
             s["title"] = " ".join(one.get("text", "").split())[:60]
+        s["size"] += len(one.get("text", ""))
+        # Art arda gelen yazı parçaları tek kayıtta birleşir: bellekte ve veritabanında aynı numaralar durur.
+        if one["type"] == "delta" and fresh and fresh[-1]["type"] == "delta" and len(fresh[-1]["text"]) < 60_000:
+            fresh[-1]["text"] += one.get("text", "")
+            continue
+        fresh.append(one)
+    for one in fresh:
         s["seq"] += 1
         one["n"] = s["seq"]
-        s["events"].append(one)
-        s["size"] += len(one.get("text", ""))
+    s["events"] += fresh
+    cut = None
     while len(s["events"]) > 3000 or (s["size"] > 3_000_000 and len(s["events"]) > 50):
         s["size"] -= len(s["events"].pop(0).get("text", ""))
+        cut = s["events"][0]["n"]
     old, s["new"] = s["new"], asyncio.Event()
     old.set()
+    async with app.state.db.acquire() as c, c.transaction():
+        await c.executemany("INSERT INTO code_events(session_id,n,event) VALUES($1,$2,$3) ON CONFLICT DO NOTHING", [(sid, e["n"], json.dumps(e, ensure_ascii=False)) for e in fresh])
+        await c.execute("UPDATE code_sessions SET title=$2,seen_at=now() WHERE id=$1", sid, s["title"])
+        if cut:
+            await c.execute("DELETE FROM code_events WHERE session_id=$1 AND n<$2", sid, cut)
     return {}
 
 
 @app.get("/api/code/agent/{sid}/inbox")
 async def agent_inbox(sid: str, u=Depends(code_user)):
     """Program bekler: siteden gelen mesaj, onay yanıtı ya da durdurma."""
-    s = agent_session(sid, u)
+    s = await agent_session(sid, u)
     items = []
     try:
         items.append(await asyncio.wait_for(s["inbox"].get(), 25))
@@ -2089,9 +2149,46 @@ async def agent_inbox(sid: str, u=Depends(code_user)):
 
 @app.post("/api/code/agent/{sid}/close")
 async def agent_close(sid: str, u=Depends(code_user)):
-    agent_session(sid, u)
-    remote_drop(sid)
+    s = REMOTE.get(sid)
+    if s and s["user"] == u["id"] and s["key"] == u["key_id"]:
+        remote_drop(sid)
     return {}
+
+
+class HostPoll(BaseModel):
+    id: str = Field(default="", max_length=40)
+    name: str = Field(default="", max_length=80)
+    os: str = Field(default="", max_length=40)
+    version: str = Field(default="", max_length=20)
+    close: bool = False  # uygulama kapanıyor
+
+
+@app.post("/api/code/agent/host")
+async def agent_host(b: HostPoll, u=Depends(code_user)):
+    """Pencereli uygulama bekler: siteden gelen 'oturum başlat' ve 'sürdür' istekleri."""
+    remote_sweep()
+    h = HOSTS.get(b.id)
+    if b.close:
+        if h and h["key"] == u["key_id"]:
+            HOSTS.pop(b.id, None)
+        return {"id": "", "items": []}
+    if not h or h["user"] != u["id"] or h["key"] != u["key_id"]:
+        for k in [k for k, v in HOSTS.items() if v["key"] == u["key_id"]]:  # aynı bağlantının eski kaydı: uygulama yeniden açılmış
+            HOSTS.pop(k, None)
+        if sum(1 for v in HOSTS.values() if v["user"] == u["id"]) >= 5:
+            raise fail(429, "rate_limited")
+        b.id = secrets.token_urlsafe(12)
+        h = HOSTS[b.id] = {"user": u["id"], "key": u["key_id"], "name": clean(b.name) or "?", "os": clean(b.os), "version": clean(b.version), "inbox": asyncio.Queue(maxsize=10)}
+    h["seen"] = time.monotonic()
+    items = []
+    try:
+        items.append(await asyncio.wait_for(h["inbox"].get(), 25))
+        while not h["inbox"].empty():
+            items.append(h["inbox"].get_nowait())
+    except asyncio.TimeoutError:
+        pass
+    h["seen"] = time.monotonic()
+    return {"id": b.id, "items": items}
 
 
 def remote_user(u):
@@ -2103,20 +2200,32 @@ def remote_user(u):
 @app.get("/api/code/remote")
 async def remote_list(u=Depends(current_user)):
     remote_user(u)
-    return {"sessions": [{"id": k, "name": v["name"], "cwd": v["cwd"], "os": v["os"], "since": v["since"], "busy": v["busy"], "title": v["title"], "mode": v["mode"],
-                          "ip": v["ip"], "user": v["login"], "version": v["version"], "nets": v["nets"]} for k, v in REMOTE.items() if v["user"] == u["id"]]}
+    rows = await app.state.db.fetch("SELECT * FROM code_sessions WHERE user_id=$1 ORDER BY seen_at DESC LIMIT $2", u["id"], CODE_SESSIONS_MAX)
+    hosts = {v["key"]: k for k, v in HOSTS.items() if v["user"] == u["id"]}
+    out = []
+    for r in rows:
+        live = REMOTE.get(r["id"])
+        out.append({"id": r["id"], "name": r["name"], "cwd": r["cwd"], "os": r["os"], "since": r["created_at"].timestamp(), "seen": r["seen_at"].timestamp(), "title": r["title"],
+                    "online": bool(live), "busy": bool(live and live["busy"]), "mode": live["mode"] if live else "ask", "host": hosts.get(r["key_id"]), **json.loads(r["info"])})
+    return {"context": cfg.context_tokens, "sessions": out, "hosts": [{"id": k, "name": v["name"], "os": v["os"], "version": v["version"]} for k, v in HOSTS.items() if v["user"] == u["id"]]}
 
 
 @app.get("/api/code/remote/{sid}/events")
 async def remote_events(sid: str, after: int = 0, u=Depends(current_user)):
     remote_user(u)
-    s = remote_of(sid, u["id"])
-    if not s["events"] or s["events"][-1]["n"] <= after:
-        try:
-            await asyncio.wait_for(s["new"].wait(), 25)
-        except asyncio.TimeoutError:
-            pass
-    return {"events": [e for e in s["events"] if e["n"] > after], "busy": s["busy"], "closed": s["closed"], "mode": s["mode"]}
+    s = REMOTE.get(sid)
+    if s and s["user"] == u["id"]:
+        if not s["events"] or s["events"][-1]["n"] <= after:
+            try:
+                await asyncio.wait_for(s["new"].wait(), 25)
+            except asyncio.TimeoutError:
+                pass
+        return {"events": [e for e in s["events"] if e["n"] > after], "busy": s["busy"] and not s["closed"], "online": not s["closed"], "mode": s["mode"]}
+    await remote_row(sid, u["id"])
+    rows = await app.state.db.fetch("SELECT event FROM code_events WHERE session_id=$1 AND n>$2 ORDER BY n LIMIT 3000", sid, after)
+    if not rows:
+        await asyncio.sleep(3)  # bağlı değil: site seyrek sorar
+    return {"events": [json.loads(r["event"]) for r in rows], "busy": False, "online": False, "mode": "ask"}
 
 
 class RemoteSend(BaseModel):
@@ -2135,6 +2244,57 @@ async def remote_send(sid: str, b: RemoteSend, u=Depends(current_user)):
         raise fail(409, "busy")
     try:
         s["inbox"].put_nowait(b.model_dump())
+    except asyncio.QueueFull:
+        raise fail(429, "rate_limited")
+    return {}
+
+
+@app.delete("/api/code/remote/{sid}")
+async def remote_delete(sid: str, u=Depends(current_user)):
+    """Oturumu ve yazışmasını siler; program açıksa uzaktan kontrolü kapanır, bilgisayardaki dosyalara dokunulmaz."""
+    remote_user(u)
+    await remote_row(sid, u["id"])
+    GONE.add(sid)
+    remote_drop(sid)
+    await app.state.db.execute("DELETE FROM code_sessions WHERE id=$1 AND user_id=$2", sid, u["id"])
+    return {}
+
+
+class RemoteTitle(BaseModel):
+    title: str = Field(min_length=1, max_length=80)
+
+
+@app.post("/api/code/remote/{sid}/title")
+async def remote_title(sid: str, b: RemoteTitle, u=Depends(current_user)):
+    remote_user(u)
+    await remote_row(sid, u["id"])
+    title = " ".join(clean(b.title).split())[:80]
+    if not title:
+        raise fail(422, "invalid")
+    if sid in REMOTE:
+        REMOTE[sid]["title"] = title
+    await app.state.db.execute("UPDATE code_sessions SET title=$2 WHERE id=$1 AND user_id=$3", sid, title, u["id"])
+    return {"title": title}
+
+
+class HostStart(BaseModel):
+    resume: str = Field(default="", max_length=40)
+
+
+@app.post("/api/code/host/{hid}/start")
+async def host_start(hid: str, b: HostStart, u=Depends(current_user)):
+    """Bağlı bilgisayarda klasör seçtirip oturum başlatır ya da saklanan bir oturumu aynı klasörde sürdürür."""
+    remote_user(u)
+    h = HOSTS.get(hid)
+    if not h or h["user"] != u["id"]:
+        raise fail(409, "offline")
+    await limit(f"host:{u['id']}", 120, "1 hour")
+    item = {"type": "start"}
+    if b.resume:
+        row = await remote_row(b.resume, u["id"])
+        item = {"type": "resume", "sid": row["id"], "cwd": row["cwd"]}
+    try:
+        h["inbox"].put_nowait(item)
     except asyncio.QueueFull:
         raise fail(429, "rate_limited")
     return {}
@@ -2378,7 +2538,7 @@ class ServerSettings(BaseModel):
     messages_per_hour: int = Field(ge=1, le=2000)
     concurrent_per_user: int = Field(ge=1, le=10)
     user_storage_mb: int = Field(ge=10, le=100_000)
-    max_tokens: int = Field(ge=500, le=20_000)
+    max_tokens: int = Field(ge=0, le=90_000)  # 0: sınır yok
 
 
 @app.get("/api/admin/server")

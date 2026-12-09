@@ -42,7 +42,7 @@ class Settings(BaseSettings):
     max_images: int = 12          # vLLM --limit-mm-per-prompt ile aynı olmalı
     context_chars: int = 110_000  # geçmiş + belgeler için yaklaşık bütçe
     context_tokens: int = 98_304  # vLLM --max-model-len ile aynı olmalı
-    max_tokens: int = 12_000
+    max_tokens: int = 0  # yanıt başına üst sınır; 0: sınır yok, yanıt bağlam penceresi dolana kadar sürebilir
     messages_per_hour: int = 60
     concurrent_per_user: int = 2
     queue_max: int = 5  # bir sohbette sırada bekleyebilecek istek

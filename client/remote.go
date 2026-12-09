@@ -27,6 +27,7 @@ type remote struct {
 	log     []map[string]any // oturumun ekran akışı; sunucu oturumu yitirirse baştan gönderilir
 	size    int
 	re      sync.Mutex
+	resumed bool // sunucu saklanan oturumu sürdürdü
 	off     atomic.Bool
 	msgs    chan string
 	answers chan answer
@@ -127,13 +128,14 @@ func (r *remote) sid() string {
 func (r *remote) open() int {
 	host, _ := os.Hostname()
 	var out struct {
-		ID string `json:"id"`
+		ID      string `json:"id"`
+		Resumed bool   `json:"resumed"`
 	}
 	who := ""
 	if u, err := user.Current(); err == nil {
 		who = u.Username
 	}
-	st := r.call("POST", "open", map[string]any{"name": host, "cwd": r.s.root, "os": osName() + " " + runtime.GOARCH, "user": who, "version": version, "nets": localNets()}, &out, 30*time.Second)
+	st := r.call("POST", "open", map[string]any{"name": host, "cwd": r.s.root, "os": osName() + " " + runtime.GOARCH, "user": who, "version": version, "nets": localNets(), "resume": r.s.resume}, &out, 30*time.Second)
 	if st == 200 && out.ID == "" {
 		st = 0
 	}
@@ -141,6 +143,9 @@ func (r *remote) open() int {
 		r.mu.Lock()
 		r.id = out.ID
 		r.mu.Unlock()
+		r.resumed = out.Resumed
+		r.s.resume = out.ID
+		r.s.save()
 	}
 	return st
 }
@@ -156,22 +161,32 @@ func (r *remote) lost(id string, status int) {
 	if status == 404 {
 		status = r.open()
 		if status == 200 {
-			r.mu.Lock()
-			r.pending = append([]map[string]any{}, r.log...)
-			r.mu.Unlock()
+			if !r.resumed { // sunucuda yazışma yok: ekran akışı baştan gönderilir
+				r.mu.Lock()
+				r.pending = append([]map[string]any{}, r.log...)
+				r.mu.Unlock()
+			}
 			return
 		}
 	}
-	if status == 401 || status == 403 {
+	if status == 401 || status == 403 || status == 410 { // bağlantı kaldırıldı ya da oturum siteden silindi
 		r.off.Store(true)
-		fmt.Println("\n" + yellow(msg("remoteGone")))
+		if status == 410 {
+			r.s.resume = ""
+			r.s.save()
+			fmt.Println("\n" + yellow(msg("remoteDeleted")))
+		} else {
+			fmt.Println("\n" + yellow(msg("remoteGone")))
+		}
 		if r.s.lines == nil {
-			os.Exit(0)
+			r.s.quit()
 		}
 	}
 }
 
-func refused(status int) bool { return status == 401 || status == 403 || status == 404 }
+func refused(status int) bool {
+	return status == 401 || status == 403 || status == 404 || status == 410
+}
 
 // Biriken olayları kısa aralıklarla gönderir; bağlantı koparsa aynı olayları yeniden dener.
 func (r *remote) flush() {
@@ -231,6 +246,9 @@ func (r *remote) poll() {
 				r.off.Store(true)
 				r.call("POST", id+"/close", map[string]string{}, nil, 5*time.Second)
 				fmt.Println("\n" + dim(msg("remoteOff")))
+				if r.s.lines == nil {
+					r.s.quit()
+				}
 				return
 			}
 		}
@@ -247,6 +265,9 @@ func (s *session) openRemote() bool {
 	}
 	s.remote = r
 	for _, m := range s.msgs {
+		if r.resumed { // yazışma sunucuda duruyor
+			break
+		}
 		text, _ := m["content"].(string)
 		if text == "" {
 			continue
