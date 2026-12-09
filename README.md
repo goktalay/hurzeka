@@ -57,6 +57,17 @@ Arama servisi yanıt vermezken "İnternette ara" düğmesi üyelere görünmez. 
 
 Mesajdaki herkese açık GitHub depo bağlantısı (`github.com/kullanıcı/depo`) arama servisi üzerinden zip olarak indirilir ve arşiv gibi açılır: en fazla 95 MB, mesaj başına bir depo.
 
+## Arka planda üretim, sıra, paylaşılan sohbetler ve hafıza
+
+- **Arka planda üretim:** Yanıt sunucuda üretilir ve bağlantıdan bağımsızdır. Üye sayfayı kapatsa, başka sohbete geçse ya da oturumu kapatsa da üretim sürer ve kaydedilir; sohbete dönünce `GET /api/conversations/{id}/live` ile kaldığı yerden izlenir. Üretimi süren sohbetler listede işaretlenir.
+- **Sıra:** Yanıt sürerken yazılan istekler `queue` tablosuna girer (`POST /api/conversations/{id}/queue`, sohbet başına en çok `queue_max`). Önceki yanıt bitince sunucu sıradakini kendisi başlatır (`work`, `next_job`); sunucu yeniden başlarsa sıra kaldığı yerden sürer. Durdur yalnızca süren yanıtı keser. Model yanıt veremezse ya da token biterse sıra bekletilir, üye yeni istek yazınca yeniden denenir.
+- **Paylaşılan sohbetler:** Bir sohbete üyenin en çok 3 başka sohbeti tanıtılabilir (`conversation_links`). Bu sohbetlerin son mesajları, toplam `SHARE_CHARS` karakteri geçmeyecek biçimde sistem mesajına eklenir. Paylaşılan sohbetlere eklenmiş dosyaların içeriği dahil değildir.
+- **Hafıza:** Her yanıttan sonra arka planda bir model çağrısı (`remember`) üyenin kendisi hakkında söylediği kalıcı bilgileri `memories` tablosuna not eder (üye başına en çok `MEMORY_MAX`); notlar sonraki yanıtlarda sistem mesajına eklenir. Özel nitelikli veriler, üye açıkça istemedikçe not edilmez. Üye Ayarlar > Genel > Hafıza'dan notları görür, siler ve hafızayı kapatır; notlar veri dışa aktarımına dahildir. Bu çağrının token'ı üyeden düşülmez.
+
+## Uygulamalar (Android, iOS, Windows, Ubuntu)
+
+`app/` klasöründe dört platform için tek kod tabanlı Flutter uygulaması var. Sitedeki API'yi kullanır; sunucu, `X-Hurzeka-App` başlığıyla ve Origin göndermeden gelen istekleri tarayıcı dışı sayar. Ayrıntı: [app/README.md](app/README.md), markete gönderme: [app/STORE.md](app/STORE.md). Dört platformun derlemesi `.github/workflows/app.yml` içindedir.
+
 ## Hürzeka Code
 
 `client/` klasöründeki program (Go, yalnızca standart kitaplık) üyenin bilgisayarında, proje klasöründe çalışır. Model sunucuda kalır; dosya okuma, yazma ve komutlar üyenin bilgisayarında yapılır.

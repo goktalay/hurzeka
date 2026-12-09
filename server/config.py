@@ -45,6 +45,7 @@ class Settings(BaseSettings):
     max_tokens: int = 12_000
     messages_per_hour: int = 60
     concurrent_per_user: int = 2
+    queue_max: int = 5  # bir sohbette sırada bekleyebilecek istek
 
 
 cfg = Settings()

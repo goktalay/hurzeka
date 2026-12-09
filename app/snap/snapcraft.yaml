@@ -1,0 +1,35 @@
+# Ubuntu (Snap Store) paketi. Önce `flutter build linux --release`, sonra app/ içinde `snapcraft`.
+name: hurzeka
+title: Hürzeka
+summary: Yargılamadan dinleyen, lafı dolandırmadan yanıtlayan yapay zekâ
+description: |
+  Hürzeka ile sohbet et, belge ve görsel ekle, Word, Excel, PowerPoint ve PDF
+  hazırlat. Yanıt üretimi uygulama arka plandayken de sürer.
+  Hesap gerektirir: https://hurzeka.com
+adopt-info: hurzeka
+base: core24
+grade: stable
+confinement: strict
+license: Proprietary
+icon: snap/gui/hurzeka.png
+
+apps:
+  hurzeka:
+    command: hurzeka
+    extensions: [gnome]
+    desktop: hurzeka.desktop
+    plugs: [network, audio-record, audio-playback, home]
+
+parts:
+  hurzeka:
+    plugin: dump
+    source: build/linux/x64/release/bundle
+    stage-packages: [libsecret-1-0, pulseaudio-utils, ffmpeg]
+    override-pull: |
+      craftctl default
+      craftctl set version="$(grep '^version:' $CRAFT_PROJECT_DIR/pubspec.yaml | sed 's/version: //; s/+.*//')"
+  desktop:
+    plugin: dump
+    source: snap/gui
+    organize:
+      hurzeka.desktop: hurzeka.desktop

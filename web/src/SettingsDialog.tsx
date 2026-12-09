@@ -13,6 +13,18 @@ const NAV: [Section, Key, string][] = [["genel", "general", "M4 7h9M17 7h3M4 17h
 const Row = ({ label, note, children }: { label: string; note?: string; children?: ReactNode }) => <div className="set-row"><div><span>{label}</span>{note && <small>{note}</small>}</div>{children}</div>;
 const Switch = ({ on, set, label }: { on: boolean; set(v: boolean): void; label: string }) => <button type="button" className="switch" role="switch" aria-checked={on} aria-label={label} onClick={() => set(!on)}><i /></button>;
 
+type Mem = { on: boolean; items: { id: number; text: string; at: string }[] };
+/** Hafıza: sohbetlerden çıkarılan kalıcı notlar. Üye görür, tek tek ya da toplu siler, kapatabilir. */
+function Memory({ fail }: { fail(e: unknown): void }) {
+  const { t } = usePrefs(), [m, setM] = useState<Mem>(), load = () => api<Mem>("/memory").then(setM, fail);
+  useEffect(() => { void load(); }, []);
+  if (!m) return null;
+  return <><h3>{t("memTitle")}</h3>
+    <Row label={t("memOn")} note={t("memNote")}><Switch on={m.on} set={on => { setM({ ...m, on }); api("/memory", "POST", { on }).catch(fail); }} label={t("memOn")} /></Row>
+    {!m.items.length ? <p className="small">{t("memEmpty")}</p> : <><ul className="mem">{m.items.map(i => <li key={i.id}><span>{i.text}</span><button type="button" className="icon-btn" onClick={() => api("/memory/" + i.id, "DELETE").then(load, fail)} aria-label={t("memForget") + ": " + i.text} title={t("memForget")}><Icon d="M7 7l10 10M17 7 7 17" /></button></li>)}</ul>
+      <button type="button" className="btn danger" onClick={() => { if (confirm(t("memClearAsk"))) void api("/memory", "DELETE").then(load, fail); }}>{t("memClear")}</button></>}</>;
+}
+
 function General({ fail }: { fail(e: unknown): void }) {
   const { t, lang, mode, think, thoughts, setLang, setMode, setThink, setThoughts } = usePrefs(), { user, setUser } = useSession();
   const [name, setName] = useState(user!.name), [busy, setBusy] = useState(false), pick = useRef<HTMLInputElement>(null);
@@ -27,6 +39,7 @@ function General({ fail }: { fail(e: unknown): void }) {
     <Row label={t("theme")} note={t("autoNote")}><Segments label={t("theme")} value={mode} options={[["auto", t("autoShort")], ["light", t("mode_light")], ["dark", t("mode_dark")]]} onChange={setMode} /></Row>
     <Row label={t("language")}><Segments label={t("language")} value={lang} options={[["tr", "Türkçe"], ["en", "English"]]} onChange={setLang} /></Row>
     {user!.features.includes("think") && <><h3>{t("chat")}</h3><Row label={t("think")} note={t("thinkNote")}><Switch on={think} set={setThink} label={t("think")} /></Row><Row label={t("showThoughts")}><Switch on={thoughts} set={setThoughts} label={t("showThoughts")} /></Row></>}
+    <Memory fail={fail} />
   </>;
 }
 

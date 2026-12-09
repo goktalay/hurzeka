@@ -199,3 +199,32 @@ DO $$ BEGIN
   END IF;
 END $$;
 ALTER TABLE usage ADD COLUMN IF NOT EXISTS code boolean NOT NULL DEFAULT false;
+
+-- Sıra: üretim sürerken yazılan istekler. Sırası gelince sunucu kendisi başlatır; üye sayfayı kapatsa da işlenir.
+CREATE TABLE IF NOT EXISTS queue (
+  id bigserial PRIMARY KEY,
+  conversation_id uuid NOT NULL REFERENCES conversations ON DELETE CASCADE,
+  user_id uuid NOT NULL REFERENCES users ON DELETE CASCADE,
+  text text NOT NULL,
+  file_ids uuid[] NOT NULL DEFAULT '{}',
+  think boolean NOT NULL DEFAULT false,
+  search boolean NOT NULL DEFAULT false,
+  error text,  -- başlatılamadıysa nedeni; üye yeni istek yazınca yeniden denenir
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS queue_conversation ON queue(conversation_id, id);
+-- Bir sohbetle paylaşılan öteki sohbetler: içerikleri o sohbetin bağlamına eklenir.
+CREATE TABLE IF NOT EXISTS conversation_links (
+  conversation_id uuid NOT NULL REFERENCES conversations ON DELETE CASCADE,
+  linked_id uuid NOT NULL REFERENCES conversations ON DELETE CASCADE,
+  PRIMARY KEY (conversation_id, linked_id)
+);
+-- Hafıza: üye hakkında sohbetlerden çıkarılan kalıcı notlar. Üye görür, siler, kapatabilir.
+CREATE TABLE IF NOT EXISTS memories (
+  id bigserial PRIMARY KEY,
+  user_id uuid NOT NULL REFERENCES users ON DELETE CASCADE,
+  text text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS memories_user ON memories(user_id, id);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS memory boolean NOT NULL DEFAULT true;

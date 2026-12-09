@@ -9,12 +9,12 @@ import Drawer, { type Tab } from "./Drawer";
 import SettingsDialog, { type Section } from "./SettingsDialog";
 import { Thinking } from "./Thinking";
 import UserMenu from "./UserMenu";
-import { api, chat, codeOf, download, follow, logout, lost, OFFICE, type ChatEvent, type Conf, type FileInfo, type Msg, type Source, upload } from "./api";
+import { api, chat, codeOf, download, follow, logout, lost, OFFICE, type ChatEvent, type Conf, type Queued, type FileInfo, type Msg, type Source, upload } from "./api";
 import { usePrefs, type Key } from "./i18n";
 import { Logo, useSession } from "./main";
 
-type Conv = { id: string; title: string; at: string };
-const EMPTY: Conf = { title: "", instructions: "", length: "normal", creativity: "balanced" };
+type Conv = { id: string; title: string; at: string; live?: boolean };
+const EMPTY: Conf = { title: "", instructions: "", length: "normal", creativity: "balanced", links: [] };
 const STARTERS: Key[] = ["start1", "start2", "start3", "start4"];
 const read = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
 const keep = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* depolama kapalı */ } };
@@ -104,7 +104,7 @@ function Consent({ onYes, onAccount }: { onYes(): void; onAccount(): void }) {
 export default function ChatPage() {
   const { t, err, lang, think, search, thoughts, setThink, setSearch } = usePrefs(), { user, setUser } = useSession(), nav = useNavigate(), { id } = useParams();
   const [convs, setConvs] = useState<Conv[]>([]), [msgs, setMsgs] = useState<Msg[]>([]), [text, setText] = useState("");
-  const [pending, setPending] = useState<Pending[]>([]), [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState<Pending[]>([]), [busy, setBusy] = useState(false), [queue, setQueue] = useState<Queued[]>([]), more = useRef(false);
   const [error, setError] = useState(""), [side, setSide] = useState(false), [drag, setDrag] = useState(false);
   const abort = useRef<AbortController>(null), liveId = useRef(""), halt = useRef(false), shown = useRef<string | undefined>(undefined), list = useRef<HTMLDivElement>(null), stick = useRef(true);
   const box = useRef<HTMLTextAreaElement>(null);
@@ -136,10 +136,15 @@ export default function ChatPage() {
   useEffect(() => { api<Conv[]>("/conversations").then(setConvs, problem); return () => { abort.current?.abort(); void flush(); }; }, []);
   useEffect(() => {
     if (shown.current === id) return; // akış sırasında açılan yeni sohbet
-    void flush(); abort.current?.abort(); shown.current = id; putConf(EMPTY); setSaved(false); setMsgs([]); setError(""); setBusy(false); stick.current = true; liveId.current = "";
+    void flush(); abort.current?.abort(); shown.current = id; putConf(EMPTY); setSaved(false); setMsgs([]); setQueue([]); setError(""); setBusy(false); stick.current = true; liveId.current = "";
     if (id) { const ctl = new AbortController(); abort.current = ctl; api<Conf & { context: number }>(`/conversations/${id}/settings`).then(({ context, ...c }) => { if (!ctl.signal.aborted) { putConf(c); setContext(context); } }, () => {}); void openConv(id, ctl); return () => ctl.abort(); }
   }, [id]);
   useEffect(() => { if (stick.current && list.current) list.current.scrollTop = list.current.scrollHeight; }, [msgs]);
+  // Başka sohbette süren üretim bitince kenardaki işaret kalksın
+  const anyLive = convs.some(c => c.live);
+  useEffect(() => { if (!anyLive) return; const w = setInterval(() => api<Conv[]>("/conversations").then(setConvs, () => {}), 8000); return () => clearInterval(w); }, [anyLive]);
+  const mark = (cid: string, live: boolean) => setConvs(c => c.map(x => (x.id === cid && !!x.live !== live ? { ...x, live } : x)));
+  const loadQueue = (cid: string) => api<Queued[]>(`/conversations/${cid}/queue`).then(q => { if (shown.current === cid) setQueue(q); }, () => {});
   useEffect(() => { const b = box.current!; b.style.height = "auto"; b.style.height = Math.min(b.scrollHeight, 220) + "px"; }, [text]);
 
   // Aramadan gelinen mesaja git
@@ -201,6 +206,7 @@ export default function ChatPage() {
       else if (ev.type === "balance") setUser({ ...user!, tokens: ev.tokens });
       else if (ev.type === "length") last(m => ({ ...m, note: "length" }));
       else if (ev.type === "error") last(m => ({ ...m, thinking: false, error: ev.code }));
+      else if (ev.type === "next") more.current = true; // sıradaki istek başladı: bu akış bitince ona bağlanılır
     };
     return { last, on };
   }
@@ -209,13 +215,17 @@ export default function ChatPage() {
     const load = async () => { const m = await api<Msg[]>("/conversations/" + cid); if (!ctl.signal.aborted) setMsgs(m); return m; };
     for (let n = 0; ; n++) {
       try {
+        more.current = false;
         const base = await load(), { on } = reader(ctl); let begun = false;
         if (ctl.signal.aborted) return;
+        void loadQueue(cid);
         const live = await follow(cid, ctl.signal, ev => {
-          if (!begun && !ctl.signal.aborted) { begun = true; setBusy(true); setMsgs([...base, { role: "assistant", content: "", thinking: true }]); }
+          if (!begun && !ctl.signal.aborted) { begun = true; liveId.current = cid; setBusy(true); mark(cid, true); setMsgs([...base, { role: "assistant", content: "", thinking: true }]); }
           on(ev);
         });
+        if (more.current) { n = -1; continue; }
         if (!live && base[base.length - 1]?.role === "user") await load(); // üretim iki istek arasında bitmiş olabilir
+        void loadQueue(cid);
         return;
       } catch (x) {
         if (ctl.signal.aborted) return;
@@ -228,19 +238,32 @@ export default function ChatPage() {
     try { await resume(cid, ctl); } catch (e) {
       if (ctl.signal.aborted) return;
       if (codeOf(e) === "not_found" || codeOf(e) === "invalid") nav("/sohbet", { replace: true }); else problem(e);
-    } finally { if (abort.current === ctl) { abort.current = null; liveId.current = ""; setBusy(false); setMsgs(m => m.map(x => (x.thinking ? { ...x, thinking: false } : x))); } }
+    } finally { mark(cid, false); if (abort.current === ctl) { abort.current = null; liveId.current = ""; setBusy(false); setMsgs(m => m.map(x => (x.thinking ? { ...x, thinking: false } : x))); } }
   }
+  /** Üretim sürerken yazılan istek sunucuda sıraya girer; öncekiler bitince kendiliğinden yanıtlanır. */
+  async function enqueue(cid: string, body: string, files: FileInfo[]) {
+    setText(""); setPending([]); setError("");
+    try {
+      const q = await api<Queued>(`/conversations/${cid}/queue`, "POST", { text: body, file_ids: files.map(f => f.id), think, search });
+      if (shown.current !== cid) return;
+      if (!q.started) return void loadQueue(cid);
+      // Üretim tam o anda bitmişti, istek hemen başladı.
+      if (abort.current) more.current = true; else { const ctl = new AbortController(); abort.current = ctl; setBusy(true); void openConv(cid, ctl); }
+    } catch (x) { setText(body); setPending(files.map(info => ({ key: ++seq, name: info.name, size: 0, sent: 1, stop: new AbortController(), info }))); problem(x); }
+  }
+  async function unqueue(q: Queued) { try { await api("/queue/" + q.id, "DELETE"); setQueue(x => x.filter(y => y.id !== q.id)); } catch (e) { problem(e); } }
   async function send(e?: FormEvent, accept = false) {
     e?.preventDefault();
     const body = accept ? "" : text.trim(), files = accept ? [] : pending.flatMap(p => p.info ?? []);
-    if (busy || (!accept && (uploading || (!body && !files.length)))) return;
+    if (!accept && (uploading || (!body && !files.length))) return;
+    if (busy) { const cid = liveId.current || id; if (!accept && cid) void enqueue(cid, body, files); return; }
     const ctl = new AbortController(); abort.current = ctl; stick.current = true; liveId.current = ""; halt.current = false;
     setBusy(true); setError(""); if (!accept) { setText(""); setPending([]); }
     setMsgs(m => [...(accept ? m.slice(0, -1) : [...m, { role: "user" as const, content: body, files }]), { role: "assistant", content: "", thinking: true }]);
     let cid = ""; const first = confNow.current;
     const { last, on } = reader(ctl, ev => {
       cid = ev.conversation_id;
-      setConvs(c => [{ id: cid, title: ev.title ?? c.find(x => x.id === cid)?.title ?? "", at: new Date().toISOString() }, ...c.filter(x => x.id !== cid)]);
+      setConvs(c => [{ id: cid, title: ev.title ?? c.find(x => x.id === cid)?.title ?? "", at: new Date().toISOString(), live: true }, ...c.filter(x => x.id !== cid)]);
       if (!id) {
         const c = { ...confNow.current, title: ev.title ?? "" }; if (confNow.current !== first) { unsaved.current = { id: cid, conf: c }; void flush(); }
         putConf(c); shown.current = cid; nav("/sohbet/" + cid, { replace: true });
@@ -248,26 +271,31 @@ export default function ChatPage() {
     });
     try {
       await flush();
+      let again = false; more.current = false;
       try {
         await chat({ conversation_id: id ?? null, text: body, file_ids: files.map(f => f.id), think, search, accept, ...(!id && { settings: { ...first, title: null } }) }, ctl.signal, on);
+        again = more.current;
       } catch (x) {
         // Sayfa arka plana alınınca bağlantı kopar; üretim sunucuda sürer, kaldığı yerden bağlanılır.
         if (ctl.signal.aborted || !cid || !lost(x)) throw x;
-        await resume(cid, ctl);
+        again = true;
       }
+      if (again) await resume(cid, ctl);
     } catch (x) {
       if (!ctl.signal.aborted) {
         if (cid) last(m => ({ ...m, thinking: false, error: codeOf(x) }));
         else if (accept) { last(m => ({ ...m, confirm: true })); problem(x); }
         else { setMsgs(m => m.slice(0, -2)); setText(body); setPending(files.map(info => ({ key: ++seq, name: info.name, size: 0, sent: 1, stop: new AbortController(), info }))); problem(x); }
       }
-    } finally { if (abort.current === ctl) { abort.current = null; liveId.current = ""; } halt.current = false; setBusy(false); last(m => ({ ...m, thinking: false })); }
+    } finally { if (cid) mark(cid, false); if (abort.current === ctl) { abort.current = null; liveId.current = ""; setBusy(false); } halt.current = false; last(m => ({ ...m, thinking: false })); }
   }
   /** Üretimi sunucuda da durdurur. Sohbet numarası henüz gelmediyse gelince durdurulur. */
   function stop() {
     if (!liveId.current) { halt.current = true; return; }
-    void api(`/conversations/${liveId.current}/stop`, "POST").catch(() => {}); abort.current?.abort();
+    const cid = liveId.current, done = api(`/conversations/${cid}/stop`, "POST").catch(() => {}); abort.current?.abort(); abort.current = null; liveId.current = ""; setBusy(false);
     setMsgs(m => { const l = m[m.length - 1]; return l?.content ? [...m.slice(0, -1), { ...l, thinking: false }] : m.slice(0, -1); });
+    // Durdurma yalnızca süren yanıtı keser; sırada istek varsa sunucu ona geçer, ona bağlanılır.
+    if (queue.length) void done.then(() => { if (shown.current !== cid || abort.current) return; const ctl = new AbortController(); abort.current = ctl; setBusy(true); void openConv(cid, ctl); });
   }
   /** Yükleme, ardından video ve seste işleme ilerlemesi. */
   function status(p: Pending) {
@@ -290,7 +318,7 @@ export default function ChatPage() {
       <button className="side-btn" onClick={() => open("/sohbet")}><span className="plus"><Icon d="M12 5v14M5 12h14" /></span>{t("newChat")}</button>
       {user!.features.includes("code") && <button className="side-btn" onClick={() => open("/code")}><span className="plus"><Icon d="M8.5 8 4.5 12l4 4M15.5 8l4 4-4 4M13.5 5.5l-3 13" /></span>{t("codeNav")}</button>}
       {!!convs.length && <div className="find"><Icon d="M11 5a6 6 0 1 0 0 12 6 6 0 0 0 0-12M15.5 15.5 20 20" /><input type="search" value={find} onChange={e => setFind(e.target.value)} placeholder={t("findChat")} aria-label={t("findChat")} /></div>}
-      <div className="convs">{!convs.length ? <p className="small">{t("noChats")}</p> : hits ? (!hits.length ? <p className="small">{t("noMatch")}</p> : <ul className="hits" aria-live="polite">{hits.map(h => <li key={h.id + h.message}><button onClick={() => open(`/sohbet/${h.id}${h.message ? "?m=" + h.message : ""}`)}><strong>{h.title}</strong><small>{h.match ? <>{h.before}<mark>{h.match}</mark>{h.after}</> : h.file ?? new Date(h.at).toLocaleDateString(lang, { dateStyle: "medium" })}</small></button></li>)}</ul>) : grouped(convs).map(([k, g]) => <section key={k}><h2>{t(k)}</h2>{g.map(c => <div key={c.id} className={"conv" + (c.id === id ? " on" : "")}><button onClick={() => open("/sohbet/" + c.id)} aria-current={c.id === id}>{c.title}</button><button className="del" onClick={() => remove(c)} aria-label={t("deleteChat") + ": " + c.title}><Icon d="M5 7h14M10 7V4.5h4V7M7 7l.8 12.5h8.4L17 7" /></button></div>)}</section>)}</div>
+      <div className="convs">{!convs.length ? <p className="small">{t("noChats")}</p> : hits ? (!hits.length ? <p className="small">{t("noMatch")}</p> : <ul className="hits" aria-live="polite">{hits.map(h => <li key={h.id + h.message}><button onClick={() => open(`/sohbet/${h.id}${h.message ? "?m=" + h.message : ""}`)}><strong>{h.title}</strong><small>{h.match ? <>{h.before}<mark>{h.match}</mark>{h.after}</> : h.file ?? new Date(h.at).toLocaleDateString(lang, { dateStyle: "medium" })}</small></button></li>)}</ul>) : grouped(convs).map(([k, g]) => <section key={k}><h2>{t(k)}</h2>{g.map(c => <div key={c.id} className={"conv" + (c.id === id ? " on" : "")}><button onClick={() => open("/sohbet/" + c.id)} aria-current={c.id === id}>{c.live && <span className="live-dot" role="img" aria-label={t("answering")} title={t("answering")} />}{c.title}</button><button className="del" onClick={() => remove(c)} aria-label={t("deleteChat") + ": " + c.title}><Icon d="M5 7h14M10 7V4.5h4V7M7 7l.8 12.5h8.4L17 7" /></button></div>)}</section>)}</div>
       <UserMenu onSettings={settings} />
     </aside>
     <div className="shade" onClick={() => setSide(false)} />
@@ -315,20 +343,21 @@ export default function ChatPage() {
       <form className={"composer" + (drag ? " drag" : "")} onSubmit={send}>
         {error && <p className="error" role="alert">{err(error)}</p>}
         {!!pending.length && <div className="files">{pending.map(p => <span className="chip" key={p.key}>{p.info?.kind === "image" && <img src={"/api/files/" + p.info.id} alt="" />}{p.info && (p.info.kind === "archive" || p.info.kind === "model") ? <button type="button" className="name" onClick={() => setOpened(p.info!)}>{p.name}</button> : p.info ? p.name + (p.info.truncated ? ` (${t("fileCut")})` : "") : <span className="load"><span>{p.name}</span><small>{status(p).text}</small><progress value={status(p).value} aria-label={`${p.name}: ${status(p).text}`} /></span>}{<button type="button" onClick={() => unpick(p)} aria-label={t("removeFile") + ": " + p.name}><Icon d="M7 7l10 10M17 7 7 17" /></button>}</span>)}</div>}
-        <textarea ref={box} rows={1} value={text} maxLength={60000} placeholder={t("placeholder")} aria-label={t("placeholder")} autoFocus={matchMedia("(pointer: fine)").matches} onChange={e => setText(e.target.value)}
+        {!!queue.length && <ul className="queue" aria-label={t("queued")}>{queue.map(q => <li key={q.id} className={q.error ? "bad" : ""}><span><small>{q.error ? err(q.error) : t("queued")}</small>{q.text || q.files.join(", ")}</span><button type="button" onClick={() => void unqueue(q)} aria-label={t("unqueue") + ": " + (q.text || q.files.join(", ")).slice(0, 60)} title={t("unqueue")}><Icon d="M7 7l10 10M17 7 7 17" /></button></li>)}</ul>}
+        <textarea ref={box} rows={1} value={text} maxLength={60000} placeholder={t(busy && id ? "placeholderBusy" : "placeholder")} aria-label={t(busy && id ? "placeholderBusy" : "placeholder")} autoFocus={matchMedia("(pointer: fine)").matches} onChange={e => setText(e.target.value)}
           onPaste={e => { if (e.clipboardData.files.length) { e.preventDefault(); void add([...e.clipboardData.files]); } }}
           onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && matchMedia("(pointer: fine)").matches) { e.preventDefault(); void send(); } }} />
         <div className="tools">
           <Composer onFiles={(f, faces) => void add(f, faces)} onError={problem} onText={x => { setText(v => (v.trim() ? v.trimEnd() + " " : "") + x); box.current?.focus(); }} />
           {user?.features.includes("think") && <button type="button" className={"toggle" + (think ? " on" : "")} aria-pressed={think} title={t("thinkHint")} onClick={() => setThink(!think)}>{t("think")}</button>}
           {user?.features.includes("search") && <button type="button" className={"toggle" + (search ? " on" : "")} aria-pressed={search} title={t("searchHint")} onClick={() => setSearch(!search)} aria-label={t("search")}><span className="long">{t("search")}</span><span className="short">{t("searchShort")}</span></button>}
-          {busy ? <button type="button" className="send" onClick={stop} aria-label={t("stop")} title={t("stop")}><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7.5" y="7.5" width="9" height="9" rx="1.5" fill="currentColor" /></svg></button>
-            : <button className="send" disabled={uploading || (!text.trim() && !pending.length)} aria-label={t("send")} title={t("send")}><Icon d="M12 19V5M6 11l6-6 6 6" /></button>}
+          {busy && <button type="button" className="send stop" onClick={stop} aria-label={t("stop")} title={t("stop")}><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7.5" y="7.5" width="9" height="9" rx="1.5" fill="currentColor" /></svg></button>}
+          {(!busy || (!!id && (!!text.trim() || !!pending.length))) && <button className="send" disabled={uploading || (!text.trim() && !pending.length)} aria-label={t(busy ? "queueSend" : "send")} title={t(busy ? "queueSend" : "send")}><Icon d="M12 19V5M6 11l6-6 6 6" /></button>}
         </div>
       </form>
       <p className="disclaimer">{t("disclaimer")}{user?.tokens != null && <> <button onClick={() => showPanel(true, "tokens")}>{t("tokensShort").replace("{n}", user.tokens.toLocaleString(lang))}</button></>}</p>
     </main>
-    {panel && <><div className="shade-r" onClick={() => showPanel(false)} /><Drawer msgs={msgs} busy={busy} conf={conf} context={context} isNew={!id} saved={saved} tab={tab} setTab={setTab} onConf={changeConf} onFlush={() => void flush()} onJump={jump} onClose={() => showPanel(false)} onDelete={() => current && void remove(current)} /></>}
+    {panel && <><div className="shade-r" onClick={() => showPanel(false)} /><Drawer msgs={msgs} busy={busy} conf={conf} others={convs.filter(c => c.id !== id)} context={context} isNew={!id} saved={saved} tab={tab} setTab={setTab} onConf={changeConf} onFlush={() => void flush()} onJump={jump} onClose={() => showPanel(false)} onDelete={() => current && void remove(current)} /></>}
     {user && !user.consent && !ayar && <Consent onAccount={() => settings("hesap")} onYes={() => api("/account/consent", "POST").then(() => setUser({ ...user, consent: true }), problem)} />}
     {opened && <FileDialog key={opened.id} f={opened} onAttach={(n, e) => attach(opened, n, e)} onClose={() => setOpened(null)} />}
     {ayar && <SettingsDialog section={["genel", "kullanim", "guvenlik", "hesap"].includes(ayar) ? ayar : "genel"} onSection={settings} onClose={() => settings(null)} />}

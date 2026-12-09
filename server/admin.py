@@ -180,7 +180,7 @@ def disks():
 def device(agent: str) -> str:
     """Tarayıcı bilgisinin yalnızca okunur özeti saklanır."""
     first = lambda pairs: next((n for k, n in pairs if k in agent), "")
-    browser = first((("Edg", "Edge"), ("OPR", "Opera"), ("SamsungBrowser", "Samsung Internet"), ("Firefox", "Firefox"), ("FxiOS", "Firefox"), ("CriOS", "Chrome"), ("Chrome", "Chrome"), ("Safari", "Safari")))
+    browser = first((("HurzekaApp", "Uygulama"), ("Edg", "Edge"), ("OPR", "Opera"), ("SamsungBrowser", "Samsung Internet"), ("Firefox", "Firefox"), ("FxiOS", "Firefox"), ("CriOS", "Chrome"), ("Chrome", "Chrome"), ("Safari", "Safari")))
     system = first((("iPhone", "iPhone"), ("iPad", "iPad"), ("Android", "Android"), ("Windows", "Windows"), ("Mac OS", "Mac"), ("Linux", "Linux")))
     return ", ".join(x for x in (browser, system) if x)
 

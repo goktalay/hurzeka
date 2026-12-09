@@ -7,7 +7,7 @@ import { Segments } from "./UserMenu";
 export type Tab = "files" | "tokens" | "conf";
 const TABS: [Tab, Key][] = [["files", "tabFiles"], ["tokens", "tabTokens"], ["conf", "tabConf"]];
 const Icon = ({ d }: { d: string }) => <svg viewBox="0 0 24 24" aria-hidden="true"><path d={d} /></svg>;
-type Props = { msgs: Msg[]; busy: boolean; conf: Conf; context: number; isNew: boolean; saved: boolean; tab: Tab; setTab(t: Tab): void; onConf(c: Conf, now?: boolean): void; onFlush(): void; onJump(i: number): void; onClose(): void; onDelete(): void };
+type Props = { msgs: Msg[]; busy: boolean; conf: Conf; others: { id: string; title: string }[]; context: number; isNew: boolean; saved: boolean; tab: Tab; setTab(t: Tab): void; onConf(c: Conf, now?: boolean): void; onFlush(): void; onJump(i: number): void; onClose(): void; onDelete(): void };
 
 function Files({ msgs, busy, onJump }: Props) {
   const { t, err, lang } = usePrefs(), [work, setWork] = useState(""), [error, setError] = useState("");
@@ -38,13 +38,16 @@ function Tokens({ msgs, busy, context, onJump }: Props) {
       {acc && <div><dt>{t("used30")}</dt><dd>{num(acc.used_30d)}</dd></div>}</dl></section></>;
 }
 
-function Settings({ conf, isNew, saved, onConf, onFlush, onDelete }: Props) {
-  const { t } = usePrefs();
+function Settings({ conf, others, isNew, saved, onConf, onFlush, onDelete }: Props) {
+  const { t } = usePrefs(), free = others.filter(c => !conf.links.includes(c.id));
   return <div className="conf"><p className="small">{t(isNew ? "confNew" : "confNote")}</p>
     {!isNew && <label>{t("chatName")}<input value={conf.title} maxLength={80} onChange={e => onConf({ ...conf, title: e.target.value })} onBlur={onFlush} /></label>}
     <label>{t("instructions")}<textarea rows={5} value={conf.instructions} maxLength={2000} placeholder={t("instructionsHint")} onChange={e => onConf({ ...conf, instructions: e.target.value })} onBlur={onFlush} /></label>
     <div><h3>{t("answerLength")}</h3><Segments label={t("answerLength")} value={conf.length} options={[["short", t("len_short")], ["normal", t("len_normal")], ["long", t("len_long")]]} onChange={length => onConf({ ...conf, length }, true)} /></div>
     <div><h3>{t("creativity")}</h3><Segments label={t("creativity")} value={conf.creativity} options={[["precise", t("cr_precise")], ["balanced", t("cr_balanced")], ["creative", t("cr_creative")]]} onChange={creativity => onConf({ ...conf, creativity }, true)} /><p className="small">{t("creativityNote")}</p></div>
+    <div><h3>{t("sharedChats")}</h3><p className="small">{t("sharedNote")}</p>
+      {!!conf.links.length && <ul className="links">{conf.links.map(l => { const name = others.find(c => c.id === l)?.title ?? t("goneChat"); return <li key={l}><span>{name}</span><button type="button" className="icon-btn" onClick={() => onConf({ ...conf, links: conf.links.filter(x => x !== l) }, true)} aria-label={t("unshare") + ": " + name} title={t("unshare")}><Icon d="M7 7l10 10M17 7 7 17" /></button></li>; })}</ul>}
+      {conf.links.length < 3 && !!free.length && <select value="" aria-label={t("shareAdd")} onChange={e => { if (e.target.value) onConf({ ...conf, links: [...conf.links, e.target.value] }, true); }}><option value="">{t("shareAdd")}</option>{free.map(c => <option key={c.id} value={c.id}>{c.title}</option>)}</select>}</div>
     {!isNew && <><p className="small" role="status">{saved ? t("saved") : " "}</p><button className="btn danger" onClick={onDelete}>{t("deleteChat")}</button></>}</div>;
 }
 

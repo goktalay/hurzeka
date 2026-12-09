@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Hürzeka
+Comment=Yapay zekâ ile sohbet
+Exec=hurzeka
+Icon=${SNAP}/meta/gui/hurzeka.png
+Categories=Utility;Office;
+StartupWMClass=com.hurzeka.app
