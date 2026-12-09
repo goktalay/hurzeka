@@ -17,7 +17,7 @@ import (
 	"time"
 )
 
-var version = "0.5.1"
+var version = "0.6.0"
 
 type config struct {
 	Server string `json:"server"`
@@ -131,6 +131,9 @@ func main() {
 		case "--help", "-h", "help":
 			fmt.Println(msg("help"))
 			return
+		case "mcp":
+			mcpCommand(args[1:])
+			return
 		case "login":
 			if _, err := login(); err != nil {
 				fail(err)
@@ -193,7 +196,9 @@ parsed:
 		s.oneShot = true
 		s.lines = make(chan input, 1)
 		go s.readInput()
+		s.startMCP()
 		s.turn(strings.Join(args[1:], " "))
+		s.closeMCP()
 		return
 	}
 	if cont {

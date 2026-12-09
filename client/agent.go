@@ -51,6 +51,7 @@ type session struct {
 	done    chan struct{} // ekransız oturum bununla biter
 	state   atomic.Value  // o an yapılan: "" boşta, think, write, call, run, ask; siteye olaylardan ayrı bildirilir
 	dirty   atomic.Bool   // durum değişti, henüz bildirilmedi
+	mcp     *mcpHub       // bağlı MCP sunucuları ve araçları
 	once    sync.Once
 }
 
@@ -161,6 +162,8 @@ func (s *session) readLine() (string, error) {
 
 // Oturum döngüsü: istek terminalden ya da, uzaktan kontrol açıksa, siteden gelir.
 func (s *session) repl() {
+	s.startMCP()
+	defer s.closeMCP()
 	if s.lines != nil {
 		fmt.Printf("%s\n\n", fmt.Sprintf(msg("banner"), version, s.cfg.Name, s.root))
 	}
@@ -202,6 +205,9 @@ func (s *session) repl() {
 				s.save()
 				fmt.Println(dim(msg("cleared")))
 				s.emit("notice", "text", msg("cleared"))
+				continue
+			case "/mcp":
+				fmt.Println(s.mcpStatus())
 				continue
 			case "/otomatik", "/auto":
 				s.setAuto(!s.auto.Load())
@@ -355,7 +361,11 @@ func (s *session) compact() {
 
 // Bir model adımı: metni ekrana akıtır, araç çağrılarını döndürür.
 func (s *session) step(ctx context.Context) (string, []call, string) {
-	body, _ := json.Marshal(map[string]any{"messages": s.msgs, "env": map[string]string{"os": osName(), "shell": shellName(), "cwd": s.root}})
+	ask := map[string]any{"messages": s.msgs, "env": map[string]string{"os": osName(), "shell": shellName(), "cwd": s.root}}
+	if s.mcp != nil && len(s.mcp.defs) > 0 {
+		ask["tools"] = s.mcp.defs
+	}
+	body, _ := json.Marshal(ask)
 	req, _ := http.NewRequestWithContext(ctx, "POST", serverURL()+"/api/code/chat", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+s.cfg.Token)

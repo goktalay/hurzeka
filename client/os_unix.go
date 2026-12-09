@@ -72,3 +72,10 @@ func openWindow(url string) {
 	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
 	<-sig
 }
+
+// Kapanmayan alt süreci sonlandırır.
+func killTree(c *exec.Cmd) {
+	if c.Process != nil {
+		_ = c.Process.Kill()
+	}
+}

@@ -80,6 +80,10 @@ func clip(text string) string {
 }
 
 func (s *session) runTool(ctx context.Context, c call) string {
+	if strings.HasPrefix(c.Name, "mcp__") {
+		s.setState("run")
+		return s.runMCP(ctx, c)
+	}
 	var a args
 	if err := json.Unmarshal([]byte(c.Arguments), &a); err != nil {
 		return "Error: arguments are not valid JSON."

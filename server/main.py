@@ -1859,6 +1859,25 @@ class CodeChat(BaseModel):
     messages: list[dict] = Field(min_length=1, max_length=400)
     env: CodeEnv = CodeEnv()
     think: bool = True
+    tools: list[dict] = Field(default=[], max_length=40)  # üyenin bağladığı MCP sunucularının araçları
+
+
+MCP_NAME = re.compile(r"mcp__[A-Za-z0-9_-]{1,59}")
+
+
+def code_tools(raw):
+    """Programın bildirdiği MCP araçları: ad, açıklama ve parametre şeması sınırlanır; program kendi bilgisayarında çalıştırır."""
+    out, size = [], 0
+    for t in raw:
+        name, desc, params = t.get("name"), t.get("description") or "", t.get("parameters")
+        if not isinstance(name, str) or not MCP_NAME.fullmatch(name) or not isinstance(desc, str) or not isinstance(params, dict) or name in {x["function"]["name"] for x in out}:
+            raise fail(400, "invalid")
+        spec = json.dumps(params, ensure_ascii=False)
+        size += len(spec) + len(desc)
+        if len(spec) > 8000 or len(desc) > 1200 or size > 120_000:
+            raise fail(413, "context_full")
+        out.append({"type": "function", "function": {"name": name, "description": desc, "parameters": params}})
+    return out
 
 
 def code_messages(raw):
@@ -1876,7 +1895,7 @@ def code_messages(raw):
             calls = []
             for c in m["tool_calls"][:20]:
                 f = c.get("function") or {}
-                if f.get("name") not in codeagent.NAMES or not isinstance(f.get("arguments"), str):
+                if not (f.get("name") in codeagent.NAMES or MCP_NAME.fullmatch(str(f.get("name")))) or not isinstance(f.get("arguments"), str):
                     raise fail(400, "invalid")
                 size += len(f["arguments"])
                 calls.append({"id": str(c.get("id", ""))[:80], "type": "function", "function": {"name": f["name"], "arguments": f["arguments"]}})
@@ -1893,13 +1912,14 @@ async def code_chat(b: CodeChat, u=Depends(code_user)):
     uid, db, llm = u["id"], app.state.db, app.state.llm
     if not unlimited(u) and u["token_balance"] <= 0:
         raise fail(402, "no_tokens")
-    msgs = code_messages(b.messages)
+    msgs, extra = code_messages(b.messages), code_tools(b.tools)
+    names = codeagent.NAMES | {t["function"]["name"] for t in extra}
     if running.get(uid, 0) >= cfg.concurrent_per_user:
         raise fail(429, "busy")
     await limit(f"code:{uid}", 600, "1 hour")
     running[uid] = running.get(uid, 0) + 1
     clean = lambda v: "".join(c for c in v if c.isprintable())
-    system = SYSTEM + "\n\n" + codeagent.PROMPT.format(os=clean(b.env.os) or "?", shell=clean(b.env.shell) or "?", cwd=clean(b.env.cwd) or "?")
+    system = SYSTEM + "\n\n" + codeagent.PROMPT.format(os=clean(b.env.os) or "?", shell=clean(b.env.shell) or "?", cwd=clean(b.env.cwd) or "?") + (codeagent.MCP if extra else "")
     # Denetim: son kullanıcı isteği ve ondan sonra gelen araç çıktıları.
     last_user = max(i for i, m in enumerate(msgs) if m["role"] == "user") if any(m["role"] == "user" for m in msgs) else 0
     asked = "\n\n".join(f'{m["role"]}: {m["content"][:6000]}' for m in msgs[last_user:])[-40_000:]
@@ -1911,7 +1931,7 @@ async def code_chat(b: CodeChat, u=Depends(code_user)):
         if not await guard.allowed(llm, asked):
             st["blocked"] = True
             return
-        body = {"model": cfg.llm_model, "messages": [{"role": "system", "content": system}, *msgs], "tools": codeagent.TOOLS, "stream": True,
+        body = {"model": cfg.llm_model, "messages": [{"role": "system", "content": system}, *msgs], "tools": codeagent.TOOLS + extra, "stream": True,
                 **({"max_tokens": cfg.max_tokens} if cfg.max_tokens else {}), "temperature": 0.4, "top_p": 0.9, "stream_options": {"include_usage": True, "continuous_usage_stats": True},
                 "chat_template_kwargs": {"enable_thinking": b.think}}
         async with llm.stream("POST", "/chat/completions", json=body) as r:
@@ -1943,7 +1963,7 @@ async def code_chat(b: CodeChat, u=Depends(code_user)):
                     one["arguments"] += f.get("arguments") or ""
                 if chunk["choices"][0].get("finish_reason") == "length":
                     yield {"type": "length"}
-        made = [c for _, c in sorted(calls.items()) if c["name"] in codeagent.NAMES]
+        made = [c for _, c in sorted(calls.items()) if c["name"] in names]
         # Yanıt ve çalıştırılacak komutlar denetlenmeden araç çağrıları programa verilmez.
         if not await guard.allowed(llm, f"user: {asked[-6000:]}\n\nassistant: {answer}\n" + "\n".join(f'{c["name"]}: {c["arguments"][:8000]}' for c in made)):
             st["blocked"] = True
@@ -2591,7 +2611,7 @@ class ServerSettings(BaseModel):
     messages_per_hour: int = Field(ge=1, le=2000)
     concurrent_per_user: int = Field(ge=1, le=10)
     user_storage_mb: int = Field(ge=10, le=100_000)
-    max_tokens: int = Field(ge=0, le=90_000)  # 0: sınır yok
+    max_tokens: int = Field(ge=0, le=250_000)  # 0: sınır yok
 
 
 @app.get("/api/admin/server")

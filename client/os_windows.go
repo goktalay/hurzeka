@@ -79,6 +79,16 @@ func shellCommand(ctx context.Context, command string) *exec.Cmd {
 	return c
 }
 
+// Kapanmayan alt süreci, başlattıklarıyla birlikte sonlandırır (npx gibi sarmalayıcılar asıl süreci altta çalıştırır).
+func killTree(c *exec.Cmd) {
+	if c.Process == nil {
+		return
+	}
+	k := exec.Command("taskkill", "/T", "/F", "/PID", strconv.Itoa(c.Process.Pid))
+	hide(k)
+	_ = k.Run()
+}
+
 // Pencereli uygulamada komutlar konsol penceresi açmadan çalışır.
 func hide(c *exec.Cmd) {
 	if gui != "" {

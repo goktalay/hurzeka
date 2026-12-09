@@ -13,7 +13,7 @@
 | İnternet araması | `server/websearch.py`, servis `server/searcher.py` |
 | systemd servisleri, kurulum | `deploy/` |
 
-Model: `huihui-ai/Huihui-Qwen3.8-27B-abliterated` (Apache-2.0), vLLM ile FP8. Trafik Cloudflare Tunnel üzerinden gelir; web, model ve veritabanı yalnızca yerel adresi dinler.
+Model: `OpenUncensored/Qwen4-35B-A3B-Uncensored` (Apache-2.0, temel model Qwen4-35B-A3B), vLLM ile FP8, 262.144 token bağlam. Trafik Cloudflare Tunnel üzerinden gelir; web, model ve veritabanı yalnızca yerel adresi dinler.
 
 ## Kurulum
 
@@ -22,13 +22,16 @@ Ubuntu 24.04, NVIDIA sürücüsü, `postgresql nodejs(24) rsync python3-venv pyt
 ```bash
 python3 -m venv /nvme0n1-disk/hurzeka/vllm-env
 /nvme0n1-disk/hurzeka/vllm-env/bin/pip install vllm==0.34.0 "nvidia-cuda-nvcc==13.0.*" "nvidia-cuda-crt==13.0.*" "nvidia-nvvm==13.0.*"
-/nvme0n1-disk/hurzeka/vllm-env/bin/hf download huihui-ai/Huihui-Qwen3.8-27B-abliterated --local-dir /nvme0n1-disk/hurzeka/models/qwen3.8-27b
+# Model ayrı bir ortamda çalışır: Qwen4, vLLM 0.36 öncesi gece derlemesini ister (0.34 çalıştırmaz). vllm-env ses tanıma için kalır.
+python3 -m venv /nvme0n1-disk/hurzeka/vllm-q4
+/nvme0n1-disk/hurzeka/vllm-q4/bin/pip install -U vllm --pre --extra-index-url https://wheels.vllm.ai/nightly --extra-index-url https://download.pytorch.org/whl/cu130
+/nvme0n1-disk/hurzeka/vllm-env/bin/hf download OpenUncensored/Qwen4-35B-A3B-Uncensored --local-dir /nvme0n1-disk/hurzeka/models/qwen4-unc
 ./deploy/deploy.sh
 ```
 
 Tünel: `deploy/cloudflared.yml` → `/etc/cloudflared/hurzeka.yml`, servis `hurzeka-tunnel`. Tünel anahtarı depoda tutulmaz.
 
-Güncellemede yalnızca `./deploy/deploy.sh` yeterlidir. Model ayarı değişirse `sudo systemctl restart hurzeka-llm` (yaklaşık 5 dakika). Ayarlar `/etc/hurzeka.env` içindedir, seçenekler `server/config.py` dosyasında.
+Güncellemede yalnızca `./deploy/deploy.sh` yeterlidir. Model ayarı değişirse `sudo systemctl restart hurzeka-llm` (yaklaşık 8 dakika; ilk açılışta çekirdek derlemesi daha uzun sürer). pip gece derlemesi yerine 0.35.0 kurarsa tekerleği https://wheels.vllm.ai/nightly/vllm/ sayfasındaki bağlantıdan doğrudan kurun. Model değişince yasak denetimini (`server/guard.py`) yeniden sınayın: sınıflandırmayı model yapar. Ayarlar `/etc/hurzeka.env` içindedir, seçenekler `server/config.py` dosyasında.
 
 ## Yönetim paneli
 
@@ -78,6 +81,7 @@ Mesajdaki herkese açık GitHub depo bağlantısı (`github.com/kullanıcı/depo
 - Dosya araçları başlatılan klasörün dışına çıkmaz. Dosya değişiklikleri ve komutlar onay ister; üye türüne göre oturum boyunca izin verebilir ya da tamamen otomatik moda geçebilir (`/otomatik`, onay kartı ya da sitedeki oturum paneli). Sitedeki panel ayrıca bilgisayarın adını, kullanıcısını, internet ve yerel ağ adreslerini gösterir; bunlar yalnızca bellekte durur.
 - Uzaktan kontrol: üye terminaldeki oturumda `/remote` yazar (ya da `hurzeka --remote` ile başlatır; terminalsiz kullanım için `hurzeka remote`). Oturum sitede sohbet listesinin **Code** sekmesine düşer (`/code/{oturum}`), sohbetle aynı görünümde açılır; mesaj ve onay hem terminalden hem siteden verilebilir, hangisi önce yanıtlarsa o geçerlidir. Açıldığı ana kadarki konuşma da siteye gönderilir. Sunucu yeniden başlarsa program oturumu kendisi yeniden açar ve ekran akışını baştan gönderir. Program `/api/code/agent/*`, site `/api/code/remote/*` uçlarını kullanır; sunucu olayları yalnızca bellekte aktarır (`REMOTE`), veritabanına yazmaz. Bu yüzden web servisi tek süreç çalışmalıdır; yeniden başlatılınca açık uzaktan oturumlar kapanır.
 - Oturumlar saklanır: uzaktan kontrolü açık oturumun yazışması `code_sessions` / `code_events` tablolarına yazılır (oturum başına en çok 3000 olay, üye başına 50 oturum). Program kapanınca oturum listede "bağlantı kesik" simgesiyle kalır ve okunabilir; üye sağ panelden siler. Program konuşmayı ve oturum kimliğini kendi ayar klasöründe klasör başına saklar; `hurzeka -c` (ya da siteden "Sürdür") aynı oturumu aynı klasörde sürdürür. Bağlı oturumlar bellekte (`REMOTE`) durur; sunucu yeniden başlarsa program ilk isteğinde oturum veritabanından geri yüklenir.
+- MCP: program üyenin tanımladığı MCP sunucularına bağlanır (`client/mcp.go`; yerel komut ya da HTTP adresi). Tanımlar `<ayar klasörü>/hurzeka/mcp.json` ve proje klasöründeki `.mcp.json` dosyalarından okunur (`{"mcpServers": {...}}`, Claude'un biçimi); proje dosyası ilk kullanımda onay ister. Araçlar modele `mcp__sunucu__araç` adıyla `/api/code/chat` isteğinin `tools` alanında gider (en çok 40), her çağrı onaylanır. Yönetim: `hurzeka mcp list|add|remove`, oturumda `/mcp`.
 - Pencereli uygulama: `hurzeka app`, Windows'ta konsolsuz derlenen `hurzeka-code-windows-amd64.exe` (`-H=windowsgui -X main.gui=1`). Siteyi kendi penceresinde açar (WebView2, `os_windows.go: nativeWindow`; bileşen yoksa Edge/Chrome'un uygulama penceresi) ve bilgisayarı `/api/code/agent/host` ile siteye bağlar (`HOSTS`, bellekte). Sitedeki "Yeni oturum" düğmesi `/api/code/host/{id}/start` ile istek gönderir; klasör o bilgisayarda Windows'un klasör penceresiyle seçilir ve oturum orada başlar. İlk açılışta bağlanma onayı uygulamanın kendi penceresinde verilir.
 - Yanıt uzunluğu: `max_tokens` ayarı 0 ise (varsayılan) sınır gönderilmez; yanıt modelin bağlam penceresi dolana kadar sürebilir. Yönetici panelinden yeniden sınır konabilir.
 - Windows programı imzalı değildir ve bu sunucuda yalnızca derlenmiştir; Windows üzerinde elle denenmelidir.
