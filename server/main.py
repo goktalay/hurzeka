@@ -1934,6 +1934,8 @@ async def code_chat(b: CodeChat, u=Depends(code_user)):
                     answer += t
                     yield {"type": "delta", "text": t}
                 for c in d.get("tool_calls") or []:
+                    if c.get("index", 0) not in calls:
+                        yield {"type": "calling"}  # araç çağrısı yazılıyor: uzun dosya içeriği sürerken program bunu gösterir
                     one = calls.setdefault(c.get("index", 0), {"id": "", "name": "", "arguments": ""})
                     one["id"] = c.get("id") or one["id"]
                     f = c.get("function") or {}
@@ -1953,8 +1955,35 @@ async def code_chat(b: CodeChat, u=Depends(code_user)):
         began, left, used = time.monotonic(), None, None
         try:
             try:
-                async for e in steps():
-                    yield sse(e)
+                # Model uzun bir dosyanın içeriğini araç çağrısı olarak yazarken programa hiçbir şey gitmez;
+                # aradaki vekil (Cloudflare) 100 saniye sessiz kalan bağlantıyı keser. Sessizlikte boş satır gönderilir.
+                box: asyncio.Queue = asyncio.Queue(maxsize=200)
+
+                async def pump():
+                    try:
+                        async for e in steps():
+                            await box.put(("e", e))
+                        await box.put(("end", None))
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception as x:
+                        await box.put(("err", x))
+                task = asyncio.create_task(pump())
+                try:
+                    while True:
+                        try:
+                            kind, e = await asyncio.wait_for(box.get(), 15)
+                        except asyncio.TimeoutError:
+                            yield ": bekle\n\n"
+                            continue
+                        if kind == "end":
+                            break
+                        if kind == "err":
+                            raise e
+                        yield sse(e)
+                finally:
+                    task.cancel()
+                    await asyncio.gather(task, return_exceptions=True)
             except (asyncio.CancelledError, GeneratorExit):
                 raise
             except Exception:
@@ -2025,8 +2054,10 @@ async def remote_load(row, key):
     """Saklanan oturumu belleğe alır: program yeniden bağlandı."""
     events = [json.loads(r["event"]) for r in await app.state.db.fetch(
         "SELECT event FROM (SELECT n,event FROM code_events WHERE session_id=$1 ORDER BY n DESC LIMIT 3000) x ORDER BY n", row["id"])]
+    # Sunucu yeniden başladıysa program hâlâ çalışıyor olabilir: son durum olayı neyse o geçerlidir, program ilk yoklamada düzeltir.
+    busy = next((e["type"] == "busy" for e in reversed(events) if e["type"] in ("busy", "idle")), False)
     s = {"user": row["user_id"], "key": key, "events": events, "seq": events[-1]["n"] if events else 0, "size": sum(len(e.get("text", "")) for e in events),
-         "busy": False, "title": row["title"], "mode": "ask", "seen": time.monotonic(), "inbox": asyncio.Queue(maxsize=50), "new": asyncio.Event(), "closed": False}
+         "busy": busy, "state": "work" if busy else "", "title": row["title"], "mode": "ask", "seen": time.monotonic(), "inbox": asyncio.Queue(maxsize=50), "new": asyncio.Event(), "closed": False}
     REMOTE[row["id"]] = s
     return s
 
@@ -2082,8 +2113,21 @@ async def agent_session(sid, u):
     return s
 
 
+RemoteState = Literal["", "think", "write", "call", "run", "ask"]  # programın o an yaptığı; boş: bekliyor
+
+
 class RemoteEvents(BaseModel):
     events: list[dict] = Field(max_length=300)
+    state: RemoteState | None = None
+
+
+def remote_state(s, v):
+    """Programın bildirdiği anlık durum. Olaylardan ayrı gelir: saklanmaz, sunucu yeniden başlayınca program yeniden bildirir."""
+    if v is None or (v == s["state"] and bool(v) == s["busy"]):
+        return
+    s["state"], s["busy"] = v, bool(v)
+    old, s["new"] = s["new"], asyncio.Event()
+    old.set()
 
 
 @app.post("/api/code/agent/{sid}/events")
@@ -2104,6 +2148,7 @@ async def agent_events(sid: str, b: RemoteEvents, u=Depends(code_user)):
                 one[k] = e[k]
         if one["type"] in ("busy", "idle"):
             s["busy"] = one["type"] == "busy"
+            s["state"] = "work" if s["busy"] else ""
         if one["type"] == "mode":
             s["mode"] = "auto" if one.get("value") == "auto" else "ask"
         if one["type"] == "user" and not s["title"]:
@@ -2122,8 +2167,12 @@ async def agent_events(sid: str, b: RemoteEvents, u=Depends(code_user)):
     while len(s["events"]) > 3000 or (s["size"] > 3_000_000 and len(s["events"]) > 50):
         s["size"] -= len(s["events"].pop(0).get("text", ""))
         cut = s["events"][0]["n"]
+    if b.state is not None:
+        s["state"], s["busy"] = b.state, bool(b.state)
     old, s["new"] = s["new"], asyncio.Event()
     old.set()
+    if not fresh:
+        return {}
     async with app.state.db.acquire() as c, c.transaction():
         await c.executemany("INSERT INTO code_events(session_id,n,event) VALUES($1,$2,$3) ON CONFLICT DO NOTHING", [(sid, e["n"], json.dumps(e, ensure_ascii=False)) for e in fresh])
         await c.execute("UPDATE code_sessions SET title=$2,seen_at=now() WHERE id=$1", sid, s["title"])
@@ -2133,9 +2182,10 @@ async def agent_events(sid: str, b: RemoteEvents, u=Depends(code_user)):
 
 
 @app.get("/api/code/agent/{sid}/inbox")
-async def agent_inbox(sid: str, u=Depends(code_user)):
+async def agent_inbox(sid: str, state: RemoteState | None = None, u=Depends(code_user)):
     """Program bekler: siteden gelen mesaj, onay yanıtı ya da durdurma."""
     s = await agent_session(sid, u)
+    remote_state(s, state)
     items = []
     try:
         items.append(await asyncio.wait_for(s["inbox"].get(), 25))
@@ -2220,7 +2270,7 @@ async def remote_events(sid: str, after: int = 0, u=Depends(current_user)):
                 await asyncio.wait_for(s["new"].wait(), 25)
             except asyncio.TimeoutError:
                 pass
-        return {"events": [e for e in s["events"] if e["n"] > after], "busy": s["busy"] and not s["closed"], "online": not s["closed"], "mode": s["mode"]}
+        return {"events": [e for e in s["events"] if e["n"] > after], "busy": s["busy"] and not s["closed"], "state": s["state"], "online": not s["closed"], "mode": s["mode"]}
     await remote_row(sid, u["id"])
     rows = await app.state.db.fetch("SELECT event FROM code_events WHERE session_id=$1 AND n>$2 ORDER BY n LIMIT 3000", sid, after)
     if not rows:
@@ -2246,6 +2296,8 @@ async def remote_send(sid: str, b: RemoteSend, u=Depends(current_user)):
         s["inbox"].put_nowait(b.model_dump())
     except asyncio.QueueFull:
         raise fail(429, "rate_limited")
+    if b.type == "message":  # program mesajı alana kadar site boşta görünmesin
+        remote_state(s, "think")
     return {}
 
 

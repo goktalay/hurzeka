@@ -48,6 +48,8 @@ type session struct {
 	auto    atomic.Bool   // tamamen otomatik: dosya değişiklikleri ve komutlar onay sorulmadan yapılır
 	resume  string        // sitedeki oturum kimliği: aynı klasörde sürdürülünce yazışma kaldığı yerden devam eder
 	done    chan struct{} // ekransız oturum bununla biter
+	state   atomic.Value  // o an yapılan: "" boşta, think, write, call, run, ask; siteye olaylardan ayrı bildirilir
+	dirty   atomic.Bool   // durum değişti, henüz bildirilmedi
 	once    sync.Once
 }
 
@@ -217,9 +219,11 @@ func (s *session) repl() {
 		}
 		s.emit("user", "text", text)
 		s.emit("busy")
+		s.setState("think")
 		s.turn(text)
 		s.save()
 		s.emit("idle")
+		s.setState("")
 		fmt.Println()
 	}
 }
@@ -355,6 +359,7 @@ func (s *session) step(ctx context.Context) (string, []call, string) {
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+s.cfg.Token)
 	req.Header.Set("User-Agent", "hurzeka-code/"+version)
+	s.setState("think") // ilk parça gelene kadar da model çalışıyor
 	r, err := client.Do(req)
 	if err != nil {
 		if ctx.Err() == nil {
@@ -390,7 +395,10 @@ func (s *session) step(ctx context.Context) (string, []call, string) {
 			continue
 		}
 		switch e.Type {
+		case "calling":
+			s.setState("call")
 		case "think":
+			s.setState("think")
 			if !thinking && !wrote {
 				fmt.Print(dim(msg("thinking")))
 				s.emit("think")
@@ -406,6 +414,7 @@ func (s *session) step(ctx context.Context) (string, []call, string) {
 				text = strings.TrimLeft(text, "\n")
 			}
 			if text != "" {
+				s.setState("write")
 				wrote = true
 				content.WriteString(text)
 				fmt.Print(text)

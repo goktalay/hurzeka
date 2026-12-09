@@ -10,7 +10,7 @@ import { useSession } from "./main";
 
 const tr = {
   title: "Uzaktan kontrol", lead: "Bilgisayarındaki hurzeka oturumunda /remote yazarak (ya da hurzeka --remote ile başlatarak) açtığın oturumu buradan, telefonundan ya da başka bir bilgisayardan yönet. Dosyalar ve komutlar yine o bilgisayarda çalışır; onayları buradan verirsin.",
-  none: "Oturum yok. Proje klasöründe hurzeka oturumunda /remote yaz ya da şunu çalıştır:", open: "Aç", back: "Oturumlar", working: "Çalışıyor", ready: "Hazır", since: "{d} tarihinde başladı",
+  none: "Oturum yok. Proje klasöründe hurzeka oturumunda /remote yaz ya da şunu çalıştır:", open: "Aç", back: "Oturumlar", working: "Çalışıyor", ready: "Hazır", s_write: "yazıyor…", s_call: "dosya ya da komut hazırlıyor…", s_run: "çalıştırıyor…", s_work: "çalışıyor…", s_ask: "Onayını bekliyor", since: "{d} tarihinde başladı",
   runsThere: "Dosyalar ve komutlar o bilgisayarda çalışır.", ph: "Ne yapılmasını istiyorsun?", send: "Gönder", stop: "Durdur", thinking: "düşünüyor…", yes: "Evet", no: "Hayır", always: "Bu oturumda hep evet", reason: "Hayır diyorsan yerine ne istediğini yazabilirsin", 
   a_yes: "Onaylandı", a_no: "Reddedildi", a_always: "Bu oturumda hep onaylı", a_auto: "Onaylandı, tamamen otomatiğe geçildi",
   panel: "Oturum", p_title: "Oturum adı", p_seen: "Son bağlantı", p_id: "Oturum kimliği", ctx: "Bağlam doluluğu", ctxNote: "Son adımda modele giden konuşmanın bağlam penceresine oranı. Dolmaya yaklaşınca program eski adımları kısaltır.", noUsage: "Bu oturum için henüz token kaydı yok. Kayıt, programın 0.4.2 ve sonraki sürümlerinde tutulur.", close: "Kapat", p_session: "Bu oturum", p_state: "Durum", p_started: "Başlangıç", p_folder: "Klasör", p_approvals: "Onaylar", m_ask: "Sor", m_auto: "Tamamen otomatik",
@@ -24,7 +24,7 @@ const tr = {
 };
 const en: typeof tr = {
   title: "Remote control", lead: "Drive a session you opened by typing /remote in hurzeka on your computer (or started with hurzeka --remote) from here, from your phone or another computer. Files and commands still run on that computer; you approve them here.",
-  none: "No sessions. Type /remote in a hurzeka session in your project folder, or run:", open: "Open", back: "Sessions", working: "Working", ready: "Ready", since: "Started {d}",
+  none: "No sessions. Type /remote in a hurzeka session in your project folder, or run:", open: "Open", back: "Sessions", working: "Working", ready: "Ready", s_write: "writing…", s_call: "preparing a file or command…", s_run: "running…", s_work: "working…", s_ask: "Waiting for your approval", since: "Started {d}",
   runsThere: "Files and commands run on that computer.", ph: "What should be done?", send: "Send", stop: "Stop", thinking: "thinking…", yes: "Yes", no: "No", always: "Always in this session", reason: "If you say no, you can write what you want instead",
   a_yes: "Approved", a_no: "Declined", a_always: "Always approved in this session", a_auto: "Approved, switched to fully automatic",
   panel: "Session", p_title: "Session name", p_seen: "Last connected", p_id: "Session id", ctx: "Context used", ctxNote: "Share of the context window taken by the conversation sent to the model in the last step. Near the limit the program shortens older steps.", noUsage: "No token record for this session yet. Recording starts with program version 0.4.2.", close: "Close", p_session: "This session", p_state: "State", p_started: "Started", p_folder: "Folder", p_approvals: "Approvals", m_ask: "Ask", m_auto: "Fully automatic",
@@ -73,31 +73,34 @@ const Diff = ({ text }: { text: string }) => <pre className="diff">{text.split("
 /** Bir oturumun ekranı. onBack varsa Code sayfasındaki kutu görünümü; yoksa sohbet sayfasının ana alanı: sohbetle aynı düzen, aynı yazı kutusu. */
 export function View({ s, c, onBack, onMode, onResume, onUsage }: { s: Session; c: typeof tr; onBack?(): void; onMode?(m: "ask" | "auto"): void; onResume?(): void; onUsage?(u: Usage[]): void }) {
   const used = useRef<Usage[]>([]);
-  const { err } = usePrefs(), [items, setItems] = useState<Item[]>([]), [busy, setBusy] = useState(s.busy), [thinking, setThinking] = useState(false), [online, setOnline] = useState(s.online !== false), [gone, setGone] = useState(false), [text, setText] = useState(""), [reason, setReason] = useState(""), [error, setError] = useState("");
+  const { err } = usePrefs(), [items, setItems] = useState<Item[]>([]), [busy, setBusy] = useState(s.busy), [thinking, setThinking] = useState(false), [phase, setPhase] = useState(""), [online, setOnline] = useState(s.online !== false), [gone, setGone] = useState(false), [text, setText] = useState(""), [reason, setReason] = useState(""), [error, setError] = useState("");
   const end = useRef<HTMLDivElement>(null), box = useRef<HTMLTextAreaElement>(null);
   const closed = !online;
   useEffect(() => {
     let on = true, after = 0, timer = 0;
     const tick = async () => {
       try {
-        const r = await api<{ events: Ev[]; busy: boolean; online?: boolean; mode?: "ask" | "auto" }>(`/code/remote/${s.id}/events?after=${after}`); if (!on) return; if (r.mode) onMode?.(r.mode);
+        const r = await api<{ events: Ev[]; busy: boolean; state?: string; online?: boolean; mode?: "ask" | "auto" }>(`/code/remote/${s.id}/events?after=${after}`); if (!on) return; if (r.mode) onMode?.(r.mode);
         if (r.events.length) { after = r.events[r.events.length - 1].n; setItems(x => fold(x, r.events));
           if (r.events.some(e => e.type === "user" || e.type === "usage")) { const u = [...used.current]; for (const e of r.events) { if (e.type === "user") u.push({ key: e.n, q: e.text ?? "", a: 0, b: 0, last: 0 }); else if (e.type === "usage" && u.length) { const l = u[u.length - 1]; u[u.length - 1] = { ...l, a: l.a + (e.in ?? 0), b: l.b + (e.out ?? 0), last: (e.in ?? 0) + (e.out ?? 0) }; } } used.current = u; onUsage?.(u.filter(x => x.a + x.b > 0)); } const lastKind = r.events.filter(e => e.type !== "busy" && e.type !== "idle").pop()?.type; if (lastKind) setThinking(lastKind === "think"); }
-        setBusy(r.busy); setOnline(r.online !== false); timer = window.setTimeout(tick, 50);
+        setBusy(r.busy); setPhase(r.state ?? ""); setOnline(r.online !== false); timer = window.setTimeout(tick, 50);
       } catch (e) { if (!on) return; if (codeOf(e) === "not_found") { setGone(true); return setOnline(false); } timer = window.setTimeout(tick, 3000); }
     };
     void tick(); return () => { on = false; clearTimeout(timer); };
   }, [s.id]);
-  useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [items, thinking]);
+  useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [items, thinking, phase, busy]);
   useEffect(() => { const b = box.current; if (b && !onBack) { b.style.height = "auto"; b.style.height = Math.min(b.scrollHeight, 220) + "px"; } }, [text]);
   const send = async (body: object) => { setError(""); try { await api(`/code/remote/${s.id}/send`, "POST", body); return true; } catch (e) { setError(err(codeOf(e))); return false; } };
-  async function submit(e: FormEvent) { e.preventDefault(); const t = text.trim(); if (!t || busy) return; if (await send({ type: "message", text: t })) { setText(""); setBusy(true); } }
+  async function submit(e: FormEvent) { e.preventDefault(); const t = text.trim(); if (!t || busy) return; if (await send({ type: "message", text: t })) { setText(""); setBusy(true); setPhase("think"); } }
   const answer = (ask: string, value: string) => { void send({ type: "answer", ask, value, text: value === "no" ? reason : "" }); setReason(""); };
   const enter = (e: React.KeyboardEvent<HTMLTextAreaElement>) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } };
   const part = (x: Item) => x.type === "text" ? <div key={x.key} className="r-text md"><Markdown remarkPlugins={[remarkGfm]} rehypePlugins={[[rehypeHighlight, { detect: false }]]}>{x.text}</Markdown></div> : x.type === "tool" ? <p key={x.key} className="r-tool">● {x.text}</p> : x.type === "result" ? <pre key={x.key} className="r-result">{x.text}</pre> : x.type === "notice" ? <p key={x.key} className="small">{x.text}</p>
     : <div key={x.key} className={"r-ask" + (x.value ? " done" : "")}><strong>{x.kind === "run" ? c.q_run : c.q_files}</strong><code>{x.title}</code><Diff text={x.text} />
       {x.value ? <p className={"small " + (x.value === "no" ? "" : "ok-note")}>{c[("a_" + x.value) as "a_yes" | "a_no" | "a_always" | "a_auto"]}</p> : closed ? null : <>{x.kind === "run" && <p className="small">{c.warn}</p>}<input value={reason} onChange={e => setReason(e.target.value)} placeholder={c.reason} aria-label={c.reason} />
         <div className="acts"><button className="btn primary" onClick={() => answer(x.id!, "yes")}>{c.yes}</button><button className="btn" onClick={() => answer(x.id!, "no")}>{c.no}</button>{x.always && <><button className="btn" onClick={() => answer(x.id!, "always")}>{c.always}</button><button className="btn" onClick={() => { if (confirm(c.autoAsk)) answer(x.id!, "auto"); }}>{c.m_auto}</button></>}</div></>}</div>;
+  // Çalışırken hep bir gösterge durur: ne yaptığı ve kaç saniyedir sürdüğü. Onay beklerken soru kartı yeter.
+  const tail = items[items.length - 1], asking = phase === "ask" || (tail?.type === "ask" && !tail.value), live = busy && !closed && !asking;
+  const doing = phase === "think" ? c.thinking : phase === "write" ? c.s_write : phase === "call" ? c.s_call : phase === "run" ? c.s_run : thinking ? c.thinking : c.s_work;
   if (!onBack) {
     // Sohbetteki gibi: kullanıcının yazdığı balon, ardından gelen her şey tek yanıt bloğu.
     const turns: { key: number; user?: Item; parts: Item[] }[] = [];
@@ -106,20 +109,20 @@ export function View({ s, c, onBack, onMode, onResume, onUsage }: { s: Session; 
       <div className="list"><div className="col code-col" aria-live="polite" aria-busy={busy}>
         {!items.length && <p className="small">{closed ? c.noHistory : c.empty}</p>}
         {turns.map(g => g.user ? <article key={g.key} id={"code-turn-" + g.key} className="user"><div className="bubble">{g.user.text}</div></article> : <article key={g.key} className="assistant">{g.parts.map(part)}</article>)}
-        {thinking && busy && !closed && <p className="wait"><Thinking label={c.thinking} /></p>}<div ref={end} /></div></div>
+        {live && <p className="wait"><Thinking key={doing} label={doing} /></p>}<div ref={end} /></div></div>
       <form className="composer" onSubmit={submit}>{error && <p className="error" role="alert">{error}</p>}
         {closed && <p className="code-off" role="status"><Offline label={c.offline} /><span>{gone ? c.deleted : s.host ? c.offHost : c.offNote}</span>{!gone && s.host && onResume && <button type="button" className="btn primary" onClick={onResume}>{c.resume}</button>}</p>}
         <textarea ref={box} rows={1} value={text} maxLength={20000} onChange={e => setText(e.target.value)} placeholder={closed ? c.offline : c.ph} aria-label={c.ph} disabled={closed} onKeyDown={enter} />
         <div className="tools"><span className="code-where" title={s.cwd}>{s.name} · {s.cwd}</span>
           {busy && !closed ? <button type="button" className="send stop" onClick={() => void send({ type: "stop" })} aria-label={c.stop} title={c.stop}><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7.5" y="7.5" width="9" height="9" rx="1.5" fill="currentColor" /></svg></button>
             : <button className="send" disabled={closed || !text.trim()} aria-label={c.send} title={c.send}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" /></svg></button>}</div></form>
-      <p className="disclaimer" role="status">{closed ? c.offline : busy ? c.working : c.ready} · {c.runsThere}</p></>;
+      <p className="disclaimer" role="status">{closed ? c.offline : busy ? (asking ? c.s_ask : c.working) : c.ready} · {c.runsThere}</p></>;
   }
   return <div className="remote">
     <div className="remote-top"><button className="btn" onClick={onBack}>← {c.back}</button><span><strong>{s.name}</strong><small>{s.cwd}</small></span><span className={"state" + (busy ? " on" : "")} role="status">{closed ? "" : busy ? c.working : c.ready}</span></div>
     <div className="remote-log" aria-live="polite">{!items.length && !closed && <p className="small">{c.empty}</p>}
       {items.map(x => x.type === "user" ? <p key={x.key} className="r-user">{x.text}</p> : part(x))}
-      {thinking && busy && !closed && <p className="small">{c.thinking}</p>}{closed && <p className="error" role="alert">{c.closed}</p>}<div ref={end} /></div>
+      {live && <p className="small">{doing}</p>}{closed && <p className="error" role="alert">{c.closed}</p>}<div ref={end} /></div>
     {error && <p className="error" role="alert">{error}</p>}
     {!closed && <form className="remote-form" onSubmit={submit}><textarea rows={2} value={text} onChange={e => setText(e.target.value)} placeholder={c.ph} aria-label={c.ph} disabled={busy} onKeyDown={enter} />
       {busy ? <button type="button" className="btn" onClick={() => void send({ type: "stop" })}>{c.stop}</button> : <button className="btn primary" disabled={!text.trim()}>{c.send}</button>}</form>}

@@ -55,6 +55,18 @@ func (s *session) emit(kind string, fields ...string) {
 	s.emitEvent(e)
 }
 
+// Anlık durumu değiştirir; sıradaki gönderimde siteye gider.
+func (s *session) setState(v string) {
+	if old, _ := s.state.Swap(v).(string); old != v {
+		s.dirty.Store(true)
+	}
+}
+
+func (s *session) nowState() string {
+	v, _ := s.state.Load().(string)
+	return v
+}
+
 func (s *session) emitEvent(e map[string]any) {
 	r := s.remote
 	if r == nil || r.off.Load() {
@@ -196,16 +208,23 @@ func (r *remote) flush() {
 		batch, id := r.pending, r.id
 		r.pending = nil
 		r.mu.Unlock()
-		for len(batch) > 0 && !r.off.Load() {
+		alone := r.s.dirty.Swap(false) // olay yokken de durum değişikliği gider
+		for (len(batch) > 0 || alone) && !r.off.Load() {
 			n := min(len(batch), 200)
-			st := r.call("POST", id+"/events", map[string]any{"events": batch[:n]}, nil, 30*time.Second)
+			part := append([]map[string]any{}, batch[:n]...)
+			st := r.call("POST", id+"/events", map[string]any{"events": part, "state": r.s.nowState()}, nil, 30*time.Second)
 			if st == 200 {
-				batch = batch[n:]
+				batch, alone = batch[n:], false
 			} else if refused(st) {
 				r.lost(id, st) // yeniden açıldıysa akışın tamamı sıraya kondu; bu parça ayrıca gönderilmez
+				r.s.dirty.Store(true)
 				break
 			} else {
 				time.Sleep(2 * time.Second)
+				if len(batch) == 0 {
+					r.s.dirty.Store(true)
+					break
+				}
 			}
 		}
 	}
@@ -218,7 +237,7 @@ func (r *remote) poll() {
 			Items []answer `json:"items"`
 		}
 		id := r.sid()
-		st := r.call("GET", id+"/inbox", nil, &in, 40*time.Second)
+		st := r.call("GET", id+"/inbox?state="+r.s.nowState(), nil, &in, 40*time.Second)
 		if st != 200 {
 			if refused(st) {
 				r.lost(id, st)
@@ -231,6 +250,7 @@ func (r *remote) poll() {
 			case "message":
 				select {
 				case r.msgs <- it.Text:
+					r.s.setState("think") // sıradaki yoklama siteye "boşta" demesin
 				default:
 				}
 			case "answer":

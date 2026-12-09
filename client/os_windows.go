@@ -4,17 +4,24 @@ package main
 
 import (
 	"context"
+	_ "embed"
 	"encoding/base64"
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 	"unicode/utf16"
 	"unsafe"
+
+	webview2 "github.com/jchv/go-webview2"
+	"github.com/jchv/go-webview2/webviewloader"
 )
 
 var (
@@ -119,6 +126,7 @@ func logTo(p string) {
 		return
 	}
 	os.Stdout, os.Stderr = f, f
+	log.SetOutput(f) // pencere kitaplığının hata iletileri de buraya düşsün
 	setStdHandle.Call(uintptr(uint32(0xfffffff4)), f.Fd())
 	setStdHandle.Call(uintptr(uint32(0xfffffff5)), f.Fd())
 }
@@ -129,9 +137,76 @@ func notify(text string) {
 	messageBox.Call(0, uintptr(unsafe.Pointer(t)), uintptr(unsafe.Pointer(c)), 0x40|0x40000)
 }
 
-// Siteyi adres çubuğu olmayan kendi penceresinde açar ve pencere kapanana kadar bekler.
-// Edge ya da Chrome kendi profil klasörüyle açılır; ikisi de yoksa varsayılan tarayıcı kullanılır.
+//go:embed hurzeka.ico
+var iconFile []byte
+
+var (
+	setDpiContext = user32.NewProc("SetProcessDpiAwarenessContext")
+	getDpiSystem  = user32.NewProc("GetDpiForSystem")
+	loadImage     = user32.NewProc("LoadImageW")
+	sendMessage   = user32.NewProc("SendMessageW")
+	getMetrics    = user32.NewProc("GetSystemMetrics")
+)
+
+// Siteyi uygulamanın kendi penceresinde açar ve pencere kapanana kadar bekler.
+// Pencere Windows'un yerleşik WebView2 bileşeniyle çizilir; bileşen yoksa Edge ya da Chrome penceresine düşülür.
 func openWindow(url string) {
+	v, err := webviewloader.GetInstalledVersion()
+	fmt.Fprintf(os.Stderr, "WebView2: %q %v\n", v, err)
+	if err == nil && v != "" && nativeWindow(url) {
+		return
+	}
+	browserWindow(url)
+}
+
+func nativeWindow(url string) bool {
+	runtime.LockOSThread() // pencere ve ileti döngüsü aynı iş parçacığında kalır
+	scale := uint(96)
+	if setDpiContext.Find() == nil && getDpiSystem.Find() == nil {
+		setDpiContext.Call(^uintptr(3)) // ekran ölçeğine göre net çizim (PER_MONITOR_AWARE_V2)
+		if d, _, _ := getDpiSystem.Call(); d >= 96 && d <= 480 {
+			scale = uint(d)
+		}
+	}
+	w := webview2.NewWithOptions(webview2.WebViewOptions{
+		Debug:         true, // sağ tık menüsü (kopyala, yapıştır) açık kalsın
+		AutoFocus:     true,
+		DataPath:      filepath.Join(filepath.Dir(configPath()), "pencere-wv"),
+		WindowOptions: webview2.WindowOptions{Title: "Hürzeka Code", Width: 1280 * scale / 96, Height: 860 * scale / 96, Center: true},
+	})
+	if w == nil {
+		fmt.Fprintln(os.Stderr, "WebView2 penceresi açılamadı")
+		return false
+	}
+	setIcon(uintptr(w.Window()))
+	w.Navigate(url)
+	fmt.Fprintln(os.Stderr, "pencere açıldı")
+	w.Run()
+	fmt.Fprintln(os.Stderr, "pencere kapandı")
+	return true
+}
+
+// Pencerenin başlık ve görev çubuğu simgesi: programla gelen simge dosyası ayar klasörüne yazılıp oradan yüklenir.
+func setIcon(hwnd uintptr) {
+	p := filepath.Join(filepath.Dir(configPath()), "hurzeka.ico")
+	if os.WriteFile(p, iconFile, 0o600) != nil {
+		return
+	}
+	name, err := syscall.UTF16PtrFromString(p)
+	if err != nil {
+		return
+	}
+	for which, metric := range map[uintptr]uintptr{1: 11, 0: 49} { // büyük: SM_CXICON, küçük: SM_CXSMICON
+		size, _, _ := getMetrics.Call(metric)
+		if h, _, _ := loadImage.Call(0, uintptr(unsafe.Pointer(name)), 1, size, size, 0x10); h != 0 {
+			sendMessage.Call(hwnd, 0x80, which, h)
+		}
+	}
+}
+
+// Yedek yol: Edge ya da Chrome adres çubuğu olmadan kendi profil klasörüyle açılır; ikisi de yoksa varsayılan tarayıcı kullanılır.
+// Tarayıcı süreci işi başka bir sürece devredip hemen çıkabilir; o durumda profil kilidi durdukça pencere açık sayılır.
+func browserWindow(url string) {
 	var places []string
 	for _, root := range []string{os.Getenv("ProgramFiles(x86)"), os.Getenv("ProgramFiles"), os.Getenv("LOCALAPPDATA")} {
 		if root != "" {
@@ -144,10 +219,25 @@ func openWindow(url string) {
 		}
 		profile := filepath.Join(filepath.Dir(configPath()), "pencere")
 		c := exec.Command(exe, "--app="+url, "--user-data-dir="+profile, "--no-first-run", "--no-default-browser-check", "--window-size=1280,860")
-		if c.Run() == nil {
-			return
+		began := time.Now()
+		err := c.Run()
+		fmt.Fprintf(os.Stderr, "tarayıcı süreci bitti: %v, %s\n", err, time.Since(began).Round(time.Second))
+		if err != nil {
+			continue
 		}
+		for locked(filepath.Join(profile, "lockfile")) { // pencere başka bir tarayıcı sürecinde yaşıyor
+			time.Sleep(2 * time.Second)
+		}
+		return
 	}
 	openBrowser(url)
 	notify(msg("appFallback"))
+}
+
+// Tarayıcı çalışırken profil klasöründeki kilit dosyasını açık tutar: dosya varsa ve silinemiyorsa pencere açıktır.
+func locked(p string) bool {
+	if _, err := os.Stat(p); err != nil {
+		return false
+	}
+	return os.Remove(p) != nil
 }

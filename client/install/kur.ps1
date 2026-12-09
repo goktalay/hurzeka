@@ -29,7 +29,10 @@ try {
     if ((Get-FileHash -Algorithm SHA256 "$app.indirilen").Hash.ToLower() -ne $wantApp) { Remove-Item "$app.indirilen"; throw "dogrulanamadi" }
     Move-Item -Force "$app.indirilen" $app
     $lnk = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path ([Environment]::GetFolderPath("Programs")) "Hurzeka Code.lnk"))
-    $lnk.TargetPath = $app; $lnk.Save()
+    $lnk.TargetPath = $app
+    # Kisayol simgesi: indirilemezse kisayol simgesiz kalir.
+    try { $ico = Join-Path $dir "hurzeka.ico"; Invoke-WebRequest -UseBasicParsing "$base/hurzeka.ico" -OutFile $ico; $lnk.IconLocation = "$ico,0" } catch {}
+    $lnk.Save()
     Write-Host "Pencereli uygulama: Baslat menusunde 'Hurzeka Code'"
   }
 } catch { Write-Host "Pencereli uygulama kurulamadi: $_" }

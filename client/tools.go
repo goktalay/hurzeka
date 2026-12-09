@@ -86,6 +86,7 @@ func (s *session) runTool(ctx context.Context, c call) string {
 	}
 	var out string
 	var err error
+	s.setState("run")
 	switch c.Name {
 	case "list_dir":
 		fmt.Println(dim("● list_dir " + orDot(a.Path)))
@@ -280,12 +281,14 @@ func (s *session) approve(kind, question string, allowAlways bool, title, detail
 		s.emitEvent(e)
 		site = s.remote.answers
 	}
+	s.setState("ask")
 	if s.lines == nil {
 		fmt.Println(bold(question) + " " + dim(msg("remoteWait")))
 	} else {
 		fmt.Print(bold(question) + " " + msg("choices"))
 	}
 	done := func(value, reason string) (bool, string) {
+		s.setState("run")
 		if value == "always" && !allowAlways {
 			value = "no"
 		}
