@@ -1972,9 +1972,9 @@ async def code_chat(b: CodeChat, u=Depends(code_user)):
                 try:
                     while True:
                         try:
-                            kind, e = await asyncio.wait_for(box.get(), 15)
+                            kind, e = await asyncio.wait_for(box.get(), 10)
                         except asyncio.TimeoutError:
-                            yield ": bekle\n\n"
+                            yield ":" + " " * 2048 + "\n\n"  # aradaki vekil küçük parçaları biriktirmesin diye dolgulu
                             continue
                         if kind == "end":
                             break
@@ -2004,7 +2004,8 @@ async def code_chat(b: CodeChat, u=Depends(code_user)):
         if used:
             yield sse({"type": "usage", "tokens_in": used[0], "tokens_out": used[1], "balance": left})
         yield sse({"type": "done"})
-    return StreamingResponse(stream(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+    # no-transform: aradaki vekil akışı sıkıştırıp biriktirmesin.
+    return StreamingResponse(stream(), media_type="text/event-stream", headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"})
 
 
 # --- Code: uzaktan kontrol ---------------------------------------------------

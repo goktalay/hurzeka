@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 )
 
 type call struct {
@@ -359,16 +360,18 @@ func (s *session) step(ctx context.Context) (string, []call, string) {
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+s.cfg.Token)
 	req.Header.Set("User-Agent", "hurzeka-code/"+version)
-	s.setState("think") // ilk parça gelene kadar da model çalışıyor
+	req.Header.Set("Accept-Encoding", "identity") // sıkıştırılan akış yolda biriktirilir, uzun sessizlikte bağlantı kesilir
+	s.setState("think")                           // ilk parça gelene kadar da model çalışıyor
 	r, err := client.Do(req)
 	if err != nil {
 		if ctx.Err() == nil {
-			fmt.Println(red(msg("e_")))
-			s.emit("notice", "text", msg("e_"))
+			fmt.Println(red(msg("e_")) + " " + dim(err.Error()))
+			s.emit("notice", "text", msg("e_")+" "+err.Error())
 		}
 		return "", nil, "error"
 	}
 	defer r.Body.Close()
+	began := time.Now()
 	if r.StatusCode != 200 {
 		raw, _ := io.ReadAll(io.LimitReader(r.Body, 1<<16))
 		var e struct {
@@ -451,7 +454,10 @@ func (s *session) step(ctx context.Context) (string, []call, string) {
 		fmt.Println()
 	}
 	if status == "" && sc.Err() != nil && ctx.Err() == nil {
-		fmt.Println(red(msg("e_")))
+		// Nedeni görünsün: kaçıncı saniyede, hangi hatayla kesildi.
+		why := fmt.Sprintf("%s (%d sn)", sc.Err(), int(time.Since(began).Seconds()))
+		fmt.Println(red(msg("e_")) + " " + dim(why))
+		s.emit("notice", "text", msg("e_")+" "+why)
 		status = "error"
 	}
 	return content.String(), calls, status
