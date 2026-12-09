@@ -43,34 +43,27 @@ func shellCommand(ctx context.Context, command string) *exec.Cmd {
 	return c
 }
 
-// Klasör seçme penceresi: masaüstünde zenity ya da kdialog. HURZEKA_PICK verilirse o klasör seçilmiş sayılır (deneme için).
-func pickFolder(title string) string {
-	if v := os.Getenv("HURZEKA_PICK"); v != "" {
-		return v
+func hide(*exec.Cmd) {}
+
+// Pencere açılamayan durumlar: adres yazılır, istenirse tarayıcıda açılır ve program durdurulana (Ctrl+C) kadar beklenir.
+func plainWindow(url string, browser bool) {
+	fmt.Println(url)
+	if browser {
+		openBrowser(url)
 	}
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
+	<-sig
+}
+
+// Masaüstündeki hazır pencere araçlarıyla klasör seçtirir; hiçbiri yoksa boş döner.
+func toolPick(title string) string {
 	for _, c := range [][]string{{"zenity", "--file-selection", "--directory", "--title=" + title}, {"kdialog", "--getexistingdirectory", ".", "--title", title}} {
 		if out, err := exec.Command(c[0], c[1:]...).Output(); err == nil {
 			return strings.TrimSpace(string(out))
 		}
 	}
 	return ""
-}
-
-func notify(text string) { fmt.Fprintln(os.Stderr, text) }
-
-func hide(*exec.Cmd) {}
-
-func logTo(string) {}
-
-// Siteyi tarayıcıda açar ve program durdurulana (Ctrl+C) kadar bekler.
-func openWindow(url string) {
-	fmt.Println(url)
-	if os.Getenv("HURZEKA_NO_WINDOW") == "" {
-		openBrowser(url)
-	}
-	sig := make(chan os.Signal, 1)
-	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
-	<-sig
 }
 
 // Kapanmayan alt süreci sonlandırır.

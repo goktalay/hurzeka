@@ -17,7 +17,7 @@ import (
 	"time"
 )
 
-var version = "0.6.0"
+var version = "0.7.0"
 
 type config struct {
 	Server string `json:"server"`
@@ -119,6 +119,9 @@ func osName() string {
 
 func main() {
 	args := os.Args[1:]
+	if os.Getenv("HURZEKA_GUI") != "" { // masaüstü kısayolundan açılış: terminal yok, iletiler pencereyle gösterilir
+		gui = "1"
+	}
 	if gui != "" || (len(args) > 0 && (args[0] == "app" || args[0] == "uygulama")) {
 		runApp()
 		return

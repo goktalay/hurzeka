@@ -2,7 +2,10 @@ module hurzeka.com/code
 
 go 1.22
 
-require github.com/jchv/go-webview2 v0.0.0-20260205173254-56598839c808
+require (
+	github.com/ebitengine/purego v0.8.4
+	github.com/jchv/go-webview2 v0.0.0-20260205173254-56598839c808
+)
 
 require (
 	github.com/jchv/go-winloader v0.0.0-20250406163304-c1995be93bd1 // indirect

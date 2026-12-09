@@ -76,6 +76,7 @@ File changes and commands need your approval; you can allow them for the session
 	"canResume":          {"Bu klasörde önceki bir oturum var. Sürdürmek için: hurzeka -c", "There is an earlier session in this folder. To continue it: hurzeka -c"},
 	"remoteDeleted":      {"Oturum siteden silindi; uzaktan kontrol kapandı.", "The session was deleted on the site; remote control is off."},
 	"appError":           {"Oturumda beklenmeyen bir hata oldu: %v", "An unexpected error occurred in the session: %v"},
+	"ok":                 {"Tamam", "OK"},
 	"appRunning":         {"Hürzeka Code zaten açık.", "Hürzeka Code is already running."},
 	"pickTitle":          {"Oturumun çalışacağı proje klasörünü seç", "Choose the project folder for the session"},
 	"noFolder":           {"Klasör bulunamadı: %s", "Folder not found: %s"},
