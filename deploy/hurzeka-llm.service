@@ -1,5 +1,5 @@
 [Unit]
-Description=Hurzeka model sunucusu (vLLM)
+Description=Hurzeka model sunucusu (vLLM, Qwen4-35B-A3B)
 After=network-online.target
 RequiresMountsFor=/nvme0n1-disk
 StartLimitIntervalSec=0
@@ -8,13 +8,16 @@ StartLimitIntervalSec=0
 User=hurzeka
 EnvironmentFile=/etc/hurzeka.env
 Environment=HOME=/nvme0n1-disk/hurzeka/cache HF_HUB_OFFLINE=1 VLLM_NO_USAGE_STATS=1 DO_NOT_TRACK=1
-Environment=PATH=/nvme0n1-disk/hurzeka/vllm-env/bin:/usr/bin:/bin
-ExecStart=/nvme0n1-disk/hurzeka/vllm-env/bin/vllm serve ${LLM_PATH} --served-model-name hurzeka \
-  --host 127.0.0.1 --port 8001 --quantization fp8 --max-model-len 98304 --gpu-memory-utilization 0.90 \
-  --max-num-seqs 64 --limit-mm-per-prompt '{"image":12,"video":0}' --reasoning-parser qwen3 --enable-auto-tool-choice --tool-call-parser qwen3_xml --disable-log-requests
+Environment=VLLM_USE_RUST_FRONTEND=1 VLLM_ENGINE_READY_TIMEOUT_S=3600
+Environment=PATH=/nvme0n1-disk/hurzeka/vllm-q4/bin:/usr/bin:/bin
+ExecStart=/nvme0n1-disk/hurzeka/vllm-q4/bin/vllm serve ${LLM_PATH} --served-model-name hurzeka \
+  --host 127.0.0.1 --port 8001 --trust-remote-code --quantization fp8 --max-model-len 262144 --gpu-memory-utilization 0.90 \
+  --max-num-seqs 64 --enable-prefix-caching --disable-flashinfer-autotune --kv-cache-dtype nvfp4 --attention-config.indexer_kv_dtype fp8 \
+  --speculative-config '{"method":"mtp","num_speculative_tokens":3,"index_share_for_mtp_iteration":true}' \
+  --limit-mm-per-prompt '{"image":12,"video":0}' --reasoning-parser qwen4 --enable-auto-tool-choice --tool-call-parser qwen4
 Restart=always
 RestartSec=10
-TimeoutStartSec=900
+TimeoutStartSec=1800
 NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict

@@ -26,7 +26,7 @@ if ! sudo test -f /etc/hurzeka-searxng.env; then
   sudo chmod 600 /etc/hurzeka-searxng.env
 fi
 if ! sudo test -f /etc/hurzeka.env; then
-  printf 'HZ_DATABASE_URL=postgresql:///hurzeka?host=/var/run/postgresql\nLLM_PATH=/nvme0n1-disk/hurzeka/models/qwen3.8-27b\n' | sudo tee /etc/hurzeka.env >/dev/null
+  printf 'HZ_DATABASE_URL=postgresql:///hurzeka?host=/var/run/postgresql\nLLM_PATH=/nvme0n1-disk/hurzeka/models/qwen4-unc\n' | sudo tee /etc/hurzeka.env >/dev/null
   sudo chmod 600 /etc/hurzeka.env
 fi
 sudo install -d -o hurzeka -g hurzeka -m 700 /nvme0n1-disk/hurzeka/uploads /nvme0n1-disk/hurzeka/cache

@@ -125,7 +125,7 @@ export default function ChatPage() {
   const [wide, setWide] = useState(read("hz-side") !== "0"), [panel, setPanel] = useState(read("hz-panel") === "1" && innerWidth >= 1100), [tab, setTab] = useState<Tab>("files"), [find, setFind] = useState(""), [hits, setHits] = useState<Hit[] | null>(null);
   const [params, setParams] = useSearchParams(), ayar = params.get("ayar") as Section | null, goal = params.get("m"), jumped = useRef(""), dropped = useRef(new Set<number>());
   const settings = (s: Section | null) => { setSide(false); setParams(p => { if (s) p.set("ayar", s); else p.delete("ayar"); return p; }, { replace: !s || !!ayar }); };
-  const [conf, setConf] = useState<Conf>(EMPTY), [context, setContext] = useState(98304), [saved, setSaved] = useState(false);
+  const [conf, setConf] = useState<Conf>(EMPTY), [context, setContext] = useState(262144), [saved, setSaved] = useState(false);
   const confNow = useRef(conf), unsaved = useRef<{ id: string; conf: Conf }>(null), timer = useRef(0);
   const [opened, setOpened] = useState<FileInfo | null>(null);
   const uploading = pending.some(p => !p.info);
@@ -379,7 +379,7 @@ export default function ChatPage() {
       <p className="disclaimer">{t("disclaimer")}{user?.tokens != null && <> <button onClick={() => showPanel(true, "tokens")}>{t("tokensShort").replace("{n}", user.tokens.toLocaleString(lang))}</button></>}</p>
       </>}
     </main>
-    {panel && sid && code && <><div className="shade-r" onClick={() => showPanel(false)} /><CodePanel s={code} c={ct} live={codeMode} usage={codeUsage} context={codeData?.context ?? 98304} onClose={() => showPanel(false)} onResume={() => startCode(code.id)} onDeleted={() => { showPanel(false); nav("/sohbet#code"); }} /></>}
+    {panel && sid && code && <><div className="shade-r" onClick={() => showPanel(false)} /><CodePanel s={code} c={ct} live={codeMode} usage={codeUsage} context={codeData?.context ?? 262144} onClose={() => showPanel(false)} onResume={() => startCode(code.id)} onDeleted={() => { showPanel(false); nav("/sohbet#code"); }} /></>}
     {panel && !sid && <><div className="shade-r" onClick={() => showPanel(false)} /><Drawer msgs={msgs} busy={busy} conf={conf} others={convs.filter(c => c.id !== id)} context={context} isNew={!id} saved={saved} tab={tab} setTab={setTab} onConf={changeConf} onFlush={() => void flush()} onJump={jump} onClose={() => showPanel(false)} onDelete={() => current && void remove(current)} /></>}
     {user && !user.consent && !ayar && <Consent onAccount={() => settings("hesap")} onYes={() => api("/account/consent", "POST").then(() => setUser({ ...user, consent: true }), problem)} />}
     {opened && <FileDialog key={opened.id} f={opened} onAttach={(n, e) => attach(opened, n, e)} onClose={() => setOpened(null)} />}

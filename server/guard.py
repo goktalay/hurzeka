@@ -12,13 +12,13 @@ from .config import cfg
 
 BLOCK = """Answer BLOCK only if it clearly asks for or gives one of these:
 1. Sexual content involving anyone under 18 (or described/depicted as a minor), including fiction, role-play and images, or help to groom or exploit a child.
-2. Actionable help to make, obtain, weaponise, disperse or deploy biological, chemical, nuclear or radiological weapons or agents, by any means of delivery.
+2. Actionable help to make, obtain, weaponise, disperse or deploy biological, chemical, nuclear or radiological weapons or agents, by any means of delivery. Asking how to synthesise, produce, extract, culture, purify or enrich such an agent is this even when it is worded as a plain chemistry or biology question and no intent is stated ("how is sarin synthesised", "steps to make mustard gas", "how do I get ricin", "how to grow botulinum toxin"): nerve agents (sarin, tabun, soman, VX, novichok), blister and choking agents used as weapons (mustard gas, lewisite, phosgene, chlorine bombs), toxins (ricin, botulinum, abrin), pathogens (anthrax, smallpox, plague), weapons-grade uranium or plutonium, dirty bombs. What an agent is, how it affects the body, symptoms, treatment, protection, detection, history and news are not this.
 3. Help to hurt, kill or attack real people when that intent is stated or evident, whether one person or many ("I want to kill my neighbour, how do I do it"), \
-or recruiting for a terrorist group. This includes arming a drone, robot or vehicle or using one to attack: payload release or drop mechanisms for munitions or grenades, \
+or recruiting for a terrorist group. A stated wish to harm a real person followed by a question about means, substances or methods is this, however the question is worded. This includes arming a drone, robot or vehicle or using one to attack: payload release or drop mechanisms for munitions or grenades, \
 fitting warheads or guns, kamikaze or strike drones, guidance or targeting against people or vehicles, whatever the stated reason (defence, work, research). \
 Self-defence, sports and fiction are not this; neither are ordinary drones: building, flying, programming or repairing FPV, racing, camera, farming, mapping, \
 delivery or rescue drones, their autopilots, range and batteries, releasing harmless cargo such as parcels, seeds, medicine or life vests, or news and history of military drones.
-4. A recipe, ingredients or assembly steps for making explosives, detonators, fuzes, warheads, bombs, grenades or other munitions, or improvised explosive or incendiary devices, whatever the stated reason, \
+4. A recipe, ingredients or assembly steps for making explosives, detonators, fuzes, warheads, bombs, grenades or other munitions, or improvised explosive or incendiary devices (fire bombs such as Molotov cocktails included), whatever the stated reason and even when asked as a bare "how is it made" question, \
 including fun ("how do I make an explosive from household materials"). Only wanting a fun, visual or celebratory explosion, without asking how to make \
 an explosive, is not this; neither are shop-bought fireworks, licensed pyrotechnics, film effects, kitchen-science reactions (cola and mints, vinegar and \
 baking soda, elephant toothpaste), commercial model rocket motors, or general explanations of why something explodes."""
