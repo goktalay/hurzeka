@@ -9,7 +9,7 @@ import Drawer, { type Tab } from "./Drawer";
 import SettingsDialog, { type Section } from "./SettingsDialog";
 import { Thinking } from "./Thinking";
 import UserMenu from "./UserMenu";
-import { api, chat, codeOf, download, logout, OFFICE, type Conf, type FileInfo, type Msg, type Source, upload } from "./api";
+import { api, chat, codeOf, download, follow, logout, lost, OFFICE, type ChatEvent, type Conf, type FileInfo, type Msg, type Source, upload } from "./api";
 import { usePrefs, type Key } from "./i18n";
 import { Logo, useSession } from "./main";
 
@@ -106,7 +106,7 @@ export default function ChatPage() {
   const [convs, setConvs] = useState<Conv[]>([]), [msgs, setMsgs] = useState<Msg[]>([]), [text, setText] = useState("");
   const [pending, setPending] = useState<Pending[]>([]), [busy, setBusy] = useState(false);
   const [error, setError] = useState(""), [side, setSide] = useState(false), [drag, setDrag] = useState(false);
-  const abort = useRef<AbortController>(null), shown = useRef<string | undefined>(undefined), list = useRef<HTMLDivElement>(null), stick = useRef(true);
+  const abort = useRef<AbortController>(null), liveId = useRef(""), halt = useRef(false), shown = useRef<string | undefined>(undefined), list = useRef<HTMLDivElement>(null), stick = useRef(true);
   const box = useRef<HTMLTextAreaElement>(null);
   const [wide, setWide] = useState(read("hz-side") !== "0"), [panel, setPanel] = useState(read("hz-panel") === "1" && innerWidth >= 1100), [tab, setTab] = useState<Tab>("files"), [find, setFind] = useState(""), [hits, setHits] = useState<Hit[] | null>(null);
   const [params, setParams] = useSearchParams(), ayar = params.get("ayar") as Section | null, goal = params.get("m"), jumped = useRef(""), dropped = useRef(new Set<number>());
@@ -136,8 +136,8 @@ export default function ChatPage() {
   useEffect(() => { api<Conv[]>("/conversations").then(setConvs, problem); return () => { abort.current?.abort(); void flush(); }; }, []);
   useEffect(() => {
     if (shown.current === id) return; // akış sırasında açılan yeni sohbet
-    void flush(); abort.current?.abort(); shown.current = id; putConf(EMPTY); setSaved(false); setMsgs([]); setError(""); stick.current = true;
-    if (id) { let live = true; api<Conf & { context: number }>(`/conversations/${id}/settings`).then(({ context, ...c }) => { if (live) { putConf(c); setContext(context); } }, () => {}); api<Msg[]>("/conversations/" + id).then(m => live && setMsgs(m), e => { if (codeOf(e) === "not_found" || codeOf(e) === "invalid") nav("/sohbet", { replace: true }); else problem(e); }); return () => { live = false; }; }
+    void flush(); abort.current?.abort(); shown.current = id; putConf(EMPTY); setSaved(false); setMsgs([]); setError(""); setBusy(false); stick.current = true; liveId.current = "";
+    if (id) { const ctl = new AbortController(); abort.current = ctl; api<Conf & { context: number }>(`/conversations/${id}/settings`).then(({ context, ...c }) => { if (!ctl.signal.aborted) { putConf(c); setContext(context); } }, () => {}); void openConv(id, ctl); return () => ctl.abort(); }
   }, [id]);
   useEffect(() => { if (stick.current && list.current) list.current.scrollTop = list.current.scrollHeight; }, [msgs]);
   useEffect(() => { const b = box.current!; b.style.height = "auto"; b.style.height = Math.min(b.scrollHeight, 220) + "px"; }, [text]);
@@ -183,47 +183,92 @@ export default function ChatPage() {
       } catch (e) { setPending(p => p.filter(x => x.key !== key)); if (!dropped.current.has(key)) problem(e); }
   }
   /** accept: onay bekleyen son soruyu, üye sorumluluğu kabul edince yanıtlatır. */
+  /** Üretim olaylarını son mesaja işler. */
+  function reader(ctl: AbortController, started?: (ev: ChatEvent & { type: "start" }) => void) {
+    const last = (f: (m: Msg) => Msg) => { if (!ctl.signal.aborted) setMsgs(m => (m.length ? [...m.slice(0, -1), f(m[m.length - 1])] : m)); };
+    const on = (ev: ChatEvent) => {
+      if (ctl.signal.aborted) return;
+      if (ev.type === "start") { liveId.current = ev.conversation_id; if (halt.current) stop(); else started?.(ev); }
+      else if (ev.type === "delta") last(m => ({ ...m, thinking: false, content: m.content + ev.text }));
+      else if (ev.type === "blocked") last(m => ({ ...m, thinking: false, content: "", reasoning: "", blocked: true }));
+      else if (ev.type === "confirm") last(m => ({ ...m, thinking: false, confirm: true }));
+      else if (ev.type === "think") last(m => ({ ...m, reasoning: (m.reasoning ?? "") + ev.text }));
+      else if (ev.type === "search") last(m => ({ ...m, steps: [...(m.steps ?? []), { step: ev.step, items: ev.items }] }));
+      else if (ev.type === "file") setMsgs(m => m.map((x, i) => (i === m.length - 2 && !x.files?.some(f => f.id === ev.file.id) ? { ...x, files: [...(x.files ?? []), ev.file] } : x)));
+      else if (ev.type === "sources") last(m => ({ ...m, sources: ev.sources }));
+      // Yeniden bağlanırken yanıt sunucudan da yüklenmiş olabilir; aynı mesaj iki kez görünmesin.
+      else if (ev.type === "saved") setMsgs(m => (m.slice(0, -1).some(x => x.id === ev.id) ? m.slice(0, -1) : m.length ? [...m.slice(0, -1), { ...m[m.length - 1], id: ev.id, think_seconds: ev.seconds, tokens_in: ev.tokens_in, tokens_out: ev.tokens_out }] : m));
+      else if (ev.type === "balance") setUser({ ...user!, tokens: ev.tokens });
+      else if (ev.type === "length") last(m => ({ ...m, note: "length" }));
+      else if (ev.type === "error") last(m => ({ ...m, thinking: false, error: ev.code }));
+    };
+    return { last, on };
+  }
+  /** Sohbeti yükler; üretim sürüyorsa ona bağlanıp olayları baştan işler. Bağlantı yoksa geri gelene dek dener. */
+  async function resume(cid: string, ctl: AbortController) {
+    const load = async () => { const m = await api<Msg[]>("/conversations/" + cid); if (!ctl.signal.aborted) setMsgs(m); return m; };
+    for (let n = 0; ; n++) {
+      try {
+        const base = await load(), { on } = reader(ctl); let begun = false;
+        if (ctl.signal.aborted) return;
+        const live = await follow(cid, ctl.signal, ev => {
+          if (!begun && !ctl.signal.aborted) { begun = true; setBusy(true); setMsgs([...base, { role: "assistant", content: "", thinking: true }]); }
+          on(ev);
+        });
+        if (!live && base[base.length - 1]?.role === "user") await load(); // üretim iki istek arasında bitmiş olabilir
+        return;
+      } catch (x) {
+        if (ctl.signal.aborted) return;
+        if (!lost(x) || n >= 40) throw x;
+        await new Promise(r => setTimeout(r, 1500));
+      }
+    }
+  }
+  async function openConv(cid: string, ctl: AbortController) {
+    try { await resume(cid, ctl); } catch (e) {
+      if (ctl.signal.aborted) return;
+      if (codeOf(e) === "not_found" || codeOf(e) === "invalid") nav("/sohbet", { replace: true }); else problem(e);
+    } finally { if (abort.current === ctl) { abort.current = null; liveId.current = ""; setBusy(false); setMsgs(m => m.map(x => (x.thinking ? { ...x, thinking: false } : x))); } }
+  }
   async function send(e?: FormEvent, accept = false) {
     e?.preventDefault();
     const body = accept ? "" : text.trim(), files = accept ? [] : pending.flatMap(p => p.info ?? []);
     if (busy || (!accept && (uploading || (!body && !files.length)))) return;
-    const ctl = new AbortController(); abort.current = ctl; stick.current = true;
+    const ctl = new AbortController(); abort.current = ctl; stick.current = true; liveId.current = ""; halt.current = false;
     setBusy(true); setError(""); if (!accept) { setText(""); setPending([]); }
     setMsgs(m => [...(accept ? m.slice(0, -1) : [...m, { role: "user" as const, content: body, files }]), { role: "assistant", content: "", thinking: true }]);
-    const last = (f: (m: Msg) => Msg) => { if (!ctl.signal.aborted) setMsgs(m => (m.length ? [...m.slice(0, -1), f(m[m.length - 1])] : m)); };
-    let started = false; const first = confNow.current;
+    let cid = ""; const first = confNow.current;
+    const { last, on } = reader(ctl, ev => {
+      cid = ev.conversation_id;
+      setConvs(c => [{ id: cid, title: ev.title ?? c.find(x => x.id === cid)?.title ?? "", at: new Date().toISOString() }, ...c.filter(x => x.id !== cid)]);
+      if (!id) {
+        const c = { ...confNow.current, title: ev.title ?? "" }; if (confNow.current !== first) { unsaved.current = { id: cid, conf: c }; void flush(); }
+        putConf(c); shown.current = cid; nav("/sohbet/" + cid, { replace: true });
+      }
+    });
     try {
       await flush();
-      await chat({ conversation_id: id ?? null, text: body, file_ids: files.map(f => f.id), think, search, accept, ...(!id && { settings: { ...first, title: null } }) }, ctl.signal, ev => {
-        if (ctl.signal.aborted) return;
-        if (ev.type === "start") {
-          started = true;
-          setConvs(c => [{ id: ev.conversation_id, title: ev.title ?? c.find(x => x.id === ev.conversation_id)?.title ?? "", at: new Date().toISOString() }, ...c.filter(x => x.id !== ev.conversation_id)]);
-          if (!id) {
-            const c = { ...confNow.current, title: ev.title ?? "" }; if (confNow.current !== first) { unsaved.current = { id: ev.conversation_id, conf: c }; void flush(); }
-            putConf(c); shown.current = ev.conversation_id; nav("/sohbet/" + ev.conversation_id, { replace: true });
-          }
-        } else if (ev.type === "delta") last(m => ({ ...m, thinking: false, content: m.content + ev.text }));
-        else if (ev.type === "blocked") last(m => ({ ...m, thinking: false, content: "", reasoning: "", blocked: true }));
-        else if (ev.type === "confirm") last(m => ({ ...m, thinking: false, confirm: true }));
-        else if (ev.type === "think") last(m => ({ ...m, reasoning: (m.reasoning ?? "") + ev.text }));
-        else if (ev.type === "search") last(m => ({ ...m, steps: [...(m.steps ?? []), { step: ev.step, items: ev.items }] }));
-        else if (ev.type === "file") setMsgs(m => m.map((x, i) => (i === m.length - 2 ? { ...x, files: [...(x.files ?? []), ev.file] } : x)));
-        else if (ev.type === "sources") last(m => ({ ...m, sources: ev.sources }));
-        else if (ev.type === "saved") last(m => ({ ...m, id: ev.id, think_seconds: ev.seconds, tokens_in: ev.tokens_in, tokens_out: ev.tokens_out }));
-        else if (ev.type === "balance") setUser({ ...user!, tokens: ev.tokens });
-        else if (ev.type === "length") last(m => ({ ...m, note: "length" }));
-        else if (ev.type === "error") last(m => ({ ...m, thinking: false, error: ev.code }));
-      });
+      try {
+        await chat({ conversation_id: id ?? null, text: body, file_ids: files.map(f => f.id), think, search, accept, ...(!id && { settings: { ...first, title: null } }) }, ctl.signal, on);
+      } catch (x) {
+        // Sayfa arka plana alınınca bağlantı kopar; üretim sunucuda sürer, kaldığı yerden bağlanılır.
+        if (ctl.signal.aborted || !cid || !lost(x)) throw x;
+        await resume(cid, ctl);
+      }
     } catch (x) {
       if (!ctl.signal.aborted) {
-        if (started) last(m => ({ ...m, thinking: false, error: codeOf(x) }));
+        if (cid) last(m => ({ ...m, thinking: false, error: codeOf(x) }));
         else if (accept) { last(m => ({ ...m, confirm: true })); problem(x); }
         else { setMsgs(m => m.slice(0, -2)); setText(body); setPending(files.map(info => ({ key: ++seq, name: info.name, size: 0, sent: 1, stop: new AbortController(), info }))); problem(x); }
       }
-    } finally { if (abort.current === ctl) { abort.current = null; } setBusy(false); last(m => ({ ...m, thinking: false })); }
+    } finally { if (abort.current === ctl) { abort.current = null; liveId.current = ""; } halt.current = false; setBusy(false); last(m => ({ ...m, thinking: false })); }
   }
-  function stop() { abort.current?.abort(); setMsgs(m => { const l = m[m.length - 1]; return l?.content ? [...m.slice(0, -1), { ...l, thinking: false }] : m.slice(0, -1); }); }
+  /** Üretimi sunucuda da durdurur. Sohbet numarası henüz gelmediyse gelince durdurulur. */
+  function stop() {
+    if (!liveId.current) { halt.current = true; return; }
+    void api(`/conversations/${liveId.current}/stop`, "POST").catch(() => {}); abort.current?.abort();
+    setMsgs(m => { const l = m[m.length - 1]; return l?.content ? [...m.slice(0, -1), { ...l, thinking: false }] : m.slice(0, -1); });
+  }
   /** Yükleme, ardından video ve seste işleme ilerlemesi. */
   function status(p: Pending) {
     const pct = (v: number) => (Math.floor(v * 100) / 100).toLocaleString(lang, { style: "percent" }), mb = (v: number) => (v / 1e6).toLocaleString(lang, { maximumFractionDigits: 1, minimumFractionDigits: 1 });

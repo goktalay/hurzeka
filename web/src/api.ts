@@ -51,12 +51,14 @@ export async function transcribe(audio: Blob, lang: string) {
 export const codeOf = (e: unknown) => (typeof e === "string" ? e : e instanceof ApiError ? e.code : "generic");
 
 export type ChatEvent = { type: "start"; conversation_id: string; title: string | null } | { type: "delta"; text: string } | { type: "blocked" | "confirm" | "length" | "done" } | { type: "error"; code: string } | { type: "saved"; id: number; seconds: number; tokens_in: number; tokens_out: number } | { type: "think"; text: string } | { type: "balance"; tokens: number } | ({ type: "search" } & Step) | { type: "sources"; sources: Source[] } | { type: "file"; file: FileInfo };
-export async function chat(body: unknown, signal: AbortSignal, on: (e: ChatEvent) => void) {
-  const r = await check(await fetch("/api/chat", { method: "POST", signal, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }));
+async function events(r: Response, on: (e: ChatEvent) => void) {
   const reader = r.body!.pipeThrough(new TextDecoderStream()).getReader();
   let buf = "", finished = false;
   for (;;) {
-    const { done, value } = await reader.read();
+    // Sunucu 15 saniyede bir satır yollar; 45 saniye sessizlik bağlantının öldüğünü gösterir (arka plana alınan sayfa).
+    let timer = 0;
+    const quiet = new Promise<never>((_, no) => { timer = window.setTimeout(() => { void reader.cancel().catch(() => {}); no(new ApiError("generic", 0)); }, 45_000); });
+    const { done, value } = await Promise.race([reader.read(), quiet]).finally(() => clearTimeout(timer));
     if (done) break;
     buf += value;
     const parts = buf.split("\n\n");
@@ -65,3 +67,14 @@ export async function chat(body: unknown, signal: AbortSignal, on: (e: ChatEvent
   }
   if (!finished) throw new ApiError("generic", 0);
 }
+export async function chat(body: unknown, signal: AbortSignal, on: (e: ChatEvent) => void) {
+  await events(await check(await fetch("/api/chat", { method: "POST", signal, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })), on);
+}
+/** Sohbette süren üretime bağlanır; olaylar baştan gelir. Süren üretim yoksa false döner. */
+export async function follow(cid: string, signal: AbortSignal, on: (e: ChatEvent) => void) {
+  const r = await check(await fetch(`/api/conversations/${cid}/live`, { signal }));
+  if (r.status === 204) return false;
+  await events(r, on); return true;
+}
+/** Hata sunucudan gelmediyse bağlantı kopmuştur. */
+export const lost = (e: unknown) => !(e instanceof ApiError) || !e.status;

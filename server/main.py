@@ -51,6 +51,43 @@ FEATURES = ("think", "search", "documents", "images", "office", "voice", "media"
 
 running: dict[UUID, int] = {}
 tasks: dict[UUID, asyncio.Task] = {}  # sohbet -> süren üretim
+
+
+class Run:
+    """Süren bir üretimin olayları. Bağlantı kopsa da birikir; yeniden bağlanan baştan okur."""
+
+    def __init__(self, uid):
+        self.uid, self.events, self.done, self.news = uid, [], False, asyncio.Event()
+
+    def put_nowait(self, e):
+        if e is None:
+            self.done = True
+        else:
+            self.events.append(e)
+        news, self.news = self.news, asyncio.Event()
+        news.set()
+
+
+runs: dict[UUID, Run] = {}
+
+
+async def follow(run: Run):
+    i = 0
+    while True:
+        news = run.news
+        while i < len(run.events):
+            yield f"data: {json.dumps(run.events[i], ensure_ascii=False)}\n\n"
+            i += 1
+        if run.done:
+            yield 'data: {"type":"done"}\n\n'
+            return
+        try:
+            await asyncio.wait_for(news.wait(), 15)
+        except asyncio.TimeoutError:
+            yield ": bekle\n\n"
+
+
+STREAM = {"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"}
 extract_slots = asyncio.Semaphore(6)
 office_slots = asyncio.Semaphore(4)
 media_slots = asyncio.Semaphore(3)
@@ -994,8 +1031,6 @@ async def own_conversation(cid, u):
 async def settle(cid) -> bool:
     """Durdurulan üretimin yarım yanıtını kaydetmesini bekler. Üretim hâlâ sürüyorsa False döner."""
     task = tasks.get(cid)
-    if task and not task.done() and not task.cancelling():
-        await asyncio.wait({task}, timeout=0.5)  # bağlantının koptuğu henüz fark edilmemiş olabilir
     if task and not task.done() and task.cancelling():
         await asyncio.wait({task}, timeout=20)
     return not task or task.done()
@@ -1150,7 +1185,7 @@ def put_first(prompt, text):
         last["content"][-1]["text"] = text + "\n\n" + last["content"][-1]["text"]
 
 
-async def generate(uid, conv, msgs, files, think, search, allowed, q: asyncio.Queue):
+async def generate(uid, conv, msgs, files, think, search, allowed, q: Run):
     llm, db, cid = app.state.llm, app.state.db, conv["id"]
     # Sohbet talimatı da denetlenir; yasak içerik oraya yazılarak istenemesin.
     rules = f'chat instructions by user: {conv["instructions"]}\n\n' if conv["instructions"] else ""
@@ -1327,7 +1362,9 @@ async def chat(b: Chat, request: Request, u=Depends(current_user)):
         release()
         raise
 
-    q: asyncio.Queue = asyncio.Queue()
+    # Üretim bağlantıdan bağımsızdır: sayfa arka plana alınsa ya da kapansa da sürer, yanıt kaydedilir.
+    q = runs[cid] = Run(uid)
+    q.put_nowait({"type": "start", "conversation_id": str(cid), "title": title})
     task = asyncio.create_task(generate(uid, conv, msgs, files, b.think and "think" in features(u), search, features(u), q))
     tasks[cid] = task
 
@@ -1335,28 +1372,28 @@ async def chat(b: Chat, request: Request, u=Depends(current_user)):
         release()
         if tasks.get(cid) is task:
             del tasks[cid]
+        if runs.get(cid) is q:
+            del runs[cid]
 
     task.add_done_callback(finished)
+    return StreamingResponse(follow(q), media_type="text/event-stream", headers=STREAM)
 
-    async def stream():
-        try:
-            yield f"data: {json.dumps({'type': 'start', 'conversation_id': str(cid), 'title': title})}\n\n"
-            while True:
-                try:
-                    e = await asyncio.wait_for(q.get(), 15)
-                except asyncio.TimeoutError:
-                    yield ": bekle\n\n"
-                    continue
-                if e is None:
-                    yield 'data: {"type":"done"}\n\n'
-                    return
-                yield f"data: {json.dumps(e, ensure_ascii=False)}\n\n"
-        finally:
-            if not task.done():
-                task.cancel()
 
-    return StreamingResponse(stream(), media_type="text/event-stream",
-                             headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"})
+@app.get("/api/conversations/{cid}/live")
+async def live(cid: UUID, u=Depends(current_user)):
+    """Süren üretime yeniden bağlanır; olaylar baştan gelir. Üretim yoksa 204."""
+    run = runs.get(cid)
+    if not run or run.uid != u["id"]:
+        return Response(status_code=204)
+    return StreamingResponse(follow(run), media_type="text/event-stream", headers=STREAM)
+
+
+@app.post("/api/conversations/{cid}/stop")
+async def stop_answer(cid: UUID, u=Depends(current_user)):
+    run, task = runs.get(cid), tasks.get(cid)
+    if run and run.uid == u["id"] and task and not task.done():
+        task.cancel()
+    return {}
 
 
 @app.get("/api/messages/{mid}/files/{n}")
