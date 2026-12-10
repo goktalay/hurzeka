@@ -23,7 +23,7 @@ const tr = {
   asked: "{n} sordu", ownerAsks: "Onayı oturumun sahibi verir.", readOnly: "Bu oturumu izliyorsun; yazma izni oturumun sahibinde.", sharedBy: "{n} bu oturumu “{t}” ekibiyle paylaştı.",
   p_auto: "Uygulamayla birlikte başlat", p_autoNote: "Hürzeka Code uygulaması açılınca bu oturum aynı klasörde kendiliğinden sürer ve uzaktan kullanıma hazır olur.",
   p_share: "Ekiple paylaş", p_shareNone: "Paylaşılmıyor", p_shareWrite: "Ekip üyeleri mesaj yazabilsin", p_shareNote: "Ekip üyeleri yazışmayı canlı izler. Yazma izni verirsen istek de gönderebilirler; istekler senin bilgisayarında, senin token'larınla çalışır. Onayları yine yalnızca sen verirsin; otomatik onay modunda yazılan istekler onaysız çalışır.", p_noTeam: "Paylaşmak için önce bir ekip kur.", p_teamLink: "Ekip sayfası",
-  q_files: "Dosya değişikliği onayı", q_run: "Komut onayı", warn: "Onayladığın komut o bilgisayarda senin yetkinle çalışır. Tanımadığın komutu onaylama.",
+  q_files: "Dosya değişikliği onayı", q_run: "Komut onayı", q_browser: "Tarayıcı onayı", warn: "Onayladığın komut o bilgisayarda senin yetkinle çalışır. Tanımadığın komutu onaylama.",
 };
 const en: typeof tr = {
   title: "Remote control", lead: "Drive a session you opened by typing /remote in hurzeka on your computer (or started with hurzeka --remote) from here, from your phone or another computer. Files and commands still run on that computer; you approve them here.",
@@ -40,9 +40,9 @@ const en: typeof tr = {
   asked: "{n} asked", ownerAsks: "Only the session owner can approve.", readOnly: "You are watching this session; its owner has not allowed writing.", sharedBy: "{n} shared this session with the “{t}” team.",
   p_auto: "Start with the app", p_autoNote: "When the Hürzeka Code app opens, this session resumes in the same folder by itself and is ready for remote use.",
   p_share: "Share with a team", p_shareNone: "Not shared", p_shareWrite: "Team members can write messages", p_shareNote: "Team members watch the conversation live. If you allow writing they can also send requests; these run on your computer with your tokens. Only you can approve actions; in automatic approval mode their requests run without approval.", p_noTeam: "Create a team first to share.", p_teamLink: "Team page",
-  q_files: "File change approval", q_run: "Command approval", warn: "A command you approve runs on that computer with your rights. Do not approve a command you do not recognise.",
+  q_files: "File change approval", q_run: "Command approval", q_browser: "Browser approval", warn: "A command you approve runs on that computer with your rights. Do not approve a command you do not recognise.",
 };
-export type Session = { id: string; name: string; cwd: string; os: string; since: number; busy: boolean; online?: boolean; seen?: number; host?: string | null; title?: string; mode?: "ask" | "auto"; ip?: string; user?: string; version?: string; nets?: string[]; auto?: boolean; team?: string | null; write?: boolean; shared?: { by: string; team: string; tid: string; write: boolean } };
+export type Session = { id: string; name: string; cwd: string; os: string; since: number; busy: boolean; online?: boolean; seen?: number; host?: string | null; title?: string; color?: string; mode?: "ask" | "auto"; ip?: string; user?: string; version?: string; nets?: string[]; auto?: boolean; team?: string | null; write?: boolean; shared?: { by: string; team: string; tid: string; write: boolean } };
 /** Açık Code oturumları; görünür sayfada birkaç saniyede bir yenilenir. on: false iken sorulmaz. */
 export type Host = { id: string; name: string; os: string; version: string; autostart?: boolean | null; mcp?: string[]; has?: string[]; latest?: string; update?: boolean; self?: boolean };
 /** Bilgisayardaki uygulamanın yeni sürümü çıktıysa haber verir; "Güncelle" uygulamaya indirip kurdurur. Eski sürümler kendini güncelleyemez: kurulum sayfasına yönlendirilir. */
@@ -86,7 +86,7 @@ const Diff = ({ text }: { text: string }) => <pre className="diff">{text.split("
 /** Bir oturumun ekranı. onBack varsa Code sayfasındaki kutu görünümü; yoksa sohbet sayfasının ana alanı: sohbetle aynı düzen, aynı yazı kutusu. */
 export function View({ s, c, onBack, onMode, onResume, onUsage }: { s: Session; c: typeof tr; onBack?(): void; onMode?(m: "ask" | "auto"): void; onResume?(): void; onUsage?(u: Usage[]): void }) {
   const used = useRef<Usage[]>([]);
-  const { err } = usePrefs(), [items, setItems] = useState<Item[]>([]), [busy, setBusy] = useState(s.busy), [thinking, setThinking] = useState(false), [phase, setPhase] = useState(""), [online, setOnline] = useState(s.online !== false), [gone, setGone] = useState(false), [text, setText] = useState(""), [reason, setReason] = useState(""), [error, setError] = useState(""), [role, setRole] = useState<"owner" | "write" | "read">(s.shared ? (s.shared.write ? "write" : "read") : "owner");
+  const { err, t: tt } = usePrefs(), [queue, setQueue] = useState<{ id: number; text: string; by: string }[]>([]), [items, setItems] = useState<Item[]>([]), [busy, setBusy] = useState(s.busy), [thinking, setThinking] = useState(false), [phase, setPhase] = useState(""), [online, setOnline] = useState(s.online !== false), [gone, setGone] = useState(false), [text, setText] = useState(""), [reason, setReason] = useState(""), [error, setError] = useState(""), [role, setRole] = useState<"owner" | "write" | "read">(s.shared ? (s.shared.write ? "write" : "read") : "owner");
   const end = useRef<HTMLDivElement>(null), box = useRef<HTMLTextAreaElement>(null);
   useEffect(() => { if (s.shared) setRole(s.shared.write ? "write" : "read"); }, [s.shared?.write]); // sahibi izni değiştirince liste yenilenir
   const closed = !online, mine = role === "owner", together = !!(s.shared || s.team);
@@ -96,10 +96,10 @@ export function View({ s, c, onBack, onMode, onResume, onUsage }: { s: Session; 
     let on = true, after = 0, timer = 0;
     const tick = async () => {
       try {
-        const r = await api<{ events: Ev[]; busy: boolean; state?: string; online?: boolean; mode?: "ask" | "auto"; role?: "owner" | "write" | "read" }>(`/code/remote/${s.id}/events?after=${after}`); if (!on) return; if (r.mode) onMode?.(r.mode); if (r.role) setRole(r.role);
+        const r = await api<{ events: Ev[]; busy: boolean; state?: string; online?: boolean; mode?: "ask" | "auto"; role?: "owner" | "write" | "read"; queue?: { id: number; text: string; by: string }[] }>(`/code/remote/${s.id}/events?after=${after}`); if (!on) return; if (r.mode) onMode?.(r.mode); if (r.role) setRole(r.role);
         if (r.events.length) { after = r.events[r.events.length - 1].n; setItems(x => fold(x, r.events));
           if (r.events.some(e => e.type === "user" || e.type === "usage")) { const u = [...used.current]; for (const e of r.events) { if (e.type === "user") u.push({ key: e.n, q: e.text ?? "", a: 0, b: 0, last: 0 }); else if (e.type === "usage" && u.length) { const l = u[u.length - 1]; u[u.length - 1] = { ...l, a: l.a + (e.in ?? 0), b: l.b + (e.out ?? 0), last: (e.in ?? 0) + (e.out ?? 0) }; } } used.current = u; onUsage?.(u.filter(x => x.a + x.b > 0)); } const lastKind = r.events.filter(e => e.type !== "busy" && e.type !== "idle").pop()?.type; if (lastKind) setThinking(lastKind === "think"); }
-        setBusy(r.busy); setPhase(r.state ?? ""); setOnline(r.online !== false); timer = window.setTimeout(tick, 50);
+        setBusy(r.busy); setQueue(r.queue ?? []); setPhase(r.state ?? ""); setOnline(r.online !== false); timer = window.setTimeout(tick, 50);
       } catch (e) { if (!on) return; if (codeOf(e) === "not_found") { setGone(true); return setOnline(false); } timer = window.setTimeout(tick, 3000); }
     };
     void tick(); return () => { on = false; clearTimeout(timer); };
@@ -107,11 +107,12 @@ export function View({ s, c, onBack, onMode, onResume, onUsage }: { s: Session; 
   useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [items, thinking, phase, busy]);
   useEffect(() => { const b = box.current; if (b && !onBack) { b.style.height = "auto"; b.style.height = Math.min(b.scrollHeight, 220) + "px"; } }, [text]);
   const send = async (body: object) => { setError(""); try { await api(`/code/remote/${s.id}/send`, "POST", body); return true; } catch (e) { setError(err(codeOf(e))); return false; } };
-  async function submit(e: FormEvent) { e.preventDefault(); const t = text.trim(); if (!t || busy) return; if (await send({ type: "message", text: t })) { setText(""); setBusy(true); setPhase("think"); } }
+  async function submit(e: FormEvent) { e.preventDefault(); const t = text.trim(); if (!t) return; const waits = busy; if (await send({ type: "message", text: t })) { setText(""); if (waits) setQueue(q => [...q, { id: -Date.now(), text: t, by: "" }]); else { setBusy(true); setPhase("think"); } } }
+  const queued = !!queue.length && <ul className="queue" aria-label={tt("queued")}>{queue.map(q => <li key={q.id}><span><small>{tt("queued")}{q.by && " · " + q.by}</small>{q.text}</span>{role !== "read" && q.id > 0 && <button type="button" onClick={() => { setQueue(l => l.filter(x => x.id !== q.id)); void api(`/code/remote/${s.id}/queue/${q.id}`, "DELETE").catch(e => setError(err(codeOf(e)))); }} aria-label={tt("unqueue") + ": " + q.text.slice(0, 60)} title={tt("unqueue")}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17" /></svg></button>}</li>)}</ul>;
   const answer = (ask: string, value: string) => { void send({ type: "answer", ask, value, text: value === "no" ? reason : "" }); setReason(""); };
   const enter = (e: React.KeyboardEvent<HTMLTextAreaElement>) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } };
   const part = (x: Item) => x.type === "text" ? <div key={x.key} className="r-text md"><Markdown remarkPlugins={[remarkGfm]} rehypePlugins={[[rehypeHighlight, { detect: false }]]}>{x.text}</Markdown></div> : x.type === "tool" ? <p key={x.key} className="r-tool">● {x.text}</p> : x.type === "result" ? <pre key={x.key} className="r-result">{x.text}</pre> : x.type === "notice" ? <p key={x.key} className="small">{x.text}</p>
-    : <div key={x.key} className={"r-ask" + (x.value ? " done" : "")}><strong>{x.kind === "run" ? c.q_run : x.kind === "mcp-config" ? c.q_mcpFile : x.kind?.startsWith("mcp") ? c.q_mcp : c.q_files}</strong><code>{x.title}</code><Diff text={x.text} />
+    : <div key={x.key} className={"r-ask" + (x.value ? " done" : "")}><strong>{x.kind === "run" ? c.q_run : x.kind === "browser" ? c.q_browser : x.kind === "mcp-config" ? c.q_mcpFile : x.kind?.startsWith("mcp") ? c.q_mcp : c.q_files}</strong><code>{x.title}</code><Diff text={x.text} />
       {x.value ? <p className={"small " + (x.value === "no" ? "" : "ok-note")}>{c[("a_" + x.value) as "a_yes" | "a_no" | "a_always" | "a_auto"]}</p> : closed ? null : !mine ? <p className="small">{c.ownerAsks}</p> : <>{x.kind === "run" && <p className="small">{c.warn}</p>}<input value={reason} onChange={e => setReason(e.target.value)} placeholder={c.reason} aria-label={c.reason} />
         <div className="acts"><button className="btn primary" onClick={() => answer(x.id!, "yes")}>{c.yes}</button><button className="btn" onClick={() => answer(x.id!, "no")}>{c.no}</button>{x.always && <><button className="btn" onClick={() => answer(x.id!, "always")}>{c.always}</button><button className="btn" onClick={() => { if (confirm(c.autoAsk)) answer(x.id!, "auto"); }}>{c.m_auto}</button></>}</div></>}</div>;
   // Çalışırken hep bir gösterge durur: ne yaptığı ve kaç saniyedir sürdüğü. Onay beklerken soru kartı yeter.
@@ -129,10 +130,10 @@ export function View({ s, c, onBack, onMode, onResume, onUsage }: { s: Session; 
       <form className="composer" onSubmit={submit}>{error && <p className="error" role="alert">{error}</p>}
         {closed && <p className="code-off" role="status"><Offline label={c.offline} /><span>{gone ? c.deleted : s.host ? c.offHost : c.offNote}</span>{!gone && s.host && onResume && <button type="button" className="btn primary" onClick={onResume}>{c.resume}</button>}</p>}
         {s.shared && <p className="small" role="status">{c.sharedBy.replace("{n}", s.shared.by).replace("{t}", s.shared.team)}{role === "read" && " " + c.readOnly}</p>}
-        <textarea ref={box} rows={1} value={text} maxLength={20000} onChange={e => setText(e.target.value)} placeholder={closed ? c.offline : role === "read" ? c.readOnly : c.ph} aria-label={c.ph} disabled={closed || role === "read"} onKeyDown={enter} />
+        {queued}<textarea ref={box} rows={1} value={text} maxLength={20000} onChange={e => setText(e.target.value)} placeholder={closed ? c.offline : role === "read" ? c.readOnly : c.ph} aria-label={c.ph} disabled={closed || role === "read"} onKeyDown={enter} />
         <div className="tools"><span className="code-where" title={s.cwd}>{s.name} · {s.cwd}</span>
-          {busy && !closed && role !== "read" ? <button type="button" className="send stop" onClick={() => void send({ type: "stop" })} aria-label={c.stop} title={c.stop}><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7.5" y="7.5" width="9" height="9" rx="1.5" fill="currentColor" /></svg></button>
-            : <button className="send" disabled={closed || role === "read" || !text.trim()} aria-label={c.send} title={c.send}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" /></svg></button>}</div></form>
+          {busy && !closed && role !== "read" && <button type="button" className="send stop" onClick={() => void send({ type: "stop" })} aria-label={c.stop} title={c.stop}><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7.5" y="7.5" width="9" height="9" rx="1.5" fill="currentColor" /></svg></button>}
+          {busy && !closed && role !== "read" && !text.trim() ? null : <button className="send" disabled={closed || role === "read" || !text.trim()} aria-label={busy ? tt("queueSend") : c.send} title={busy ? tt("queueSend") : c.send}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" /></svg></button>}</div></form>
       <p className="disclaimer" role="status">{closed ? c.offline : busy ? (asking ? c.s_ask : c.working) : c.ready} · {c.runsThere}</p></>;
   }
   return <div className="remote">
@@ -141,8 +142,8 @@ export function View({ s, c, onBack, onMode, onResume, onUsage }: { s: Session; 
       {items.map(x => x.type === "user" ? <p key={x.key} className="r-user">{who(x)}{x.text}</p> : part(x))}
       {live && <p className="small">{doing}</p>}{closed && <p className="error" role="alert">{c.closed}</p>}<div ref={end} /></div>
     {error && <p className="error" role="alert">{error}</p>}
-    {!closed && role !== "read" && <form className="remote-form" onSubmit={submit}><textarea rows={2} value={text} onChange={e => setText(e.target.value)} placeholder={c.ph} aria-label={c.ph} disabled={busy} onKeyDown={enter} />
-      {busy ? <button type="button" className="btn" onClick={() => void send({ type: "stop" })}>{c.stop}</button> : <button className="btn primary" disabled={!text.trim()}>{c.send}</button>}</form>}
+    {queued}{!closed && role !== "read" && <form className="remote-form" onSubmit={submit}><textarea rows={2} value={text} onChange={e => setText(e.target.value)} placeholder={c.ph} aria-label={c.ph} onKeyDown={enter} />
+      {busy && <button type="button" className="btn" onClick={() => void send({ type: "stop" })}>{c.stop}</button>}{(!busy || !!text.trim()) && <button className="btn primary" disabled={!text.trim()}>{busy ? tt("queueSend") : c.send}</button>}</form>}
   </div>;
 }
 
@@ -159,7 +160,7 @@ export type Usage = { key: number; q: string; a: number; b: number; last: number
 export function Panel({ s, c, live, usage, context, onClose, onResume, onDeleted }: { s: Session; c: typeof tr; live?: "ask" | "auto"; usage: Usage[]; context: number; onClose(): void; onResume?(): void; onDeleted(): void }) {
   // Mod oturumun olay akışından canlı gelir; tıklanan değer program onaylayana kadar (en çok 4 sn) öne alınır.
   const off = s.online === false;
-  const { lang, err, t } = usePrefs(), { user } = useSession(), real = live ?? s.mode ?? "ask", [want, setWant] = useState<"ask" | "auto">(), [error, setError] = useState(""), mode = want ?? real, [tab, setTab] = useState<"tokens" | "conf">("conf"), guest = !!s.shared;
+  const { lang, err, t } = usePrefs(), { user } = useSession(), real = live ?? s.mode ?? "ask", [want, setWant] = useState<"ask" | "auto">(), [error, setError] = useState(""), [copied, setCopied] = useState(false), mode = want ?? real, [tab, setTab] = useState<"tokens" | "conf">("conf"), guest = !!s.shared;
   const [teams, setTeams] = useState<{ id: string; name: string }[]>(), [auto, setAuto] = useState(!!s.auto), [share, setShare] = useState({ team: s.team ?? "", write: !!s.write });
   useEffect(() => { setAuto(!!s.auto); setShare({ team: s.team ?? "", write: !!s.write }); }, [s.id, s.auto, s.team, s.write]);
   useEffect(() => { if (!guest) api<{ teams: { id: string; name: string }[] }>("/teams").then(r => setTeams(r.teams), () => setTeams([])); }, [guest]);
@@ -185,7 +186,7 @@ export function Panel({ s, c, live, usage, context, onClose, onResume, onDeleted
     </> : <div className="conf">
       {error && <p className="error" role="alert">{error}</p>}
       {guest ? <p className="small">{c.sharedBy.replace("{n}", s.shared!.by).replace("{t}", s.shared!.team)}{!s.shared!.write && " " + c.readOnly}</p> : <label>{c.p_title}<input value={name} maxLength={80} onChange={e => setName(e.target.value)} onBlur={rename} onKeyDown={e => { if (e.key === "Enter") e.currentTarget.blur(); }} /></label>}
-      <section><h3>{c.p_session}</h3><dl className="pairs"><Pair k={c.p_state} v={off ? c.offline : s.busy ? c.working : c.ready} /><Pair k={c.p_started} v={new Date(s.since * 1000).toLocaleString(lang, { dateStyle: "medium", timeStyle: "short" })} />{s.seen && off && <Pair k={c.p_seen} v={new Date(s.seen * 1000).toLocaleString(lang, { dateStyle: "medium", timeStyle: "short" })} />}<Pair k={c.p_folder} v={s.cwd} /><Pair k={c.p_id} v={s.id} /></dl></section>
+      <section><h3>{c.p_session}</h3><dl className="pairs"><Pair k={c.p_state} v={off ? c.offline : s.busy ? c.working : c.ready} /><Pair k={c.p_started} v={new Date(s.since * 1000).toLocaleString(lang, { dateStyle: "medium", timeStyle: "short" })} />{s.seen && off && <Pair k={c.p_seen} v={new Date(s.seen * 1000).toLocaleString(lang, { dateStyle: "medium", timeStyle: "short" })} />}<Pair k={c.p_folder} v={s.cwd} /><div className="copy-row"><dt>{c.p_id}</dt><dd><code>{s.id}</code><button type="button" className="copy-btn" aria-label={copied ? t("copied") : t("copy")} title={copied ? t("copied") : t("copy")} onClick={() => { void navigator.clipboard?.writeText(s.id).then(() => { setCopied(true); window.setTimeout(() => setCopied(false), 1500); }, () => setError(err("generic"))); }}><svg viewBox="0 0 24 24" aria-hidden="true"><path d={copied ? "M5 12.500l4.500 4.500L19 7.500" : "M9 9h10v11H9zM15 9V4H5v11h4"} /></svg></button></dd></div></dl></section>
       {!guest && <div><div className="cap"><h3>{c.p_auto}</h3><button type="button" className="switch" role="switch" aria-checked={auto} aria-label={c.p_auto} onClick={() => putAuto(!auto)}><i /></button></div><p className="small">{c.p_autoNote}</p></div>}
       {!guest && <div><h3>{c.p_share}</h3>{teams && !teams.length ? <p className="small">{c.p_noTeam} <a href="/ekip">{c.p_teamLink}</a></p> : <>
         <select value={share.team} aria-label={c.p_share} onChange={e => putShare({ team: e.target.value, write: e.target.value ? share.write : false })}><option value="">{c.p_shareNone}</option>{teams?.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select>

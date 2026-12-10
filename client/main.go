@@ -17,7 +17,7 @@ import (
 	"time"
 )
 
-var version = "0.8.0"
+var version = "0.9.0"
 
 type config struct {
 	Server string `json:"server"`
@@ -220,6 +220,7 @@ parsed:
 			os.Exit(1)
 		}
 		s.repl()
+		s.closeBrowser()
 		s.closeRemote()
 		return
 	}
@@ -229,6 +230,7 @@ parsed:
 		s.openRemote()
 	}
 	s.repl()
+	s.closeBrowser()
 	s.closeRemote()
 }
 

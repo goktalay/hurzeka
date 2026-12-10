@@ -362,6 +362,7 @@ func (h *host) start(root, sid string) {
 		return
 	}
 	s.repl()
+	s.closeBrowser()
 	s.closeRemote()
 }
 

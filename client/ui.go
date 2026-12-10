@@ -118,6 +118,7 @@ File changes and commands need your approval; you can allow them for the session
 	"mcpRemoved":         {"MCP sunucusu silindi: %s", "MCP server removed: %s"},
 	"mcpUnknown":         {"böyle bir MCP sunucusu yok: %s", "no such MCP server: %s"},
 	"mcpUsage":           {"hurzeka mcp list | add <ad> <komut ya da adres> [seçenekler] | remove <ad> | test [ad]. Projeye özel sunucular proje klasöründeki .mcp.json dosyasından okunur.", "hurzeka mcp list | add <name> <command or url> [args] | remove <name> | test [name]. Project servers are read from .mcp.json in the project folder."},
+	"askBrowser":         {"Tarayıcıda bu işlem yapılsın mı?", "Do this in the browser?"},
 	"askRun":             {"Bu komut çalıştırılsın mı?", "Run this command?"},
 	"choices":            {"[e] evet  [h] hayır  [d] bu oturumda hep evet  [o] tamamen otomatik  (ya da ne istediğini yaz): ", "[y] yes  [n] no  [a] always in this session  [o] fully automatic  (or type what you want instead): "},
 	"newFile":            {"yeni dosya, %d satır", "new file, %d lines"},

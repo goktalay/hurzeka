@@ -327,3 +327,6 @@ CREATE INDEX IF NOT EXISTS talk_push_subs_user ON talk_push_subs (user_id);
 CREATE TABLE IF NOT EXISTS talk_vapid (one boolean PRIMARY KEY DEFAULT true CHECK (one), private_key text NOT NULL, public_key text NOT NULL);
 -- Mesajlaşma gizliliği: hide_online, no_read, no_delivered, dnd
 ALTER TABLE users ADD COLUMN IF NOT EXISTS talk_prefs jsonb NOT NULL DEFAULT '{}';
+-- Sol listede sohbet ve oturum rengi (boş: renksiz)
+ALTER TABLE conversations ADD COLUMN IF NOT EXISTS color text NOT NULL DEFAULT '';
+ALTER TABLE code_sessions ADD COLUMN IF NOT EXISTS color text NOT NULL DEFAULT '';

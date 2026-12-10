@@ -1,4 +1,6 @@
-import { memo, useEffect, useRef, useState, type DragEvent, type FormEvent } from "react";
+import { memo, useEffect, useRef, useState, type DragEvent, type FormEvent, useMemo } from "react";
+import ColorPick from "./ColorPick";
+import Resizer, { panelWidths } from "./Resizer";
 import Markdown from "react-markdown";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import rehypeHighlight from "rehype-highlight";
@@ -16,7 +18,7 @@ import { usePrefs, type Key } from "./i18n";
 import { Logo, useSession } from "./main";
 import Logo3D from "./Logo3D";
 
-type Conv = { id: string; title: string; at: string; live?: boolean };
+type Conv = { id: string; title: string; at: string; live?: boolean; color?: string };
 const EMPTY: Conf = { title: "", instructions: "", length: "normal", creativity: "balanced", links: [] };
 const STARTERS: Key[] = ["start1", "start2", "start3", "start4"];
 const read = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
@@ -140,6 +142,7 @@ export default function ChatPage() {
   const [error, setError] = useState(""), [side, setSide] = useState(false), [drag, setDrag] = useState(false);
   const abort = useRef<AbortController>(null), liveId = useRef(""), halt = useRef(false), shown = useRef<string | undefined>(undefined), list = useRef<HTMLDivElement>(null), stick = useRef(true);
   const box = useRef<HTMLTextAreaElement>(null);
+  const widths = useMemo(panelWidths, []), [tints, setTints] = useState<Record<string, string>>({});
   const [wide, setWide] = useState(read("hz-side") !== "0"), [panel, setPanel] = useState(read("hz-panel") === "1" && innerWidth >= 1100), [tab, setTab] = useState<Tab>("files"), [find, setFind] = useState(""), [hits, setHits] = useState<Hit[] | null>(null);
   const [params, setParams] = useSearchParams(), ayar = params.get("ayar") as Section | null, goal = params.get("m"), jumped = useRef(""), dropped = useRef(new Set<number>());
   const settings = (s: Section | null) => { setSide(false); setParams(p => { if (s) p.set("ayar", s); else p.delete("ayar"); return p; }, { replace: !s || !!ayar }); };
@@ -344,15 +347,15 @@ export default function ChatPage() {
   const drop = (e: DragEvent) => { e.preventDefault(); setDrag(false); if (e.dataTransfer.files.length) void add([...e.dataTransfer.files]); };
 
   const current = convs.find(c => c.id === id);
-  return <div className={"chat" + (side ? " side-open" : "") + (wide ? "" : " no-side") + (panel && (!sid || code) ? " panel-open" : "")} onDragOver={e => { e.preventDefault(); setDrag(true); }} onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDrag(false); }} onDrop={drop}>
+  return <div className={"chat" + (side ? " side-open" : "") + (wide ? "" : " no-side") + (panel && (!sid || code) ? " panel-open" : "")} style={widths} onDragOver={e => { e.preventDefault(); setDrag(true); }} onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDrag(false); }} onDrop={drop}><Resizer which="side" label={t("resizeSide")} /><Resizer which="panel" label={t("resizePanel")} />
     <aside aria-label={t("chats")}>
       <div className="side-top"><Logo /><button className="icon-btn" onClick={() => { if (side) setSide(false); else { setWide(false); keep("hz-side", "0"); } }} aria-label={t("hideSide")} title={t("hideSide")}><Icon d="M4 5h16v14H4zM9.5 5v14M16 9.5 13.5 12l2.5 2.5" /></button></div>
       {canCode && <div className="side-tabs"><Segments<"chat" | "code"> label={t("sideTabs")} value={sideTab} options={[["chat", t("tabChats")], ["code", "Code"]]} onChange={setSideTab} /></div>}
       {sideTab === "code" ? <>
-        <div className="convs">{starting && <p className="notice code-pick">{t("codePick")}</p>}{hosts.map(h => <p key={h.id} className="small code-host"><span className="live-dot still" />{t("codeHost").replace("{n}", h.name)}<UpdateNote h={h} /></p>)}{!codes ? null : !codes.length ? <p className="small">{t("codeNone")}</p> : <section><h2>{t("codeOpen")}</h2>{codes.map(s => <div key={s.id} className={"conv code" + (s.id === sid ? " on" : "")}><button onClick={() => open("/code/" + s.id)} aria-current={s.id === sid}>{s.online === false ? <Offline label={ct.offline} /> : s.busy && <span className="live-dot" role="img" aria-label={t("answering")} title={t("answering")} />}<span className="code-title">{codeName(s)}</span><small>{s.shared ? s.shared.by + " · " + s.shared.team : s.name + " · " + s.cwd}</small></button></div>)}</section>}</div>
+        <div className="convs">{starting && <p className="notice code-pick">{t("codePick")}</p>}{hosts.map(h => <p key={h.id} className="small code-host"><span className="live-dot still" />{t("codeHost").replace("{n}", h.name)}<UpdateNote h={h} /></p>)}{!codes ? null : !codes.length ? <p className="small">{t("codeNone")}</p> : <section><h2>{t("codeOpen")}</h2>{codes.map(s => ({ ...s, color: tints[s.id] ?? s.color ?? "" })).map(s => <div key={s.id} className={"conv code" + (s.id === sid ? " on" : "") + (s.color ? " tint " + s.color : "")}><button onClick={() => open("/code/" + s.id)} aria-current={s.id === sid}>{s.online === false ? <Offline label={ct.offline} /> : s.busy && <span className="live-dot" role="img" aria-label={t("answering")} title={t("answering")} />}<span className="code-title">{codeName(s)}</span><small>{s.shared ? s.shared.by + " · " + s.shared.team : s.name + " · " + s.cwd}</small></button>{!s.shared && <ColorPick value={s.color} name={codeName(s)} onPick={color => { setTints(x => ({ ...x, [s.id]: color })); api(`/code/remote/${s.id}/color`, "POST", { color }).catch(problem); }} />}</div>)}</section>}</div>
       </> : <>
       {!!convs.length && <div className="find"><Icon d="M11 5a6 6 0 1 0 0 12 6 6 0 0 0 0-12M15.5 15.5 20 20" /><input type="search" value={find} onChange={e => setFind(e.target.value)} placeholder={t("findChat")} aria-label={t("findChat")} /></div>}
-      <div className="convs">{!convs.length ? <p className="small">{t("noChats")}</p> : hits ? (!hits.length ? <p className="small">{t("noMatch")}</p> : <ul className="hits" aria-live="polite">{hits.map(h => <li key={h.id + h.message}><button onClick={() => open(`/sohbet/${h.id}${h.message ? "?m=" + h.message : ""}`)}><strong>{h.title}</strong><small>{h.match ? <>{h.before}<mark>{h.match}</mark>{h.after}</> : h.file ?? new Date(h.at).toLocaleDateString(lang, { dateStyle: "medium" })}</small></button></li>)}</ul>) : grouped(convs).map(([k, g]) => <section key={k}><h2>{t(k)}</h2>{g.map(c => <div key={c.id} className={"conv" + (c.id === id ? " on" : "")}><button onClick={() => open("/sohbet/" + c.id)} aria-current={c.id === id}>{c.live && <span className="live-dot" role="img" aria-label={t("answering")} title={t("answering")} />}{c.title}</button><button className="del" onClick={() => remove(c)} aria-label={t("deleteChat") + ": " + c.title}><Icon d="M5 7h14M10 7V4.5h4V7M7 7l.8 12.5h8.4L17 7" /></button></div>)}</section>)}</div>
+      <div className="convs">{!convs.length ? <p className="small">{t("noChats")}</p> : hits ? (!hits.length ? <p className="small">{t("noMatch")}</p> : <ul className="hits" aria-live="polite">{hits.map(h => <li key={h.id + h.message}><button onClick={() => open(`/sohbet/${h.id}${h.message ? "?m=" + h.message : ""}`)}><strong>{h.title}</strong><small>{h.match ? <>{h.before}<mark>{h.match}</mark>{h.after}</> : h.file ?? new Date(h.at).toLocaleDateString(lang, { dateStyle: "medium" })}</small></button></li>)}</ul>) : grouped(convs).map(([k, g]) => <section key={k}><h2>{t(k)}</h2>{g.map(c => <div key={c.id} className={"conv" + (c.id === id ? " on" : "") + (c.color ? " tint " + c.color : "")}><button onClick={() => open("/sohbet/" + c.id)} aria-current={c.id === id}>{c.live && <span className="live-dot" role="img" aria-label={t("answering")} title={t("answering")} />}{c.title}</button><ColorPick value={c.color ?? ""} name={c.title} onPick={color => { setConvs(l => l.map(x => x.id === c.id ? { ...x, color } : x)); api(`/conversations/${c.id}/color`, "POST", { color }).catch(problem); }} /><button className="del" onClick={() => remove(c)} aria-label={t("deleteChat") + ": " + c.title}><Icon d="M5 7h14M10 7V4.5h4V7M7 7l.8 12.5h8.4L17 7" /></button></div>)}</section>)}</div>
       </>}
       <UserMenu onSettings={settings} />
     </aside>
@@ -391,7 +394,7 @@ export default function ChatPage() {
           {user?.features.includes("think") && <button type="button" className={"toggle" + (think ? " on" : "")} aria-pressed={think} title={t("thinkHint")} onClick={() => setThink(!think)}>{t("think")}</button>}
           {user?.features.includes("search") && <button type="button" className={"toggle" + (search ? " on" : "")} aria-pressed={search} title={t("searchHint")} onClick={() => setSearch(!search)} aria-label={t("search")}><span className="long">{t("search")}</span><span className="short">{t("searchShort")}</span></button>}
           {busy && <button type="button" className="send stop" onClick={stop} aria-label={t("stop")} title={t("stop")}><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7.5" y="7.5" width="9" height="9" rx="1.5" fill="currentColor" /></svg></button>}
-          {(!busy || (!!id && (!!text.trim() || !!pending.length))) && <button className="send" disabled={uploading || (!text.trim() && !pending.length)} aria-label={t(busy ? "queueSend" : "send")} title={t(busy ? "queueSend" : "send")}><Icon d="M12 19V5M6 11l6-6 6 6" /></button>}
+          {(!busy || ((!!id || !!liveId.current) && (!!text.trim() || !!pending.length))) && <button className="send" disabled={uploading || (!text.trim() && !pending.length)} aria-label={t(busy ? "queueSend" : "send")} title={t(busy ? "queueSend" : "send")}><Icon d="M12 19V5M6 11l6-6 6 6" /></button>}
         </div>
       </form>
       <p className="disclaimer">{t("disclaimer")}{user?.tokens != null && <> <button onClick={() => showPanel(true, "tokens")}>{t("tokensShort").replace("{n}", user.tokens.toLocaleString(lang))}</button></>}</p>

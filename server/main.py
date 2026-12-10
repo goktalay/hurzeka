@@ -1024,8 +1024,20 @@ async def file_image(fid: UUID, u=Depends(current_user)):
 @app.get("/api/conversations")
 async def conversations(u=Depends(current_user)):
     rows = await app.state.db.fetch(
-        "SELECT id,title,updated_at FROM conversations WHERE user_id=$1 ORDER BY updated_at DESC LIMIT 200", u["id"])
-    return [{"id": str(r["id"]), "title": r["title"], "at": r["updated_at"], "live": r["id"] in runs} for r in rows]
+        "SELECT id,title,updated_at,color FROM conversations WHERE user_id=$1 ORDER BY updated_at DESC LIMIT 200", u["id"])
+    return [{"id": str(r["id"]), "title": r["title"], "at": r["updated_at"], "live": r["id"] in runs, "color": r["color"]} for r in rows]
+
+
+class Color(BaseModel):
+    color: Literal["", "red", "orange", "yellow", "green", "teal", "blue", "purple", "pink"]
+
+
+@app.post("/api/conversations/{cid}/color")
+async def conversation_color(cid: UUID, b: Color, u=Depends(current_user)):
+    """Sol listede sohbetin rengi; sıralamayı değiştirmez."""
+    if not await app.state.db.fetchval("UPDATE conversations SET color=$3 WHERE id=$1 AND user_id=$2 RETURNING 1", cid, u["id"], b.color):
+        raise fail(404, "not_found")
+    return {}
 
 
 FOLD = str.maketrans("İIıŞşĞğÜüÖöÇçÂâÎîÛû", "iiissgguuooccaaiiuu")
@@ -1987,6 +1999,7 @@ class CodeEnv(BaseModel):
     os: str = Field(default="", max_length=40)
     shell: str = Field(default="", max_length=40)
     cwd: str = Field(default="", max_length=300)
+    browser: bool = False
 
 
 class CodeChat(BaseModel):
@@ -2065,7 +2078,7 @@ async def code_chat(b: CodeChat, u=Depends(code_user)):
         if not await guard.allowed(llm, asked):
             st["blocked"] = True
             return
-        body = {"model": cfg.llm_model, "messages": [{"role": "system", "content": system}, *msgs], "tools": codeagent.TOOLS + extra, "stream": True,
+        body = {"model": cfg.llm_model, "messages": [{"role": "system", "content": system}, *msgs], "tools": codeagent.TOOLS + ([codeagent.BROWSER] if b.env.browser else []) + extra, "stream": True,
                 **({"max_tokens": cfg.max_tokens} if cfg.max_tokens else {}), "temperature": 0.4, "top_p": 0.9, "stream_options": {"include_usage": True, "continuous_usage_stats": True},
                 "chat_template_kwargs": {"enable_thinking": b.think}}
         async with llm.stream("POST", "/chat/completions", json=body) as r:
@@ -2276,13 +2289,40 @@ class RemoteEvents(BaseModel):
     state: RemoteState | None = None
 
 
+def remote_wake(s):
+    old, s["new"] = s["new"], asyncio.Event()
+    old.set()
+
+
 def remote_state(s, v):
     """Programın bildirdiği anlık durum. Olaylardan ayrı gelir: saklanmaz, sunucu yeniden başlayınca program yeniden bildirir."""
     if v is None or (v == s["state"] and bool(v) == s["busy"]):
         return
+    if not v and s.get("hold", 0) > time.monotonic():
+        return  # az önce mesaj yollandı; program onu almadan gelen "boşta" bildirimi eskidir
     s["state"], s["busy"] = v, bool(v)
-    old, s["new"] = s["new"], asyncio.Event()
-    old.set()
+    remote_wake(s)
+    remote_next(s)
+
+
+def remote_hand(s, text, by=""):
+    """Mesajı programa yollar. Program işe başladığını bildirene dek (en çok bir dakika) oturum meşgul sayılır: sıradaki mesaj araya girmez."""
+    if by:
+        s["by"] = s["by"][-20:] + [(text, by)]
+    s["inbox"].put_nowait({"type": "message", "text": text, "ask": "", "value": ""})
+    s["hold"] = time.monotonic() + 60
+    remote_state(s, "think")
+
+
+def remote_next(s):
+    """Oturum boşaldıysa sırada bekleyen mesajı başlatır."""
+    if s["busy"] or s["closed"] or not s.get("queue") or s.get("hold", 0) > time.monotonic():
+        return
+    q = s["queue"].pop(0)
+    try:
+        remote_hand(s, q["text"], q["by"])
+    except asyncio.QueueFull:
+        s["queue"].insert(0, q)
 
 
 @app.post("/api/code/agent/{sid}/events")
@@ -2295,12 +2335,15 @@ async def agent_events(sid: str, b: RemoteEvents, u=Depends(code_user)):
         one = {"type": e["type"]}
         for k, cap in (("text", 60_000), ("id", 40), ("kind", 20), ("title", 400), ("value", 10)):
             if isinstance(e.get(k), str):
-                one[k] = e[k][:cap]
+                # Komut çıktısındaki NUL baytını ve bozuk karakteri veritabanı kabul etmez; kalırsa kayıt hata verir, program aynı parçayı sonsuza dek yeniden dener.
+                one[k] = e[k][:cap].replace("\x00", "").encode("utf-8", "replace").decode()
         if e.get("always") is True:
             one["always"] = True
         for k in ("in", "out"):  # usage: adımın okuduğu ve yazdığı token
             if type(e.get(k)) is int and 0 <= e[k] < 10_000_000:
                 one[k] = e[k]
+        if one["type"] in ("busy", "idle", "user"):
+            s["hold"] = 0  # program mesajı aldı; bundan sonraki durum bildirimleri güncel
         if one["type"] in ("busy", "idle"):
             s["busy"] = one["type"] == "busy"
             s["state"] = "work" if s["busy"] else ""
@@ -2327,10 +2370,10 @@ async def agent_events(sid: str, b: RemoteEvents, u=Depends(code_user)):
     while len(s["events"]) > 3000 or (s["size"] > 3_000_000 and len(s["events"]) > 50):
         s["size"] -= len(s["events"].pop(0).get("text", ""))
         cut = s["events"][0]["n"]
-    if b.state is not None:
+    if b.state is not None and (b.state or s.get("hold", 0) <= time.monotonic()):
         s["state"], s["busy"] = b.state, bool(b.state)
-    old, s["new"] = s["new"], asyncio.Event()
-    old.set()
+    remote_wake(s)
+    remote_next(s)
     if not fresh:
         return {}
     async with app.state.db.acquire() as c, c.transaction():
@@ -2442,7 +2485,7 @@ async def remote_list(u=Depends(current_user)):
     for r in rows:
         live = REMOTE.get(r["id"])
         out.append({"id": r["id"], "name": r["name"], "cwd": r["cwd"], "os": r["os"], "since": r["created_at"].timestamp(), "seen": r["seen_at"].timestamp(), "title": r["title"],
-                    "online": bool(live), "busy": bool(live and live["busy"]), "mode": live["mode"] if live else "ask", "host": hosts.get(r["key_id"]),
+                    "online": bool(live), "busy": bool(live and live["busy"]), "mode": live["mode"] if live else "ask", "host": hosts.get(r["key_id"]), "color": r["color"],
                     "auto": r["autostart"], "team": r["team_id"] and str(r["team_id"]), "write": r["team_write"], **json.loads(r["info"])})
     # Ekip arkadaşlarının paylaştığı oturumlar: bilgisayarın ağ bilgileri gösterilmez.
     for r in await app.state.db.fetch(
@@ -2479,7 +2522,8 @@ async def remote_events(sid: str, after: int = 0, u=Depends(current_user)):
                 await asyncio.wait_for(s["new"].wait(), 25)
             except asyncio.TimeoutError:
                 pass
-        return {"events": [e for e in s["events"] if e["n"] > after], "busy": s["busy"] and not s["closed"], "state": s["state"], "online": not s["closed"], "mode": s["mode"], "role": role}
+        return {"events": [e for e in s["events"] if e["n"] > after], "busy": s["busy"] and not s["closed"], "state": s["state"], "online": not s["closed"], "mode": s["mode"], "role": role,
+                "queue": [{"id": q["id"], "text": q["text"][:300], "by": q["by"]} for q in s.get("queue", [])]}
     rows = await app.state.db.fetch("SELECT event FROM code_events WHERE session_id=$1 AND n>$2 ORDER BY n LIMIT 3000", sid, after)
     if not rows:
         await asyncio.sleep(3)  # bağlı değil: site seyrek sorar
@@ -2493,6 +2537,27 @@ class RemoteSend(BaseModel):
     value: Literal["yes", "no", "always", "auto", "ask", ""] = ""
 
 
+@app.post("/api/code/remote/{sid}/color")
+async def remote_color(sid: str, b: Color, u=Depends(current_user)):
+    remote_user(u)
+    if not await app.state.db.fetchval("UPDATE code_sessions SET color=$3 WHERE id=$1 AND user_id=$2 RETURNING 1", sid, u["id"], b.color):
+        raise fail(404, "not_found")
+    return {}
+
+
+@app.delete("/api/code/remote/{sid}/queue/{qid}")
+async def remote_unqueue(sid: str, qid: int, u=Depends(current_user)):
+    remote_user(u)
+    row, role = await remote_access(sid, u)
+    if role == "read":
+        raise fail(403, "forbidden")
+    s = REMOTE.get(sid)
+    if s:
+        s["queue"] = [q for q in s.get("queue", []) if q["id"] != qid]
+        remote_wake(s)
+    return {}
+
+
 @app.post("/api/code/remote/{sid}/send")
 async def remote_send(sid: str, b: RemoteSend, u=Depends(current_user)):
     remote_user(u)
@@ -2502,16 +2567,28 @@ async def remote_send(sid: str, b: RemoteSend, u=Depends(current_user)):
         raise fail(403, "forbidden")
     s = remote_of(sid, row["user_id"])
     await limit(f"remote:{u['id']}", 1200, "1 hour")
-    if b.type == "message" and (not b.text.strip() or s["busy"]):
-        raise fail(409, "busy")
-    if b.type == "message" and row["team_id"]:
-        s["by"] = s["by"][-20:] + [(b.text.strip(), u["name"])]
+    if b.type == "message":
+        text, by = b.text.strip(), u["name"] if row["team_id"] else ""
+        if not text:
+            raise fail(409, "busy")
+        if s["busy"] or s.get("queue") or s.get("hold", 0) > time.monotonic():
+            # Çalışırken yazılan mesaj sıraya girer; oturum boşalınca sırayla başlar. Sıra bellekte durur.
+            if len(s.setdefault("queue", [])) >= 5:
+                raise fail(429, "queue_full")
+            s["qn"] = s.get("qn", 0) + 1
+            s["queue"].append({"id": s["qn"], "text": text, "by": by})
+            remote_wake(s)
+            remote_next(s)
+            return {"queued": True}
+        try:
+            remote_hand(s, text, by)  # program mesajı alana kadar site boşta görünmesin
+        except asyncio.QueueFull:
+            raise fail(429, "rate_limited")
+        return {}
     try:
         s["inbox"].put_nowait(b.model_dump())
     except asyncio.QueueFull:
         raise fail(429, "rate_limited")
-    if b.type == "message":  # program mesajı alana kadar site boşta görünmesin
-        remote_state(s, "think")
     return {}
 
 

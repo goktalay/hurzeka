@@ -52,12 +52,14 @@ type session struct {
 	state   atomic.Value  // o an yapılan: "" boşta, think, write, call, run, ask; siteye olaylardan ayrı bildirilir
 	dirty   atomic.Bool   // durum değişti, henüz bildirilmedi
 	mcp     *mcpHub       // bağlı MCP sunucuları ve araçları
+	web     *browser      // tarayıcı aracının açtığı pencere
 	once    sync.Once
 }
 
 // Ekransız oturumu bitirir: uzaktan kontrol kapandıysa bekleyecek bir şey kalmaz.
 func (s *session) quit() {
 	s.once.Do(func() {
+		s.closeBrowser()
 		if s.done != nil {
 			close(s.done)
 		}
@@ -361,7 +363,7 @@ func (s *session) compact() {
 
 // Bir model adımı: metni ekrana akıtır, araç çağrılarını döndürür.
 func (s *session) step(ctx context.Context) (string, []call, string) {
-	ask := map[string]any{"messages": s.msgs, "env": map[string]string{"os": osName(), "shell": shellName(), "cwd": s.root}}
+	ask := map[string]any{"messages": s.msgs, "env": map[string]any{"os": osName(), "shell": shellName(), "cwd": s.root, "browser": browserPath() != ""}}
 	if s.mcp != nil && len(s.mcp.defs) > 0 {
 		ask["tools"] = s.mcp.defs
 	}

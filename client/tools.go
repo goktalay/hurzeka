@@ -20,15 +20,19 @@ const outputCap = 30_000
 var skipDirs = map[string]bool{".git": true, "node_modules": true, ".venv": true, "venv": true, "__pycache__": true, "dist": true, "build": true, "target": true, ".next": true, ".cache": true}
 
 type args struct {
-	Path    string `json:"path"`
-	Offset  int    `json:"offset"`
-	Limit   int    `json:"limit"`
-	Pattern string `json:"pattern"`
-	Content string `json:"content"`
-	Old     string `json:"old"`
-	New     string `json:"new"`
-	Command string `json:"command"`
-	Timeout int    `json:"timeout"`
+	Path       string `json:"path"`
+	Offset     int    `json:"offset"`
+	Limit      int    `json:"limit"`
+	Pattern    string `json:"pattern"`
+	Content    string `json:"content"`
+	Old        string `json:"old"`
+	New        string `json:"new"`
+	Command    string `json:"command"`
+	Timeout    int    `json:"timeout"`
+	Action     string `json:"action"`
+	URL        string `json:"url"`
+	Expression string `json:"expression"`
+	Selector   string `json:"selector"`
 }
 
 // Yolu proje klasörüne göre çözer; bağlantılar izlendikten sonra da klasörün dışına çıkamaz.
@@ -110,6 +114,8 @@ func (s *session) runTool(ctx context.Context, c call) string {
 		out, err = s.editFile(a)
 	case "run_command":
 		out, err = s.runCommand(ctx, a)
+	case "browser":
+		out, err = s.browse(ctx, a)
 	default:
 		return "Error: unknown tool."
 	}
