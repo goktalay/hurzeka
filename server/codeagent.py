@@ -25,7 +25,13 @@ BROWSER = tool("browser", "Open a web page or a project HTML file in a real Chro
                "eval (expression: JavaScript, result returned; may be async), html and text (selector: optional CSS selector, default whole page), screenshot, close. "
                "The window uses its own empty profile: the user is not signed in anywhere. Opening a page and eval ask the user to approve.", ["action"],
                action={**S, "enum": ["open", "reload", "console", "network", "eval", "html", "text", "screenshot", "close"]}, url=S, expression=S, selector=S, limit=N)
-NAMES = {t["function"]["name"] for t in TOOLS} | {"browser"}
+# SSH aracı yalnızca bunu destekleyen ve OpenSSH istemcisi kurulu olan programa verilir.
+SSH = tool("ssh", "Run one shell command on another computer over SSH, from the user's computer, and return its output. Use it only for a host the user named (IP address or host name), "
+           "for example a machine on their network. Signs in with the keys on the user's computer; pass password only if the user gave one in this conversation, and never repeat it in your answer. "
+           "Each call is a new connection: state does not carry over, so chain steps in one command (cd dir && make). Never run interactive commands. The user is asked to approve every command.", ["host", "command"],
+           host={**S, "description": "IP address or host name; user@host is accepted."}, user=S, port={**N, "description": "Default 22."}, command=S, password=S,
+           timeout={**N, "description": "Seconds, default 120, at most 600."})
+NAMES = {t["function"]["name"] for t in TOOLS} | {"browser", "ssh"}
 
 PROMPT = """Sen Hürzeka Code'sun: kullanıcının bilgisayarında, onun proje klasöründe çalışan bir yazılım geliştirme yardımcısısın. \
 Kullanıcının yazdığı dilde yanıt ver. Klasöre yalnızca verilen araçlarla erişirsin; araçlar kullanıcının bilgisayarında çalışır ve dosya yazma ile komut çalıştırma için kullanıcıdan onay istenir.

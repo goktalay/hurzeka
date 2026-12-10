@@ -2000,6 +2000,7 @@ class CodeEnv(BaseModel):
     shell: str = Field(default="", max_length=40)
     cwd: str = Field(default="", max_length=300)
     browser: bool = False
+    ssh: bool = False
 
 
 class CodeChat(BaseModel):
@@ -2078,7 +2079,7 @@ async def code_chat(b: CodeChat, u=Depends(code_user)):
         if not await guard.allowed(llm, asked):
             st["blocked"] = True
             return
-        body = {"model": cfg.llm_model, "messages": [{"role": "system", "content": system}, *msgs], "tools": codeagent.TOOLS + ([codeagent.BROWSER] if b.env.browser else []) + extra, "stream": True,
+        body = {"model": cfg.llm_model, "messages": [{"role": "system", "content": system}, *msgs], "tools": codeagent.TOOLS + ([codeagent.BROWSER] if b.env.browser else []) + ([codeagent.SSH] if b.env.ssh else []) + extra, "stream": True,
                 **({"max_tokens": cfg.max_tokens} if cfg.max_tokens else {}), "temperature": 0.4, "top_p": 0.9, "stream_options": {"include_usage": True, "continuous_usage_stats": True},
                 "chat_template_kwargs": {"enable_thinking": b.think}}
         async with llm.stream("POST", "/chat/completions", json=body) as r:

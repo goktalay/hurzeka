@@ -363,7 +363,7 @@ func (s *session) compact() {
 
 // Bir model adımı: metni ekrana akıtır, araç çağrılarını döndürür.
 func (s *session) step(ctx context.Context) (string, []call, string) {
-	ask := map[string]any{"messages": s.msgs, "env": map[string]any{"os": osName(), "shell": shellName(), "cwd": s.root, "browser": browserPath() != ""}}
+	ask := map[string]any{"messages": s.msgs, "env": map[string]any{"os": osName(), "shell": shellName(), "cwd": s.root, "browser": browserPath() != "", "ssh": hasSSH()}}
 	if s.mcp != nil && len(s.mcp.defs) > 0 {
 		ask["tools"] = s.mcp.defs
 	}

@@ -33,6 +33,10 @@ type args struct {
 	URL        string `json:"url"`
 	Expression string `json:"expression"`
 	Selector   string `json:"selector"`
+	Host       string `json:"host"`
+	User       string `json:"user"`
+	Port       int    `json:"port"`
+	Password   string `json:"password"`
 }
 
 // Yolu proje klasörüne göre çözer; bağlantılar izlendikten sonra da klasörün dışına çıkamaz.
@@ -114,6 +118,8 @@ func (s *session) runTool(ctx context.Context, c call) string {
 		out, err = s.editFile(a)
 	case "run_command":
 		out, err = s.runCommand(ctx, a)
+	case "ssh":
+		out, err = s.ssh(ctx, a)
 	case "browser":
 		out, err = s.browse(ctx, a)
 	default:
