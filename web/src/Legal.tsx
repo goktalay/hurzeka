@@ -21,6 +21,7 @@ const docs = {
       ["Üyelik onayı", "Yeni hesaplar yönetici onayıyla açılır. Yönetici adını, e-postanı ve başvuru zamanını görür; reddedilen başvurular hemen, e-postası doğrulanmayan başvurular 7 gün sonra silinir."],
       ["E-posta", "Doğrulama, onay ve parola yenileme maillerini Google Workspace üzerinden göndeririz; bunun için e-posta adresin Google'a iletilir. Yeni başvurularda yöneticilere giden bildirim adını içerir. Reklam maili göndermeyiz."],
       ["Çerezler", "Yalnızca oturumunu açık tutan zorunlu çerezi kullanırız. Tema ve dil seçimin tarayıcında saklanır. Reklam veya izleme çerezi yoktur."],
+      ["Ekip mesajlaşması", "Ekip arkadaşlarına ve gruplara yazdığın mesajlar ile gönderdiğin dosya, resim ve sesli mesajlar sunucumuzda saklanır; yalnızca o sohbetin üyeleri görür. Yapay zekâ modeline gönderilmez. \"Herkesten sil\" dediğin mesajın içeriği ve dosyası silinir. Çevrimiçi durumunu, okundu ve iletildi bilgisini mesajlaşma ayarlarından kapatabilirsin. \"Site kapalıyken bildirim\"i açarsan bildirimler tarayıcının bildirim hizmeti (Google, Mozilla, Apple ya da Microsoft) üzerinden geçer; içerik yalnızca senin tarayıcının açabileceği biçimde şifrelenir."],
       ["Silme", "Bir sohbeti sildiğinde mesajları ve dosyaları, hesabını sildiğinde tüm verilerin veritabanından kalıcı olarak silinir. Arızaya karşı her gün aldığımız yedeklerdeki kopyalar en geç 15 gün içinde yok olur."]]],
   },
   en: {
@@ -42,6 +43,7 @@ const docs = {
       ["Account approval", "New accounts open after admin approval. The admin sees your name, email and request time; rejected requests are deleted immediately, and requests with an unverified email after 7 days."],
       ["Email", "We send verification, approval and password reset emails through Google Workspace, so your email address is passed to Google. The notification sent to admins about a new request includes your name. We do not send advertising emails."],
       ["Cookies", "We only use the cookie required to keep you logged in. Your theme and language are stored in your browser. There are no advertising or tracking cookies."],
+      ["Team messaging", "Messages you write to teammates and groups, and the files, images and voice messages you send, are stored on our server; only the members of that chat can see them. They are not sent to the AI model. \"Delete for everyone\" removes the content and file of a message. You can turn off your online status, read receipts and delivery receipts in the messaging settings. If you enable \"Notify when the site is closed\", notifications pass through your browser's push service (Google, Mozilla, Apple or Microsoft); the content is encrypted so that only your browser can open it."],
       ["Deletion", "Deleting a chat permanently removes its messages and files from the database; deleting your account removes all your data. Copies in the daily backups we keep in case of failure are gone within 15 days."]]],
   },
 } as const;

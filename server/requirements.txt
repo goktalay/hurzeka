@@ -53,3 +53,4 @@ cadquery-ocp-proxy==8.0.1.1.0
 libarchive-c==5.3
 networkx==3.7
 trimesh==5.2.2
+cryptography==51.0.1

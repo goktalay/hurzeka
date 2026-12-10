@@ -15,17 +15,17 @@ import time
 import zipfile
 from contextlib import asynccontextmanager
 from pathlib import Path
-from urllib.parse import quote
-from datetime import datetime, timezone
+from urllib.parse import quote, urlsplit
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Annotated, Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import asyncpg
 import httpx
 from argon2 import PasswordHasher
 from argon2.exceptions import VerificationError
-from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse
 from PIL import Image, ImageOps
 from pydantic import BaseModel, EmailStr, Field, StringConstraints
@@ -116,6 +116,7 @@ async def lifespan(app: FastAPI):
     app.state.search = False
     await app.state.db.execute((ROOT / "server/schema.sql").read_text())
     cfg.upload_dir.mkdir(parents=True, exist_ok=True)
+    await talk_start()
     for row in await app.state.db.fetch("SELECT key,value FROM settings"):
         if row["key"] in ServerSettings.model_fields or row["key"] in CashSettings.model_fields or row["key"] in ("topics", "free_features"):
             setattr(cfg, row["key"], json.loads(row["value"]))
@@ -167,6 +168,7 @@ async def cleanup(app):
                 "DELETE FROM files f WHERE message_id IS NULL AND created_at < now() - interval '1 day' "
                 "AND NOT EXISTS (SELECT 1 FROM queue q WHERE f.id=ANY(q.file_ids)) RETURNING id"))
             await media_sweep()
+            await talk_sweep()
         except Exception:
             log.exception("cleanup")
         await asyncio.sleep(3600)
@@ -202,7 +204,7 @@ async def security(request: Request, call_next):
     r.headers["Permissions-Policy"] = "camera=(), microphone=(self), geolocation=()"
     r.headers["Content-Security-Policy"] = (
         "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; "
-        "connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'")
+        f"connect-src 'self' {' '.join(o.replace('http', 'ws', 1) for o in cfg.origins.split(','))}; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'")
     if cfg.cookie_secure:
         r.headers["Strict-Transport-Security"] = "max-age=31536000"
     if request.url.path.startswith("/api"):
@@ -521,7 +523,8 @@ async def me(u=Depends(current_user)):
         "SELECT count(*) FILTER (WHERE m.state='invited') AS invites, "
         "count(*) FILTER (WHERE m.state='active' AND EXISTS (SELECT 1 FROM team_messages x WHERE x.team_id=m.team_id AND x.id>m.read_id AND x.user_id IS DISTINCT FROM m.user_id)) AS unread "
         "FROM team_members m WHERE m.user_id=$1", u["id"])
-    return {**public(u), "invites": n["invites"], "unread": n["unread"]}
+    dm = await app.state.db.fetchval("SELECT count(*) FROM direct_messages WHERE to_id=$1 AND read_at IS NULL", u["id"])
+    return {**public(u), "invites": n["invites"], "unread": n["unread"] + dm}
 
 
 @app.get("/api/account")
@@ -693,6 +696,7 @@ async def export_account(u=Depends(current_user)):
         "kullanim": await rows("SELECT at,prompt_tokens,completion_tokens FROM usage WHERE user_id=$1 ORDER BY at"),
         "kayitlar": await rows("SELECT at,kind,detail,ip,device FROM logs WHERE user_id=$1 ORDER BY id"),
         "hafiza": await rows("SELECT text,created_at FROM memories WHERE user_id=$1 ORDER BY id"),
+        "ozel_mesajlar": await rows("SELECT to_id,body,created_at FROM direct_messages WHERE from_id=$1 ORDER BY id"),
         "ekip_mesajlari": await rows("SELECT team_id,body,created_at FROM team_messages WHERE user_id=$1 ORDER BY id"),
         "sira": await rows("SELECT conversation_id,text,created_at FROM queue WHERE user_id=$1 ORDER BY id"),
         "oturumlar": await rows("SELECT created_at,expires_at,ip,device FROM sessions WHERE user_id=$1 ORDER BY created_at"),
@@ -3252,10 +3256,727 @@ async def team_send(tid: UUID, b: TeamMessage, u=Depends(current_user)):
     await limit(f"teammsg:{u['id']}", 600, "1 hour")
     db = app.state.db
     mid = await db.fetchval("INSERT INTO team_messages(team_id,user_id,body) VALUES($1,$2,$3) RETURNING id", tid, u["id"], b.body)
-    await db.execute("DELETE FROM team_messages WHERE team_id=$1 AND id<=$2", tid, mid - 5000)  # ekip başına yaklaşık son 5000 mesaj saklanır (numaralar ekipler arasında ortaktır, eski kayıtlar da böyle temizlenir)
+    await db.execute("DELETE FROM team_messages WHERE team_id=$1 AND id<(SELECT id FROM team_messages WHERE team_id=$1 ORDER BY id DESC OFFSET 5000 LIMIT 1)", tid)  # ekip başına yaklaşık son 5000 mesaj saklanır (numaralar ekipler arasında ortaktır, eski kayıtlar da böyle temizlenir)
     await db.execute("UPDATE team_members SET read_id=greatest(read_id,$3) WHERE team_id=$1 AND user_id=$2", tid, u["id"], mid)
     team_wake(tid)
+    await talk_emit("g", await talk_one("g", mid))
     return {"id": mid}
+
+
+# ---------- Mesajlaşma: ekip arkadaşlarıyla birebir yazışma, çevrimiçi durumu, anlık bağlantı (WebSocket)
+
+LIVE: dict[UUID, set] = {}  # kullanıcı -> açık bağlantıları; bağlantısı olan çevrimiçidir
+MATES = ("SELECT DISTINCT b.user_id FROM team_members a JOIN team_members b ON b.team_id=a.team_id AND b.state='active' "
+         "WHERE a.user_id=$1 AND a.state='active' AND b.user_id<>$1")
+
+
+async def talk_push(uids, event):
+    """Olayı bu kullanıcıların açık bağlantılarına yollar; kapalı olanlar mesajı sonra veritabanından alır."""
+    text = json.dumps(event, ensure_ascii=False)
+    for uid in set(uids):
+        for ws in list(LIVE.get(uid, ())):
+            try:
+                await ws.send_text(text)
+            except Exception:
+                LIVE.get(uid, set()).discard(ws)
+
+
+async def mates(uid):
+    return {r["user_id"] for r in await app.state.db.fetch(MATES, uid)}
+
+
+async def mate(uid: UUID, u):
+    """Yalnızca aynı ekipteki üyeler birbirine yazabilir."""
+    if uid == u["id"] or not await app.state.db.fetchval(MATES.replace("SELECT DISTINCT b.user_id", "SELECT 1") + " AND b.user_id=$2 LIMIT 1", u["id"], uid):
+        raise fail(404, "not_found")
+
+
+@app.websocket("/api/ws")
+async def talk_socket(ws: WebSocket):
+    """Anlık olaylar: dm, team, typing, read, presence. Tarayıcı çerezle bağlanır; başka siteden gelen bağlantı reddedilir."""
+    db, t = app.state.db, ws.cookies.get(COOKIE)
+    u = t and ws.headers.get("origin") in cfg.origins.split(",") and await db.fetchrow(
+        "SELECT u.id,u.name FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=$1 AND s.expires_at>now() AND u.active AND u.approved", token_hash(t))
+    if not u or len(LIVE.get(u["id"], ())) >= 6:
+        await ws.close(4401 if not u else 4429)
+        return
+    await ws.accept()
+    uid, first = u["id"], not LIVE.get(u["id"])
+    LIVE.setdefault(uid, set()).add(ws)
+    if first and shown(uid):
+        await talk_push(await contacts(uid), {"type": "presence", "user": str(uid), "online": True})
+    await talk_delivered(uid)
+    typed = 0.0
+    try:
+        while True:
+            try:
+                x = json.loads(await asyncio.wait_for(ws.receive_text(), 90))  # sayfa 30 saniyede bir yoklar; sessiz bağlantı kapanır
+            except ValueError:
+                continue
+            if not isinstance(x, dict):
+                continue
+            if x.get("type") == "ping":
+                await ws.send_text('{"type":"pong"}')
+            elif x.get("type") == "typing" and time.monotonic() - typed > 1.5:
+                typed = time.monotonic()
+                try:
+                    if x.get("room"):
+                        rid, kind = UUID(str(x["room"])), "c" if x.get("kind") == "c" else "g"
+                        to = {r["user_id"] for r in await db.fetch(ROOM_MEMBERS[kind], rid)}
+                        if uid in to:
+                            await talk_push(to - {uid}, {"type": "typing", "from": str(uid), "name": u["name"], "kind": kind, "room": str(rid)})
+                    else:
+                        to = UUID(str(x.get("to")))
+                        if to in await mates(uid):
+                            await talk_push([to], {"type": "typing", "from": str(uid), "name": u["name"]})
+                except ValueError:
+                    pass
+    except (WebSocketDisconnect, asyncio.TimeoutError, RuntimeError):
+        pass
+    finally:
+        LIVE.get(uid, set()).discard(ws)
+        if not LIVE.get(uid):
+            LIVE.pop(uid, None)
+            await db.execute("UPDATE users SET last_seen=now() WHERE id=$1", uid)
+            if not pref(uid, "hide_online"):
+                await talk_push(await contacts(uid), {"type": "presence", "user": str(uid), "online": False, "seen": time.time()})
+        try:
+            await ws.close()
+        except Exception:
+            pass
+
+
+# Mesaj kaynağı: birebir (d), ekip (g) ve serbest grup (c) aynı biçimde okunur: tablo, yazan sütunu, oda sütunu.
+TALK = {"d": ("direct_messages", "from_id", None), "g": ("team_messages", "user_id", "team_id"), "c": ("talk_group_messages", "user_id", "group_id")}
+ROOM_MEMBERS = {"g": "SELECT user_id FROM team_members WHERE team_id=$1 AND state='active'", "c": "SELECT user_id FROM talk_group_members WHERE group_id=$1"}
+Kind = Literal["d", "g", "c"]
+PREFS: dict[UUID, dict] = {}  # boş olmayan gizlilik tercihleri; başlangıçta yüklenir
+VAPID: dict = {}              # bildirim imza anahtarı; kütüphane yoksa boş kalır ve bildirim kapalı olur
+FILE_COLS = "file_id,file_name,file_mime,file_size,file_kind,file_secs,file_w,file_h"
+PUSH_HOSTS = (".googleapis.com", ".push.services.mozilla.com", ".push.apple.com", ".notify.windows.com")
+
+
+def pref(uid, key):
+    return bool(PREFS.get(uid, {}).get(key))
+
+
+def shown(uid):
+    """Başkalarına çevrimiçi görünür mü."""
+    return uid in LIVE and not pref(uid, "hide_online")
+
+
+def b64u(b: bytes) -> str:
+    return base64.urlsafe_b64encode(b).rstrip(b"=").decode()
+
+
+def b64d(s: str) -> bytes:
+    return base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
+
+
+async def talk_start():
+    """Başlangıçta: gizlilik tercihleri belleğe alınır, bildirim anahtarı yoksa üretilir."""
+    db = app.state.db
+    PREFS.clear()
+    PREFS.update({r["id"]: json.loads(r["talk_prefs"]) for r in await db.fetch("SELECT id,talk_prefs FROM users WHERE talk_prefs<>'{}'")})
+    try:
+        from cryptography.hazmat.primitives.asymmetric import ec
+    except ImportError:
+        log.warning("cryptography yok: tarayıcı bildirimleri kapalı")
+        return
+    row = await db.fetchrow("SELECT private_key,public_key FROM talk_vapid")
+    if not row:
+        key = ec.generate_private_key(ec.SECP256R1())
+        n = key.private_numbers()
+        pub = b"\x04" + n.public_numbers.x.to_bytes(32, "big") + n.public_numbers.y.to_bytes(32, "big")
+        await db.execute("INSERT INTO talk_vapid(private_key,public_key) VALUES($1,$2) ON CONFLICT DO NOTHING", b64u(n.private_value.to_bytes(32, "big")), b64u(pub))
+        row = await db.fetchrow("SELECT private_key,public_key FROM talk_vapid")
+    VAPID.update(key=ec.derive_private_key(int.from_bytes(b64d(row["private_key"]), "big"), ec.SECP256R1()), public=row["public_key"])
+
+
+def push_body(p256dh: str, auth: str, payload: bytes) -> bytes:
+    """Bildirim içeriğini alıcının anahtarıyla şifreler (RFC 8291, aes128gcm); itme hizmeti içeriği okuyamaz."""
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+    ua = b64d(p256dh)
+    mine = ec.generate_private_key(ec.SECP256R1())
+    n = mine.public_key().public_numbers()
+    pub = b"\x04" + n.x.to_bytes(32, "big") + n.y.to_bytes(32, "big")
+    secret = mine.exchange(ec.ECDH(), ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), ua))
+
+    def hkdf(salt, ikm, info, size):
+        return HKDF(algorithm=hashes.SHA256(), length=size, salt=salt, info=info).derive(ikm)
+    ikm, salt = hkdf(b64d(auth), secret, b"WebPush: info\x00" + ua + pub, 32), os.urandom(16)
+    data = AESGCM(hkdf(salt, ikm, b"Content-Encoding: aes128gcm\x00", 16)).encrypt(hkdf(salt, ikm, b"Content-Encoding: nonce\x00", 12), payload + b"\x02", None)
+    return salt + (4096).to_bytes(4, "big") + bytes([len(pub)]) + pub + data
+
+
+def push_auth(endpoint: str) -> str:
+    """İtme hizmetine sunucunun kimliğini kanıtlayan imzalı belirteç (VAPID, RFC 8292)."""
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
+    u = urlsplit(endpoint)
+    head = b64u(b'{"typ":"JWT","alg":"ES256"}') + "." + b64u(json.dumps({"aud": f"{u.scheme}://{u.netloc}", "exp": int(time.time()) + 12 * 3600, "sub": cfg.site}).encode())
+    r, s = decode_dss_signature(VAPID["key"].sign(head.encode(), ec.ECDSA(hashes.SHA256())))
+    return f"vapid t={head}.{b64u(r.to_bytes(32, 'big') + s.to_bytes(32, 'big'))}, k={VAPID['public']}"
+
+
+def push_ok(endpoint: str) -> bool:
+    """Yalnızca bilinen tarayıcı itme hizmetleri: sunucu başka adrese istek atmaz."""
+    u = urlsplit(endpoint)
+    return u.scheme == "https" and not u.port and any((u.hostname or "").endswith(h) for h in PUSH_HOSTS)
+
+
+async def push_notify(uids, title, body, tag, url):
+    """Sitede olmayan (bağlantısı kapalı) üyelerin tarayıcısına bildirim yollar. Geçersiz abonelikler silinir."""
+    if not VAPID or not uids:
+        return
+    db, payload = app.state.db, json.dumps({"title": title, "body": body, "tag": tag, "url": url}, ensure_ascii=False).encode()
+    subs = await db.fetch("SELECT endpoint,p256dh,auth FROM talk_push_subs WHERE user_id=ANY($1::uuid[])", list(uids))
+    if not subs:
+        return
+    async with httpx.AsyncClient(timeout=10) as http:
+        for s in subs:
+            try:
+                if not push_ok(s["endpoint"]):
+                    raise ValueError
+                r = await http.post(s["endpoint"], content=push_body(s["p256dh"], s["auth"], payload),
+                                    headers={"Content-Encoding": "aes128gcm", "Content-Type": "application/octet-stream", "TTL": "86400", "Urgency": "high", "Authorization": push_auth(s["endpoint"])})
+                if r.status_code in (400, 403, 404, 410):
+                    raise ValueError
+            except ValueError:
+                await db.execute("DELETE FROM talk_push_subs WHERE endpoint=$1", s["endpoint"])
+            except Exception:
+                log.info("bildirim gönderilemedi")
+
+
+def file_of(r):
+    return None if not r["file_id"] else {"id": r["file_id"], "name": r["file_name"], "mime": r["file_mime"], "size": r["file_size"], "kind": r["file_kind"], "secs": r["file_secs"], "w": r["file_w"], "h": r["file_h"]}
+
+
+async def talk_load(kind, where, args, me=None, limit=60):
+    """Koşula uyan son mesajlar (eskiden yeniye), yanıt alıntısı ve tepkileriyle. "Benden sil" denenler gelmez. me verilmezse kişiye özel alanlar (yıldız, gizlenen) boştur."""
+    db, (table, who, room) = app.state.db, TALK[kind]
+    n = len(args) + 1
+    rows = await db.fetch(
+        f"SELECT x.*, x.{who} AS author, coalesce(p.name,'') AS author_name, (s.user_id IS NOT NULL) AS starred FROM {table} x LEFT JOIN users p ON p.id=x.{who} "
+        f"LEFT JOIN talk_stars s ON s.kind='{kind}' AND s.msg_id=x.id AND s.user_id=${n}::uuid WHERE {where} "
+        f"AND NOT EXISTS (SELECT 1 FROM talk_hidden h WHERE h.kind='{kind}' AND h.msg_id=x.id AND h.user_id=${n}::uuid) ORDER BY x.id DESC LIMIT {limit}", *args, me)
+    ids = [r["id"] for r in rows]
+    marks = await db.fetch("SELECT r.msg_id,r.emoji,r.user_id,coalesce(p.name,'') AS name FROM talk_reactions r LEFT JOIN users p ON p.id=r.user_id WHERE r.kind=$1 AND r.msg_id=ANY($2::bigint[])", kind, ids)
+    quoted = {q["id"]: q for q in await db.fetch(
+        f"SELECT x.id,x.body,x.deleted_at,x.file_kind,x.file_name,coalesce(p.name,'') AS name FROM {table} x LEFT JOIN users p ON p.id=x.{who} WHERE x.id=ANY($1::bigint[])", [r["reply_to"] for r in rows if r["reply_to"]])}
+    out = []
+    for r in reversed(rows):
+        q, gone, f = quoted.get(r["reply_to"]), r["deleted_at"] is not None, file_of(r)
+        m = {"id": r["id"], "body": "" if gone else r["body"], "at": r["created_at"].timestamp(), "from": str(r["author"]) if r["author"] else "", "name": r["author_name"],
+             "deleted": gone, "edited": r["edited_at"] is not None and not gone, "forwarded": r["forwarded"] and not gone, "starred": r["starred"],
+             "file": None if gone or not f else {k: f[k] for k in ("name", "size", "kind", "secs", "w", "h")},
+             "reply": None if not q or gone else {"id": q["id"], "name": q["name"], "text": "" if q["deleted_at"] else " ".join(q["body"].split())[:140], "file": None if q["deleted_at"] else q["file_kind"]},
+             "reactions": [] if gone else [{"emoji": x["emoji"], "user": str(x["user_id"]), "name": x["name"]} for x in marks if x["msg_id"] == r["id"]]}
+        if kind == "d":
+            read = r["read_at"] is not None and not pref(r["to_id"], "no_read")
+            m.update(to=str(r["to_id"]), read=read, delivered=read or (r["delivered_at"] is not None and not pref(r["to_id"], "no_delivered")))
+        else:
+            m["room"] = str(r[room])
+        out.append(m)
+    return out
+
+
+async def talk_one(kind, mid, me=None):
+    return (await talk_load(kind, "x.id=$1", [mid], me, 1) or [None])[0]
+
+
+async def talk_room(kind, rid: UUID, u):
+    """Sohbete erişim: birebirde ekip arkadaşı, ekipte etkin üye, grupta üye. Sohbetteki herkesin kimliğini döndürür."""
+    if kind == "d":
+        await mate(rid, u)
+        return [u["id"], rid]
+    ids = [r["user_id"] for r in await app.state.db.fetch(ROOM_MEMBERS[kind], rid)]
+    if u["id"] not in ids:
+        raise fail(404, "not_found")
+    return ids
+
+
+async def talk_emit(kind, msg, event="msg"):
+    """Mesajı sohbetteki herkese yollar. Kişiye özel alan (yıldız) gitmez; her taraf kendininkini korur."""
+    to = [UUID(msg["from"]), UUID(msg["to"])] if kind == "d" else [r["user_id"] for r in await app.state.db.fetch(ROOM_MEMBERS[kind], UUID(msg["room"]))]
+    await talk_push(to, {"type": event, "kind": kind, "msg": {k: v for k, v in msg.items() if k != "starred"}})
+
+
+async def talk_delivered(me):
+    """Bana gelen mesajlar cihazıma ulaştı: gönderenlerde çift tik görünür (kapatmadıysam)."""
+    rows = await app.state.db.fetch(
+        "WITH x AS (UPDATE direct_messages SET delivered_at=now() WHERE to_id=$1 AND delivered_at IS NULL RETURNING from_id,id) SELECT from_id,max(id) AS upto FROM x GROUP BY from_id", me)
+    if not pref(me, "no_delivered"):
+        for r in rows:
+            await talk_push([r["from_id"]], {"type": "delivered", "by": str(me), "upto": r["upto"]})
+
+
+async def contacts(uid):
+    """Durumumu görebilenler: ekip arkadaşlarım ve ortak gruplarımdaki üyeler."""
+    rows = await app.state.db.fetch("SELECT DISTINCT b.user_id FROM talk_group_members a JOIN talk_group_members b ON b.group_id=a.group_id WHERE a.user_id=$1 AND b.user_id<>$1", uid)
+    return await mates(uid) | {r["user_id"] for r in rows}
+
+
+def tail(body, at, gone, me, name="", kind=None):
+    return {"body": "" if gone else " ".join(body.split())[:120], "at": at.timestamp(), "deleted": gone is not None, "me": me, "name": name or "", "file": None if gone else kind}
+
+
+@app.get("/api/talk")
+async def talk(u=Depends(current_user)):
+    """Mesajlaşma özeti: ekip arkadaşları (çevrimiçi durumu, son mesaj, okunmamış sayısı), ekip sohbetleri ve gruplar."""
+    db, uid = app.state.db, u["id"]
+    await talk_delivered(uid)
+    people = await db.fetch(
+        "SELECT p.id,p.name,p.last_seen,p.avatar,array_agg(DISTINCT t.name) AS teams,"
+        "(SELECT count(*) FROM direct_messages d WHERE d.from_id=p.id AND d.to_id=$1 AND d.read_at IS NULL AND d.deleted_at IS NULL) AS unread "
+        "FROM team_members a JOIN team_members b ON b.team_id=a.team_id AND b.state='active' AND b.user_id<>$1 "
+        "JOIN users p ON p.id=b.user_id JOIN teams t ON t.id=a.team_id WHERE a.user_id=$1 AND a.state='active' GROUP BY p.id", uid)
+    last = {r["peer"]: r for r in await db.fetch(
+        "SELECT DISTINCT ON (peer) CASE WHEN from_id=$1 THEN to_id ELSE from_id END AS peer,body,created_at,from_id,deleted_at,file_kind FROM direct_messages d "
+        "WHERE (from_id=$1 OR to_id=$1) AND NOT EXISTS (SELECT 1 FROM talk_hidden h WHERE h.kind='d' AND h.msg_id=d.id AND h.user_id=$1) ORDER BY peer,id DESC", uid)}
+
+    async def rooms(kind, table, key, member, cond):
+        rows = await db.fetch(
+            f"SELECT t.id,t.name,t.owner_id,(SELECT count(*) FROM {table} x WHERE x.{key}=t.id AND x.id>m.read_id AND x.user_id IS DISTINCT FROM $1 AND x.deleted_at IS NULL) AS unread,"
+            f"(SELECT array_agg(b.user_id) FROM {member} b WHERE b.{key}=t.id{cond.replace('m.', 'b.')}) AS members,l.body AS last_body,l.created_at AS last_at,l.deleted_at AS last_gone,l.user_id AS last_by,l.file_kind AS last_file,"
+            f"(SELECT name FROM users WHERE id=l.user_id) AS last_name FROM {member} m JOIN {'teams' if kind == 'g' else 'talk_groups'} t ON t.id=m.{key} "
+            f"LEFT JOIN LATERAL (SELECT * FROM {table} x WHERE x.{key}=t.id ORDER BY x.id DESC LIMIT 1) l ON true WHERE m.user_id=$1{cond} ORDER BY t.created_at", uid)
+        return [{"kind": kind, "id": str(g["id"]), "name": g["name"], "owner": g["owner_id"] == uid, "unread": g["unread"], "members": len(g["members"]), "online": sum(shown(m) for m in g["members"] if m != uid),
+                 "last": tail(g["last_body"], g["last_at"], g["last_gone"], g["last_by"] == uid, g["last_name"], g["last_file"]) if g["last_body"] is not None else None} for g in rows]
+    out = [{"id": str(p["id"]), "name": p["name"], "avatar": p["avatar"], "online": shown(p["id"]), "dnd": pref(p["id"], "dnd"),
+            "seen": p["last_seen"].timestamp() if p["last_seen"] and not pref(p["id"], "hide_online") else None, "teams": p["teams"], "unread": p["unread"],
+            "last": tail(last[p["id"]]["body"], last[p["id"]]["created_at"], last[p["id"]]["deleted_at"], last[p["id"]]["from_id"] == uid, "", last[p["id"]]["file_kind"]) if p["id"] in last else None} for p in people]
+    return {"me": str(uid), "name": u["name"], "avatar": u["avatar"], "version": latest_version(), "people": out, "online": sum(p["online"] for p in out),
+            "teams": await rooms("g", "team_messages", "team_id", "team_members", " AND m.state='active'"), "groups": await rooms("c", "talk_group_messages", "group_id", "talk_group_members", ""),
+            "prefs": {k: pref(uid, k) for k in ("hide_online", "no_read", "no_delivered", "dnd")}, "push_key": VAPID.get("public"), "max_mb": cfg.max_file_mb}
+
+
+@app.get("/api/talk/avatar/{uid}")
+async def talk_avatar(uid: UUID, u=Depends(current_user)):
+    if uid != u["id"] and uid not in await contacts(u["id"]):
+        raise fail(404, "not_found")
+    return avatar_file(uid)
+
+
+class TalkPrefs(BaseModel):
+    hide_online: bool = False
+    no_read: bool = False
+    no_delivered: bool = False
+    dnd: bool = False
+
+
+@app.put("/api/talk/prefs")
+async def talk_prefs(b: TalkPrefs, u=Depends(current_user)):
+    """Gizlilik: çevrimiçi durumunu gizle, okundu ve iletildi bilgisini kapat, rahatsız etmeyin."""
+    uid, was = u["id"], shown(u["id"])
+    new = {k: True for k, v in b.model_dump().items() if v}
+    await app.state.db.execute("UPDATE users SET talk_prefs=$2 WHERE id=$1", uid, json.dumps(new))
+    PREFS.pop(uid, None)
+    if new:
+        PREFS[uid] = new
+    if was != shown(uid):
+        await talk_push(await contacts(uid), {"type": "presence", "user": str(uid), "online": shown(uid), **({} if shown(uid) else {"seen": None})})
+    await talk_push(await contacts(uid) | {uid}, {"type": "rooms"})
+    return new
+
+
+class PushSub(BaseModel):
+    endpoint: Annotated[str, StringConstraints(max_length=1000)]
+    p256dh: Annotated[str, StringConstraints(max_length=200)] = ""
+    auth: Annotated[str, StringConstraints(max_length=100)] = ""
+
+
+@app.post("/api/talk/push")
+async def push_on(b: PushSub, u=Depends(current_user)):
+    """Bu tarayıcıyı bildirimlere kaydeder. Aynı tarayıcıda başka üye girerse kayıt ona geçer."""
+    try:
+        ok = VAPID and push_ok(b.endpoint) and len(b64d(b.p256dh)) == 65 and len(b64d(b.auth)) == 16
+    except ValueError:
+        ok = False
+    if not ok:
+        raise fail(400, "invalid")
+    db = app.state.db
+    await db.execute("INSERT INTO talk_push_subs(endpoint,user_id,p256dh,auth) VALUES($1,$2,$3,$4) ON CONFLICT (endpoint) DO UPDATE SET user_id=$2,p256dh=$3,auth=$4,created_at=now()", b.endpoint, u["id"], b.p256dh, b.auth)
+    await db.execute("DELETE FROM talk_push_subs WHERE user_id=$1 AND endpoint NOT IN (SELECT endpoint FROM talk_push_subs WHERE user_id=$1 ORDER BY created_at DESC LIMIT 10)", u["id"])
+    return {}
+
+
+@app.post("/api/talk/push/off")
+async def push_off(b: PushSub, u=Depends(current_user)):
+    await app.state.db.execute("DELETE FROM talk_push_subs WHERE endpoint=$1 AND user_id=$2", b.endpoint, u["id"])
+    return {}
+
+
+# ----- Serbest gruplar
+
+class GroupNew(BaseModel):
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
+    members: Annotated[list[UUID], Field(max_length=50)] = []
+
+
+async def group_of(gid: UUID, u, owner=False):
+    r = await app.state.db.fetchrow("SELECT g.* FROM talk_groups g JOIN talk_group_members m ON m.group_id=g.id AND m.user_id=$2 WHERE g.id=$1", gid, u["id"])
+    if not r or (owner and r["owner_id"] != u["id"]):
+        raise fail(404, "not_found")
+    return r
+
+
+async def group_add(gid, u, ids):
+    """Yalnızca kendi ekip arkadaşlarımı ekleyebilirim; grup en çok 50 kişidir."""
+    db, ok = app.state.db, await mates(u["id"])
+    ids = [i for i in dict.fromkeys(ids) if i in ok]
+    if ids and await db.fetchval("SELECT count(*) FROM talk_group_members WHERE group_id=$1", gid) + len(ids) > 50:
+        raise fail(409, "talk_full")
+    await db.executemany("INSERT INTO talk_group_members(group_id,user_id) VALUES($1,$2) ON CONFLICT DO NOTHING", [(gid, i) for i in ids])
+    return ids
+
+
+async def group_changed(gid, extra=()):
+    await talk_push({r["user_id"] for r in await app.state.db.fetch(ROOM_MEMBERS["c"], gid)} | set(extra), {"type": "rooms", "kind": "c", "id": str(gid)})
+
+
+@app.post("/api/talk/groups")
+async def group_new(b: GroupNew, u=Depends(current_user)):
+    await limit(f"talkgroup:{u['id']}", 20, "1 day")
+    db = app.state.db
+    gid = await db.fetchval("INSERT INTO talk_groups(name,owner_id) VALUES($1,$2) RETURNING id", b.name, u["id"])
+    await db.execute("INSERT INTO talk_group_members(group_id,user_id) VALUES($1,$2)", gid, u["id"])
+    await group_add(gid, u, b.members)
+    await group_changed(gid)
+    return {"id": str(gid)}
+
+
+@app.put("/api/talk/groups/{gid}")
+async def group_rename(gid: UUID, b: TeamName, u=Depends(current_user)):
+    await group_of(gid, u, owner=True)
+    await app.state.db.execute("UPDATE talk_groups SET name=$2 WHERE id=$1", gid, b.name)
+    await group_changed(gid)
+    return {}
+
+
+class GroupAdd(BaseModel):
+    members: Annotated[list[UUID], Field(min_length=1, max_length=50)]
+
+
+@app.post("/api/talk/groups/{gid}/members")
+async def group_invite(gid: UUID, b: GroupAdd, u=Depends(current_user)):
+    await group_of(gid, u, owner=True)
+    await group_add(gid, u, b.members)
+    await group_changed(gid)
+    return {}
+
+
+@app.delete("/api/talk/groups/{gid}/members/{uid}")
+async def group_remove(gid: UUID, uid: UUID, u=Depends(current_user)):
+    """Kurucu üye çıkarır; herkes kendisi ayrılabilir. Kurucu ayrılırsa grup en eski üyeye geçer, kimse kalmazsa silinir."""
+    g, db = await group_of(gid, u, owner=uid != u["id"]), app.state.db
+    await db.execute("DELETE FROM talk_group_members WHERE group_id=$1 AND user_id=$2", gid, uid)
+    if g["owner_id"] == uid:
+        heir = await db.fetchval("SELECT user_id FROM talk_group_members WHERE group_id=$1 ORDER BY joined_at,user_id LIMIT 1", gid)
+        if heir:
+            await db.execute("UPDATE talk_groups SET owner_id=$2 WHERE id=$1", gid, heir)
+        else:
+            await db.execute("DELETE FROM talk_groups WHERE id=$1", gid)
+    await group_changed(gid, [uid])
+    return {}
+
+
+# ----- Sohbet: okuma, gönderme, dosya
+
+class TalkSend(BaseModel):
+    body: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=5000)]
+    reply_to: int | None = None
+
+
+PAIR = "least(x.from_id,x.to_id)=least($1::uuid,$2::uuid) AND greatest(x.from_id,x.to_id)=greatest($1::uuid,$2::uuid)"
+
+
+async def talk_mark(kind, rid, me):
+    """Sohbetteki gelenleri okundu sayar; birebirde karşı tarafa bildirir (okundu bilgisini kapatmadıysam)."""
+    db = app.state.db
+    if kind == "d":
+        top = await db.fetchval(
+            "WITH x AS (UPDATE direct_messages SET read_at=now(),delivered_at=coalesce(delivered_at,now()) WHERE to_id=$1 AND from_id=$2 AND read_at IS NULL RETURNING id) SELECT max(id) FROM x", me, rid)
+        if top and not pref(me, "no_read"):
+            await talk_push([rid], {"type": "read", "by": str(me), "upto": top})
+    else:
+        table, _, room = TALK[kind]
+        member = "team_members" if kind == "g" else "talk_group_members"
+        top = await db.fetchval(f"UPDATE {member} m SET read_id=x.top FROM (SELECT coalesce(max(id),0) AS top FROM {table} WHERE {room}=$1) x WHERE m.{room}=$1 AND m.user_id=$2 AND m.read_id<x.top RETURNING 1", rid, me)
+    if top:
+        await talk_push([me], {"type": "seen", "kind": kind, "id": str(rid)})  # kendi diğer sekmelerinde rozet sıfırlansın
+
+
+@app.get("/api/talk/starred")
+async def talk_starred(u=Depends(current_user)):
+    """Yıldızladığım mesajlar, yeniden eskiye; artık erişemediğim sohbetlerdekiler gelmez."""
+    db, me, out = app.state.db, u["id"], []
+    ok = {"d": "(x.from_id=$2 OR x.to_id=$2)", "g": "EXISTS (SELECT 1 FROM team_members m WHERE m.team_id=x.team_id AND m.user_id=$2 AND m.state='active')",
+          "c": "EXISTS (SELECT 1 FROM talk_group_members m WHERE m.group_id=x.group_id AND m.user_id=$2)"}
+    for kind in TALK:
+        ids = [r["msg_id"] for r in await db.fetch("SELECT msg_id FROM talk_stars WHERE kind=$1 AND user_id=$2", kind, me)]
+        for m in await talk_load(kind, "x.id=ANY($1::bigint[]) AND " + ok[kind], [ids, me], me, 100) if ids else []:
+            out.append({"kind": kind, "chat": m["room"] if kind != "d" else m["to"] if m["from"] == str(me) else m["from"], "msg": m})
+    return {"messages": sorted(out, key=lambda x: -x["msg"]["at"])[:150]}
+
+
+class Target(BaseModel):
+    kind: Kind
+    id: UUID
+
+
+class Forward(BaseModel):
+    kind: Kind
+    id: int
+    to: Annotated[list[Target], Field(min_length=1, max_length=30)]
+
+
+@app.post("/api/talk/forward")
+async def talk_forward(b: Forward, u=Depends(current_user)):
+    """Mesajı en çok 30 sohbete iletir; ek dosya kopyalanmaz, aynı dosyaya bağlanır."""
+    r = await talk_msg(b.kind, b.id, u)
+    if r["deleted_at"]:
+        raise fail(404, "not_found")
+    sent = 0
+    for t in dict.fromkeys((t.kind, t.id) for t in b.to):
+        await talk_post(t[0], t[1], u, r["body"], file=file_of(r), forwarded=True)
+        sent += 1
+    return {"sent": sent}
+
+
+@app.get("/api/talk/file/{kind}/{mid}")
+async def talk_file(kind: str, mid: int, dl: bool = False, u=Depends(current_user)):
+    """Ek dosya: yalnızca sohbetin tarafları. Resim ve ses sayfada açılır, diğer her şey indirilir."""
+    r = await talk_msg(kind, mid, u)
+    path = cfg.upload_dir / "talk" / str(r["file_id"])
+    if not r["file_id"] or r["deleted_at"] or not path.is_file():
+        raise fail(404, "not_found")
+    if r["file_kind"] in ("image", "audio", "voice") and not dl:
+        return FileResponse(path, media_type=r["file_mime"], headers={"Cache-Control": "private, max-age=86400"})
+    return FileResponse(path, media_type="application/octet-stream", filename=r["file_name"], headers={"Cache-Control": "private, max-age=86400"})
+
+
+@app.get("/api/talk/{kind}/{rid}")
+async def talk_list(kind: Kind, rid: UUID, before: int = 0, u=Depends(current_user)):
+    """Sohbetin son 60 mesajı (before verilirse ondan öncekiler) ve üyeleri. Gelenler okundu sayılır."""
+    ids, db = await talk_room(kind, rid, u), app.state.db
+    if kind == "d":
+        msgs = await talk_load("d", PAIR + " AND ($3=0 OR x.id<$3)", [u["id"], rid, before], u["id"])
+    else:
+        msgs = await talk_load(kind, f"x.{TALK[kind][2]}=$1 AND ($2=0 OR x.id<$2)", [rid, before], u["id"])
+    await talk_mark(kind, rid, u["id"])
+    owner = None if kind == "d" else await db.fetchval(f"SELECT owner_id FROM {'teams' if kind == 'g' else 'talk_groups'} WHERE id=$1", rid)
+    people = await db.fetch("SELECT id,name,avatar FROM users WHERE id=ANY($1::uuid[]) ORDER BY name", ids)
+    return {"messages": msgs, "more": len(msgs) == 60, "owner": owner == u["id"],
+            "members": [{"id": str(p["id"]), "name": p["name"], "avatar": p["avatar"], "online": shown(p["id"]) or p["id"] == u["id"], "owner": p["id"] == owner} for p in people]}
+
+
+@app.post("/api/talk/{kind}/{rid}/read")
+async def talk_read(kind: Kind, rid: UUID, u=Depends(current_user)):
+    await talk_room(kind, rid, u)
+    await talk_mark(kind, rid, u["id"])
+    return {}
+
+
+async def talk_post(kind, rid: UUID, u, body, reply_to=None, file=None, forwarded=False):
+    """Mesajı kaydeder ve sohbettekilere yollar. Çevrimiçi olana anında düşer; olmayana saklanır ve tarayıcı bildirimi gider."""
+    members, db, me = await talk_room(kind, rid, u), app.state.db, u["id"]
+    await limit(f"teammsg:{me}", 600, "1 hour")
+    table, _, room = TALK[kind]
+    if reply_to and not (await db.fetchval(f"SELECT 1 FROM direct_messages x WHERE x.id=$3 AND {PAIR}", me, rid, reply_to) if kind == "d"
+                         else await db.fetchval(f"SELECT 1 FROM {table} WHERE id=$2 AND {room}=$1", rid, reply_to)):
+        reply_to = None
+    f = file or {}
+    extra = [body, reply_to, forwarded, *(f.get(k) for k in ("id", "name", "mime", "size", "kind", "secs", "w", "h"))]
+    if kind == "d":
+        mid = await db.fetchval(f"INSERT INTO direct_messages(from_id,to_id,delivered_at,body,reply_to,forwarded,{FILE_COLS}) VALUES($1,$2,$3,{','.join(f'${i}' for i in range(4, 15))}) RETURNING id", me, rid, datetime.now(timezone.utc) if rid in LIVE else None, *extra)
+    else:
+        mid = await db.fetchval(f"INSERT INTO {table}({room},user_id,body,reply_to,forwarded,{FILE_COLS}) VALUES($1,$2,{','.join(f'${i}' for i in range(3, 14))}) RETURNING id", rid, me, *extra)
+        await db.execute(f"DELETE FROM {table} WHERE {room}=$1 AND id<(SELECT id FROM {table} WHERE {room}=$1 ORDER BY id DESC OFFSET 5000 LIMIT 1)", rid)  # sohbet başına son 5000 mesaj
+        await db.execute(f"UPDATE {'team_members' if kind == 'g' else 'talk_group_members'} SET read_id=greatest(read_id,$3) WHERE {room}=$1 AND user_id=$2", rid, me, mid)
+        if kind == "g":
+            team_wake(rid)
+    msg = await talk_one(kind, mid)
+    await talk_emit(kind, msg)
+    away = [m for m in members if m != me and m not in LIVE and not pref(m, "dnd")]
+    if away and VAPID:
+        title = u["name"] if kind == "d" else f"{u['name']} · " + (await db.fetchval(f"SELECT name FROM {'teams' if kind == 'g' else 'talk_groups'} WHERE id=$1", rid) or "")
+        text = " ".join(body.split())[:140] or {"image": "📷 Fotoğraf", "voice": "🎤 Sesli mesaj", "audio": "🎵 Ses"}.get(f.get("kind"), "📎 " + (f.get("name") or "Dosya"))
+        spawn(push_notify(away, title, text, f"hz-{kind}-{me if kind == 'd' else rid}", f"/sohbet?talk={kind}:{me if kind == 'd' else rid}"))
+    return msg
+
+
+@app.post("/api/talk/{kind}/{rid}")
+async def talk_send(kind: Kind, rid: UUID, b: TalkSend, u=Depends(current_user)):
+    return await talk_post(kind, rid, u, b.body, b.reply_to)
+
+
+def talk_sniff(path: Path, name: str, voice: bool):
+    """Dosyanın türü adına değil içeriğine bakılarak belirlenir: yalnızca gerçek resim ve ses sayfada açılır."""
+    head = path.open("rb").read(16)
+    try:
+        with Image.open(path) as im:
+            if im.format in ("PNG", "JPEG", "GIF", "WEBP"):
+                w, h = im.size
+                if im.getexif().get(0x0112) in (5, 6, 7, 8):
+                    w, h = h, w
+                return "image", "image/" + im.format.lower(), w, h
+    except Exception:
+        pass
+    mime = ("audio/webm" if head[:4] == b"\x1a\x45\xdf\xa3" else "audio/ogg" if head[:4] == b"OggS" else "audio/mp4" if head[4:8] == b"ftyp" else "audio/wav" if head[:4] == b"RIFF" and head[8:12] == b"WAVE"
+            else "audio/mpeg" if head[:3] == b"ID3" or (len(head) > 1 and head[0] == 0xFF and head[1] & 0xE0 == 0xE0) else None)
+    if mime and (voice or name.lower().rsplit(".", 1)[-1] in ("mp3", "wav", "ogg", "oga", "opus", "m4a", "weba")):
+        return "voice" if voice else "audio", mime, None, None
+    return "file", "application/octet-stream", None, None
+
+
+@app.post("/api/talk/{kind}/{rid}/file")
+async def talk_upload(kind: Kind, rid: UUID, file: UploadFile = File(...), body: str = Form(""), reply_to: int = Form(0), voice: bool = Form(False), secs: float = Form(0), u=Depends(current_user)):
+    """Dosya, resim ya da sesli mesaj gönderir; body açıklama yazısıdır."""
+    await talk_room(kind, rid, u)
+    cap = cfg.max_file_mb * 2**20
+    if (file.size or 0) > cap:
+        raise fail(413, "file_too_large")
+    await limit(f"talkfile:{u['id']}", 200, "1 day")
+    fid, d = uuid4(), cfg.upload_dir / "talk"
+    d.mkdir(exist_ok=True)
+
+    def put():
+        with (d / str(fid)).open("wb") as f:
+            shutil.copyfileobj(file.file, f)
+        size = (d / str(fid)).stat().st_size
+        return size, talk_sniff(d / str(fid), file.filename or "", voice) if 0 < size <= cap else None
+    try:
+        size, kind_of = await asyncio.to_thread(put)
+        if not kind_of:
+            raise fail(413 if size else 400, "file_too_large" if size else "invalid")
+        name = Path(file.filename or "").name[:150] or "dosya"
+        return await talk_post(kind, rid, u, body.strip()[:5000], reply_to or None,
+                               {"id": fid, "name": name, "mime": kind_of[1], "size": size, "kind": kind_of[0], "secs": min(max(secs, 0), 3600) if kind_of[0] in ("voice", "audio") and secs else None, "w": kind_of[2], "h": kind_of[3]})
+    except BaseException:
+        (d / str(fid)).unlink(missing_ok=True)
+        raise
+
+
+async def talk_file_drop(fid):
+    """Hiçbir mesaj göstermiyorsa dosyayı diskten siler (iletilen kopyalar aynı dosyayı paylaşır)."""
+    if fid and not await app.state.db.fetchval(" UNION ALL ".join(f"SELECT 1 FROM {t[0]} WHERE file_id=$1" for t in TALK.values()) + " LIMIT 1", fid):
+        (cfg.upload_dir / "talk" / str(fid)).unlink(missing_ok=True)
+
+
+async def talk_sweep():
+    """Mesajı kalmamış (silinen hesap, ekip, grup ya da eskiyip düşen mesaj) dosyaları temizler."""
+    d = cfg.upload_dir / "talk"
+    if not d.is_dir():
+        return
+    used = {str(r["file_id"]) for r in await app.state.db.fetch(" UNION ".join(f"SELECT file_id FROM {t[0]} WHERE file_id IS NOT NULL" for t in TALK.values()))}
+    for f in d.iterdir():
+        if f.name not in used and f.stat().st_mtime < time.time() - 3600:
+            f.unlink(missing_ok=True)
+
+
+# ----- Tek mesaj üzerindeki işlemler
+
+async def talk_msg(kind: str, mid: int, u, mine=False):
+    """Mesaja erişim: birebirde iki taraftan biri, ekipte etkin üye, grupta üye. mine: yalnızca yazanı."""
+    if kind not in TALK:
+        raise fail(404, "not_found")
+    db = app.state.db
+    if kind == "d":
+        r = await db.fetchrow("SELECT *, from_id AS author FROM direct_messages WHERE id=$1 AND (from_id=$2 OR to_id=$2)", mid, u["id"])
+    elif kind == "g":
+        r = await db.fetchrow("SELECT x.*, x.user_id AS author FROM team_messages x JOIN team_members m ON m.team_id=x.team_id AND m.user_id=$2 AND m.state='active' WHERE x.id=$1", mid, u["id"])
+    else:
+        r = await db.fetchrow("SELECT x.*, x.user_id AS author FROM talk_group_messages x JOIN talk_group_members m ON m.group_id=x.group_id AND m.user_id=$2 WHERE x.id=$1", mid, u["id"])
+    if not r or (mine and r["author"] != u["id"]):
+        raise fail(404, "not_found")
+    return r
+
+
+async def talk_changed(kind, mid):
+    msg = await talk_one(kind, mid)
+    if msg:
+        await talk_emit(kind, msg, "update")
+    return msg or {}
+
+
+class Reaction(BaseModel):
+    emoji: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=16)]
+
+
+@app.post("/api/talk/msg/{kind}/{mid}/react")
+async def talk_react(kind: str, mid: int, b: Reaction, u=Depends(current_user)):
+    """Kişi başına tek tepki; aynı emojiye yeniden basınca kalkar."""
+    r = await talk_msg(kind, mid, u)
+    if r["deleted_at"]:
+        raise fail(404, "not_found")
+    await limit(f"teammsg:{u['id']}", 600, "1 hour")
+    db = app.state.db
+    if not await db.fetchval("DELETE FROM talk_reactions WHERE kind=$1 AND msg_id=$2 AND user_id=$3 AND emoji=$4 RETURNING 1", kind, mid, u["id"], b.emoji):
+        await db.execute("INSERT INTO talk_reactions(kind,msg_id,user_id,emoji) VALUES($1,$2,$3,$4) ON CONFLICT (kind,msg_id,user_id) DO UPDATE SET emoji=$4", kind, mid, u["id"], b.emoji)
+    return await talk_changed(kind, mid)
+
+
+@app.post("/api/talk/msg/{kind}/{mid}/star")
+async def talk_star(kind: str, mid: int, u=Depends(current_user)):
+    """Yıldız yalnızca bana görünür; yeniden basınca kalkar."""
+    r = await talk_msg(kind, mid, u)
+    if r["deleted_at"]:
+        raise fail(404, "not_found")
+    db = app.state.db
+    on = not await db.fetchval("DELETE FROM talk_stars WHERE kind=$1 AND msg_id=$2 AND user_id=$3 RETURNING 1", kind, mid, u["id"])
+    if on:
+        if await db.fetchval("SELECT count(*) FROM talk_stars WHERE user_id=$1", u["id"]) >= 500:
+            raise fail(409, "talk_full")
+        await db.execute("INSERT INTO talk_stars(kind,msg_id,user_id) VALUES($1,$2,$3) ON CONFLICT DO NOTHING", kind, mid, u["id"])
+    await talk_push([u["id"]], {"type": "star", "kind": kind, "id": mid, "on": on})
+    return {"starred": on}
+
+
+@app.get("/api/talk/msg/{kind}/{mid}/info")
+async def talk_info(kind: str, mid: int, u=Depends(current_user)):
+    """Kendi mesajımın durumu: birebirde iletilme ve okunma anı, grupta kimlerin okuduğu. Bilgisini kapatanlar görünmez."""
+    r, db = await talk_msg(kind, mid, u, mine=True), app.state.db
+    out = {"sent": r["created_at"].timestamp()}
+    if kind == "d":
+        read = r["read_at"] if not pref(r["to_id"], "no_read") else None
+        shown_at = read or (r["delivered_at"] if not pref(r["to_id"], "no_delivered") else None)
+        return {**out, "delivered": shown_at.timestamp() if shown_at and r["delivered_at"] else None, "read": read.timestamp() if read else None}
+    member, room = ("team_members", "team_id") if kind == "g" else ("talk_group_members", "group_id")
+    rows = await db.fetch(f"SELECT p.id,p.name,m.read_id FROM {member} m JOIN users p ON p.id=m.user_id WHERE m.{room}=$1 AND m.user_id<>$2{" AND m.state='active'" if kind == 'g' else ''} ORDER BY p.name", r[room], u["id"])
+    return {**out, "readers": [{"id": str(p["id"]), "name": p["name"], "read": p["read_id"] >= mid and not pref(p["id"], "no_read")} for p in rows]}
+
+
+@app.put("/api/talk/msg/{kind}/{mid}")
+async def talk_edit(kind: str, mid: int, b: TalkSend, u=Depends(current_user)):
+    """Yalnızca kendi mesajı, gönderildikten sonraki 15 dakika içinde."""
+    r = await talk_msg(kind, mid, u, mine=True)
+    if r["deleted_at"] or r["created_at"] < datetime.now(timezone.utc) - timedelta(minutes=15):
+        raise fail(409, "talk_late")
+    await app.state.db.execute(f"UPDATE {TALK[kind][0]} SET body=$2,edited_at=now() WHERE id=$1", mid, b.body)
+    return await talk_changed(kind, mid)
+
+
+@app.delete("/api/talk/msg/{kind}/{mid}")
+async def talk_delete(kind: str, mid: int, scope: Literal["me", "all"] = "me", u=Depends(current_user)):
+    """me: yalnızca bende görünmez. all: herkeste "Bu mesaj silindi" olur; yalnızca kendi mesajı, 48 saat içinde. Ek dosya da silinir."""
+    r = await talk_msg(kind, mid, u, mine=scope == "all")
+    db = app.state.db
+    if scope == "me":
+        await db.execute("INSERT INTO talk_hidden(kind,msg_id,user_id) VALUES($1,$2,$3) ON CONFLICT DO NOTHING", kind, mid, u["id"])
+        await talk_push([u["id"]], {"type": "hidden", "kind": kind, "id": mid})
+        return {}
+    if r["created_at"] < datetime.now(timezone.utc) - timedelta(hours=48):
+        raise fail(409, "talk_late")
+    await db.execute(f"UPDATE {TALK[kind][0]} SET body='',deleted_at=now(),file_id=NULL,file_name=NULL WHERE id=$1", mid)
+    await db.execute("DELETE FROM talk_reactions WHERE kind=$1 AND msg_id=$2", kind, mid)
+    await db.execute("DELETE FROM talk_stars WHERE kind=$1 AND msg_id=$2", kind, mid)
+    await talk_file_drop(r["file_id"])
+    return await talk_changed(kind, mid)
 
 
 @app.get("/api/health")

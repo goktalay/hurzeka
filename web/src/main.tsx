@@ -15,6 +15,7 @@ const ChatPage = lazy(() => import("./ChatPage"));
 const AdminPage = lazy(() => import("./AdminPage"));
 const CodePage = lazy(() => import("./CodePage"));
 const Market = lazy(() => import("./Market"));
+const Messenger = lazy(() => import("./Messenger"));
 const Team = lazy(() => import("./Team"));
 
 type Session = { user: User | null | undefined; setUser(u: User | null): void };
@@ -72,6 +73,6 @@ function App() {
     <Route path="/gizlilik" element={<Legal doc="privacy" />} />
     <Route path="/kvkk" element={<Legal doc="kvkk" />} />
     <Route path="*" element={<Navigate to="/" replace />} />
-  </Routes></Suspense></Ctx.Provider>;
+  </Routes>{user && /^\/(sohbet|code|market|ekip|yonetim)(\/|$)/.test(pathname) && <Messenger />}</Suspense></Ctx.Provider>;
 }
 createRoot(document.getElementById("root")!).render(<PrefsProvider><BrowserRouter><App /></BrowserRouter></PrefsProvider>);

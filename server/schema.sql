@@ -286,3 +286,44 @@ CREATE INDEX IF NOT EXISTS team_messages_team ON team_messages(team_id, id);
 ALTER TABLE code_sessions ADD COLUMN IF NOT EXISTS autostart boolean NOT NULL DEFAULT false;
 ALTER TABLE code_sessions ADD COLUMN IF NOT EXISTS team_id uuid REFERENCES teams ON DELETE SET NULL;
 ALTER TABLE code_sessions ADD COLUMN IF NOT EXISTS team_write boolean NOT NULL DEFAULT false;
+
+-- Ekip arkadaşları arasında birebir yazışma. Alıcı çevrimdışıyken de yazılır; read_at okunduğu anı tutar.
+CREATE TABLE IF NOT EXISTS direct_messages (
+  id bigserial PRIMARY KEY,
+  from_id uuid NOT NULL REFERENCES users ON DELETE CASCADE,
+  to_id uuid NOT NULL REFERENCES users ON DELETE CASCADE,
+  body text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  read_at timestamptz
+);
+CREATE INDEX IF NOT EXISTS direct_messages_pair ON direct_messages (least(from_id, to_id), greatest(from_id, to_id), id);
+CREATE INDEX IF NOT EXISTS direct_messages_unread ON direct_messages (to_id) WHERE read_at IS NULL;
+ALTER TABLE direct_messages ADD COLUMN IF NOT EXISTS delivered_at timestamptz;
+ALTER TABLE direct_messages ADD COLUMN IF NOT EXISTS reply_to bigint;
+ALTER TABLE direct_messages ADD COLUMN IF NOT EXISTS edited_at timestamptz;
+ALTER TABLE direct_messages ADD COLUMN IF NOT EXISTS deleted_at timestamptz;
+ALTER TABLE team_messages ADD COLUMN IF NOT EXISTS reply_to bigint;
+ALTER TABLE team_messages ADD COLUMN IF NOT EXISTS edited_at timestamptz;
+ALTER TABLE team_messages ADD COLUMN IF NOT EXISTS deleted_at timestamptz;
+-- Tepkiler (kişi başına mesajda tek tepki) ve "benden sil". kind: d = birebir, g = ekip
+CREATE TABLE IF NOT EXISTS talk_reactions (kind text NOT NULL, msg_id bigint NOT NULL, user_id uuid NOT NULL REFERENCES users ON DELETE CASCADE, emoji text NOT NULL, PRIMARY KEY (kind, msg_id, user_id));
+CREATE TABLE IF NOT EXISTS talk_hidden (kind text NOT NULL, msg_id bigint NOT NULL, user_id uuid NOT NULL REFERENCES users ON DELETE CASCADE, PRIMARY KEY (kind, msg_id, user_id));
+-- Serbest gruplar: ekipten bağımsız, kurucusu yönetir.
+CREATE TABLE IF NOT EXISTS talk_groups (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), name text NOT NULL, owner_id uuid REFERENCES users ON DELETE SET NULL, created_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE IF NOT EXISTS talk_group_members (group_id uuid NOT NULL REFERENCES talk_groups ON DELETE CASCADE, user_id uuid NOT NULL REFERENCES users ON DELETE CASCADE, read_id bigint NOT NULL DEFAULT 0, joined_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (group_id, user_id));
+CREATE INDEX IF NOT EXISTS talk_group_members_user ON talk_group_members (user_id);
+CREATE TABLE IF NOT EXISTS talk_group_messages (id bigserial PRIMARY KEY, group_id uuid NOT NULL REFERENCES talk_groups ON DELETE CASCADE, user_id uuid REFERENCES users ON DELETE SET NULL, body text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(), reply_to bigint, edited_at timestamptz, deleted_at timestamptz);
+CREATE INDEX IF NOT EXISTS talk_group_messages_group ON talk_group_messages (group_id, id);
+-- Ek dosya (resim, ses, sesli mesaj, belge) ve iletme işareti: üç mesaj tablosunda aynı sütunlar.
+DO $$ DECLARE t text; BEGIN FOREACH t IN ARRAY ARRAY['direct_messages','team_messages','talk_group_messages'] LOOP
+  EXECUTE format('ALTER TABLE %I ADD COLUMN IF NOT EXISTS file_id uuid, ADD COLUMN IF NOT EXISTS file_name text, ADD COLUMN IF NOT EXISTS file_mime text, ADD COLUMN IF NOT EXISTS file_size bigint, '
+    'ADD COLUMN IF NOT EXISTS file_kind text, ADD COLUMN IF NOT EXISTS file_secs real, ADD COLUMN IF NOT EXISTS file_w int, ADD COLUMN IF NOT EXISTS file_h int, ADD COLUMN IF NOT EXISTS forwarded boolean NOT NULL DEFAULT false', t);
+END LOOP; END $$;
+CREATE TABLE IF NOT EXISTS talk_stars (kind text NOT NULL, msg_id bigint NOT NULL, user_id uuid NOT NULL REFERENCES users ON DELETE CASCADE, created_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (kind, msg_id, user_id));
+-- Tarayıcı kapalıyken bildirim: abonelikler ve sunucunun imza anahtarı (yalnızca burada durur).
+CREATE TABLE IF NOT EXISTS talk_push_subs (endpoint text PRIMARY KEY, user_id uuid NOT NULL REFERENCES users ON DELETE CASCADE, p256dh text NOT NULL, auth text NOT NULL, created_at timestamptz NOT NULL DEFAULT now());
+CREATE INDEX IF NOT EXISTS talk_push_subs_user ON talk_push_subs (user_id);
+CREATE TABLE IF NOT EXISTS talk_vapid (one boolean PRIMARY KEY DEFAULT true CHECK (one), private_key text NOT NULL, public_key text NOT NULL);
+-- Mesajlaşma gizliliği: hide_online, no_read, no_delivered, dnd
+ALTER TABLE users ADD COLUMN IF NOT EXISTS talk_prefs jsonb NOT NULL DEFAULT '{}';

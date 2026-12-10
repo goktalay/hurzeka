@@ -45,6 +45,10 @@ export async function download(path: string, name: string) {
 }
 /** Sunucu yanıt vermese bile ekranı kapatır; tam sayfa geçişi bellekteki sohbetleri de temizler. Diğer sekmeler de çıkar. */
 export async function logout() {
+  try { // bu tarayıcıya artık bu üyenin mesaj bildirimi gelmesin
+    const sub = await (await navigator.serviceWorker?.getRegistration("/"))?.pushManager.getSubscription();
+    if (sub) { await fetch("/api/talk/push/off", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ endpoint: sub.endpoint }), signal: AbortSignal.timeout(3000) }); await sub.unsubscribe(); }
+  } catch { /* bildirim yok ya da kapatılamadı */ }
   try { await fetch("/api/logout", { method: "POST", signal: AbortSignal.timeout(5000) }); } catch { /* aşağıda oturum yeniden denetlenir */ }
   try { localStorage.setItem("hz-logout", String(Date.now())); } catch { /* depolama kapalı */ }
   location.replace("/");
