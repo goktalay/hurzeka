@@ -7,11 +7,11 @@ import Composer from "./ComposerTools";
 import FileDialog from "./FileDialog";
 import Drawer, { type Tab } from "./Drawer";
 import SettingsDialog, { type Section } from "./SettingsDialog";
-import { Offline, Panel as CodePanel, remoteTexts, useCode, View as CodeView, type Usage } from "./Remote";
+import { Offline, Panel as CodePanel, remoteTexts, UpdateNote, useCode, View as CodeView, type Usage } from "./Remote";
 import { Segments } from "./UserMenu";
 import { Thinking } from "./Thinking";
 import UserMenu from "./UserMenu";
-import { api, chat, codeOf, download, follow, logout, lost, OFFICE, type ChatEvent, type Conf, type Queued, type FileInfo, type Msg, type Source, upload } from "./api";
+import { api, chat, codeOf, download, follow, logout, lost, MEDIA_BLOCK, OFFICE, type ChatEvent, type Conf, type Queued, type FileInfo, type Msg, type Source, upload } from "./api";
 import { usePrefs, type Key } from "./i18n";
 import { Logo, useSession } from "./main";
 import Logo3D from "./Logo3D";
@@ -54,13 +54,31 @@ function OfficeCard({ name, body, closed, live, id, n }: { name: string; body: s
   return <div className="office"><div><strong>{name}</strong>{closed && id ? <button className="btn" disabled={busy} onClick={get}>{t(busy ? "building" : "download")}</button> : <span className="small">{t(live || closed ? "preparing" : "unfinished")}</span>}</div>
     {error && <p className="error" role="alert">{err(error)}</p>}<details><summary>{t("preview")}</summary>{/\.(docx|pptx|xlsx|pdf)$/i.test(name) ? <Answer text={body} /> : <pre className="raw">{body}</pre>}</details></div>;
 }
-/** Yanıttaki dosya bloklarını indirilebilir kartlara çevirir. */
+/** Medya stüdyosunun sonucu: görsel, video ya da ses sohbette görünür ve indirilir. Uzun işler hazır olana kadar yeniden sorulur. */
+function MediaCard({ name, body, closed, live, id, n }: { name: string; body: string; closed: boolean; live: boolean; id?: number; n: number }) {
+  const { t, err } = usePrefs(); const [state, setState] = useState("wait");
+  const url = `/api/messages/${id}/media/${n}`, kind = /\.(mp4|webm)$/i.test(name) ? "video" : /\.(mp3|wav|ogg|m4a)$/i.test(name) ? "audio" : "image";
+  useEffect(() => {
+    if (!closed || !id) return; let on = true, timer = 0; setState("wait");
+    const ask = () => api(`/messages/${id}/media/${n}?check=1`).then(() => on && setState("ok"), e => { if (!on) return; const c = codeOf(e); if (c === "media_wait") timer = window.setTimeout(ask, 2500); else setState(c); });
+    ask(); return () => { on = false; clearTimeout(timer); };
+  }, [closed, id, n]);
+  return <div className="office media"><div><strong>{name}</strong>{state === "ok" ? <a className="btn" href={url + "?dl=1"} download={name}>{t("download")}</a> : state === "wait" && <span className="small" role="status">{t(closed && id ? "mediaBuilding" : live || closed ? "preparing" : "unfinished")}</span>}</div>
+    {state === "ok" && (kind === "image" ? <a className="shot" href={url} target="_blank" rel="noreferrer"><img src={url} alt={name} /></a> : kind === "video" ? <video controls playsInline preload="metadata" src={url} /> : <audio controls preload="metadata" src={url} />)}
+    {state !== "ok" && state !== "wait" && <p className="error" role="alert">{err(state)}</p>}<details><summary>{t("mediaSteps")}</summary><pre className="raw">{body}</pre></details></div>;
+}
+
+/** Yanıttaki dosya ve medya bloklarını karta çevirir. Her türün sırası sunucudaki sırayla aynıdır. */
 function Reply({ m, live, arc }: { m: Msg; live: boolean; arc?: FileInfo }) {
-  const out = []; let at = 0, n = 0, whole = 0;
-  for (const f of m.content.matchAll(OFFICE)) {
+  const out = []; let at = 0, n = 0, k = 0, whole = 0;
+  const blocks = [...[...m.content.matchAll(OFFICE)].map(f => ({ f, media: false })), ...[...m.content.matchAll(MEDIA_BLOCK)].map(f => ({ f, media: true }))].sort((a, b) => a.f.index - b.f.index);
+  for (const { f, media } of blocks) {
+    if (f.index < at) continue;
     const before = m.content.slice(at, f.index).trim(); if (before) out.push(<Answer key={"t" + at} text={before} sources={m.sources} />);
-    const closed = /\n:::[ \t]*$/.test(f[0]); if (closed) whole++;
-    out.push(<OfficeCard key={"f" + n} name={f[1].trim()} body={f[2]} closed={closed} live={live} id={m.id} n={n} />); n++; at = f.index + f[0].length;
+    const closed = /\n:::[ \t]*$/.test(f[0]); if (closed && !media) whole++;
+    if (media) { out.push(<MediaCard key={"m" + k} name={f[1].trim()} body={f[2]} closed={closed} live={live} id={m.id} n={k} />); k++; }
+    else { out.push(<OfficeCard key={"f" + n} name={f[1].trim()} body={f[2]} closed={closed} live={live} id={m.id} n={n} />); n++; }
+    at = f.index + f[0].length;
   }
   const rest = m.content.slice(at).trim(); if (rest) out.push(<Answer key={"t" + at} text={rest} sources={m.sources} />);
   return <>{out}{!live && m.id && (whole > 1 || (!!whole && arc)) && <Zip id={m.id} arc={arc} />}</>;
@@ -331,7 +349,7 @@ export default function ChatPage() {
       <div className="side-top"><Logo /><button className="icon-btn" onClick={() => { if (side) setSide(false); else { setWide(false); keep("hz-side", "0"); } }} aria-label={t("hideSide")} title={t("hideSide")}><Icon d="M4 5h16v14H4zM9.5 5v14M16 9.5 13.5 12l2.5 2.5" /></button></div>
       {canCode && <div className="side-tabs"><Segments<"chat" | "code"> label={t("sideTabs")} value={sideTab} options={[["chat", t("tabChats")], ["code", "Code"]]} onChange={setSideTab} /></div>}
       {sideTab === "code" ? <>
-        <div className="convs">{starting && <p className="notice code-pick">{t("codePick")}</p>}{hosts.map(h => <p key={h.id} className="small code-host"><span className="live-dot still" />{t("codeHost").replace("{n}", h.name)}</p>)}{!codes ? null : !codes.length ? <p className="small">{t("codeNone")}</p> : <section><h2>{t("codeOpen")}</h2>{codes.map(s => <div key={s.id} className={"conv code" + (s.id === sid ? " on" : "")}><button onClick={() => open("/code/" + s.id)} aria-current={s.id === sid}>{s.online === false ? <Offline label={ct.offline} /> : s.busy && <span className="live-dot" role="img" aria-label={t("answering")} title={t("answering")} />}<span className="code-title">{codeName(s)}</span><small>{s.name} · {s.cwd}</small></button></div>)}</section>}</div>
+        <div className="convs">{starting && <p className="notice code-pick">{t("codePick")}</p>}{hosts.map(h => <p key={h.id} className="small code-host"><span className="live-dot still" />{t("codeHost").replace("{n}", h.name)}<UpdateNote h={h} /></p>)}{!codes ? null : !codes.length ? <p className="small">{t("codeNone")}</p> : <section><h2>{t("codeOpen")}</h2>{codes.map(s => <div key={s.id} className={"conv code" + (s.id === sid ? " on" : "")}><button onClick={() => open("/code/" + s.id)} aria-current={s.id === sid}>{s.online === false ? <Offline label={ct.offline} /> : s.busy && <span className="live-dot" role="img" aria-label={t("answering")} title={t("answering")} />}<span className="code-title">{codeName(s)}</span><small>{s.shared ? s.shared.by + " · " + s.shared.team : s.name + " · " + s.cwd}</small></button></div>)}</section>}</div>
       </> : <>
       {!!convs.length && <div className="find"><Icon d="M11 5a6 6 0 1 0 0 12 6 6 0 0 0 0-12M15.5 15.5 20 20" /><input type="search" value={find} onChange={e => setFind(e.target.value)} placeholder={t("findChat")} aria-label={t("findChat")} /></div>}
       <div className="convs">{!convs.length ? <p className="small">{t("noChats")}</p> : hits ? (!hits.length ? <p className="small">{t("noMatch")}</p> : <ul className="hits" aria-live="polite">{hits.map(h => <li key={h.id + h.message}><button onClick={() => open(`/sohbet/${h.id}${h.message ? "?m=" + h.message : ""}`)}><strong>{h.title}</strong><small>{h.match ? <>{h.before}<mark>{h.match}</mark>{h.after}</> : h.file ?? new Date(h.at).toLocaleDateString(lang, { dateStyle: "medium" })}</small></button></li>)}</ul>) : grouped(convs).map(([k, g]) => <section key={k}><h2>{t(k)}</h2>{g.map(c => <div key={c.id} className={"conv" + (c.id === id ? " on" : "")}><button onClick={() => open("/sohbet/" + c.id)} aria-current={c.id === id}>{c.live && <span className="live-dot" role="img" aria-label={t("answering")} title={t("answering")} />}{c.title}</button><button className="del" onClick={() => remove(c)} aria-label={t("deleteChat") + ": " + c.title}><Icon d="M5 7h14M10 7V4.5h4V7M7 7l.8 12.5h8.4L17 7" /></button></div>)}</section>)}</div>
@@ -383,6 +401,6 @@ export default function ChatPage() {
     {panel && !sid && <><div className="shade-r" onClick={() => showPanel(false)} /><Drawer msgs={msgs} busy={busy} conf={conf} others={convs.filter(c => c.id !== id)} context={context} isNew={!id} saved={saved} tab={tab} setTab={setTab} onConf={changeConf} onFlush={() => void flush()} onJump={jump} onClose={() => showPanel(false)} onDelete={() => current && void remove(current)} /></>}
     {user && !user.consent && !ayar && <Consent onAccount={() => settings("hesap")} onYes={() => api("/account/consent", "POST").then(() => setUser({ ...user, consent: true }), problem)} />}
     {opened && <FileDialog key={opened.id} f={opened} onAttach={(n, e) => attach(opened, n, e)} onClose={() => setOpened(null)} />}
-    {ayar && <SettingsDialog section={["genel", "kullanim", "guvenlik", "hesap"].includes(ayar) ? ayar : "genel"} onSection={settings} onClose={() => settings(null)} />}
+    {ayar && <SettingsDialog section={["genel", "kullanim", "uygulamalar", "guvenlik", "hesap"].includes(ayar) ? ayar : "genel"} onSection={settings} onClose={() => settings(null)} />}
   </div>;
 }

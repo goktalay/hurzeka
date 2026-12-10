@@ -18,4 +18,16 @@ func notify(text string) { fmt.Fprintln(os.Stderr, text) }
 
 func logTo(string) {}
 
-func openWindow(url string) { plainWindow(url, os.Getenv("HURZEKA_NO_WINDOW") == "") }
+func openWindow(next func() string) { plainWindow(next(), os.Getenv("HURZEKA_NO_WINDOW") == "") }
+
+func showWindow() {}
+
+func hint(text string) { fmt.Fprintln(os.Stderr, text) }
+
+func autostartGet() (bool, bool) { return false, false }
+
+func autostartSet(bool) error { return nil }
+
+func askYesNo(string) bool { return false }
+
+func runInstaller(string, []string) (bool, error) { return false, nil }

@@ -14,6 +14,8 @@ import Legal from "./Legal";
 const ChatPage = lazy(() => import("./ChatPage"));
 const AdminPage = lazy(() => import("./AdminPage"));
 const CodePage = lazy(() => import("./CodePage"));
+const Market = lazy(() => import("./Market"));
+const Team = lazy(() => import("./Team"));
 
 type Session = { user: User | null | undefined; setUser(u: User | null): void };
 const Ctx = createContext<Session>(null!);
@@ -61,6 +63,8 @@ function App() {
     <Route path="/parola-yenile" element={<Reset />} />
     <Route path="/sohbet/:id?" element={<Guarded><ChatPage /></Guarded>} />
     <Route path="/code" element={<Guarded><CodePage /></Guarded>} />
+    <Route path="/market" element={<Guarded><Market /></Guarded>} />
+    <Route path="/ekip" element={<Guarded><Team /></Guarded>} />
     <Route path="/code/:sid" element={<Guarded><ChatPage /></Guarded>} />
     <Route path="/ayarlar" element={<Navigate to="/sohbet?ayar=genel" replace />} />
     <Route path="/yonetim/*" element={<Guarded><AdminPage /></Guarded>} />

@@ -26,6 +26,7 @@ class Settings(BaseSettings):
     max_media_mb: int = 95        # Cloudflare istek sınırı 100 MB
     max_media_minutes: int = 120
     face_dir: Path = Path("/nvme0n1-disk/hurzeka/models/face")
+    matte_dir: Path = Path("/nvme0n1-disk/hurzeka/models/matte")  # arka plan kaldırma modeli (isnet.onnx)
     free_features: list[str] = ["think", "documents", "images", "office", "voice", "media", "faces", "archive", "model", "search", "code"]  # paketsiz üyeler
     # Aşağıdaki üçü ve kullanım sınırları yönetim panelinden değişir (settings tablosu bunların önüne geçer).
     registration_open: bool = True

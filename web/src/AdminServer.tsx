@@ -25,10 +25,33 @@ export function Server() {
     </div><div className={"savebar" + (dirty ? " on" : "")}><button className="btn primary" disabled={busy || !dirty}>{a.save}</button><span role="status">{saved ? a.saved : dirty ? a.unsaved : ""}</span></div></form>
     <div className="boxes"><Box title={a.services}><ul className="services">{data.services.map(s => { const backup = s.name === "hurzeka-backup", good = backup ? s.ok && !!s.ran : s.state === "active", mid = s.state === "activating" || (backup && s.ok && !s.ran);
       return <li key={s.name}><i className={good ? "good" : mid ? "mid" : "bad"} aria-hidden="true" /><span><strong>{a[NAMES[s.name]]}</strong><small>{backup ? (!s.ok ? a.backupBad : s.ran ? a.lastBackup.replace("{d}", when(s.ran)) : a.backupNone) : [good ? a.up : mid ? a.starting : a.down, good && s.since && a.since.replace("{d}", when(s.since))].filter(Boolean).join(", ")}</small></span>{!backup && s.mem !== null && <span>{bytes(s.mem)}</span>}</li>; })}</ul></Box>
+      <AppsEditor />
       <Box title={a.hardware}><Pairs rows={[[a.model, data.model], [a.context, num(data.context) + " token"], [a.database, bytes(data.database)]]} />{data.disks.map(d => <Meter key={d.name} label={any("d_" + d.name)} value={d.used / d.total} text={`${bytes(d.used)} / ${bytes(d.total)}`} />)}</Box></div></>}</>;
 }
 
 type Proc = { pid: number; name: string; user: string; cpu: number; mem: number; threads: number; since: number; unit: string };
+const APPS_SAMPLE = `[
+  {
+    "id": "ornek",
+    "name": "Örnek Uygulama",
+    "tr": "Kısa Türkçe açıklama",
+    "en": "Short English description",
+    "version": "1.0.0",
+    "site": "https://ornek.com",
+    "windows": { "url": "https://ornek.com/indir/kurulum.exe", "sha256": "64 haneli sha256 özeti", "args": [] },
+    "linux": null
+  }
+]`;
+/** Ayarlar > Uygulamalar'da görünen "Diğer uygulamalar" listesi. İndirme adresi https olmalı, özet dosyanın SHA-256 özetidir. */
+export function AppsEditor() {
+  const { lang } = useAdmin(), [text, setText] = useState<string>(), [note, setNote] = useState("");
+  const T = lang === "tr" ? { title: "Diğer uygulamalar", lead: "Üyelerin Ayarlar > Uygulamalar bölümünde gördüğü liste (JSON). Her uygulama için ad, açıklama, sürüm ve sistem başına indirme adresi ile SHA-256 özeti verilir; masaüstü uygulaması dosyayı bu özetle doğrulamadan kurmaz.", save: "Kaydet", saved: "Kaydedildi.", bad: "Liste kaydedilemedi: biçim hatalı.", sample: "Örnek" }
+    : { title: "Other apps", lead: "The list members see under Settings > Apps (JSON). Each app has a name, description, version and, per system, a download URL with its SHA-256 checksum; the desktop app refuses to install a file that does not match.", save: "Save", saved: "Saved.", bad: "The list could not be saved: invalid format.", sample: "Example" };
+  useEffect(() => { api<{ apps: unknown[] }>("/admin/apps").then(r => setText(JSON.stringify(r.apps, null, 2)), () => setText("[]")); }, []);
+  async function save() { setNote(""); try { await api("/admin/apps", "POST", { apps: JSON.parse(text ?? "[]") }); setNote(T.saved); } catch { setNote(T.bad); } }
+  return <Box title={T.title}><p className="small">{T.lead}</p>{text !== undefined && <div className="stack"><textarea rows={10} spellCheck={false} value={text} onChange={e => setText(e.target.value)} aria-label={T.title} style={{ fontFamily: "ui-monospace,Menlo,Consolas,monospace", fontSize: ".88rem" }} />
+    <details><summary>{T.sample}</summary><pre>{APPS_SAMPLE}</pre></details><div className="row"><span role="status" className="small">{note}</span><button type="button" className="btn primary" onClick={save}>{T.save}</button></div></div>}</Box>;
+}
 type Procs = { cores: number[]; load: number[]; uptime: number; count: number; ram_used: number; ram_total: number; swap_used: number; swap_total: number; disk_read: number; disk_write: number; net_in: number; net_out: number; processes: Proc[] };
 type Sort = "cpu" | "mem" | "threads" | "pid" | "name";
 export function Processes() {

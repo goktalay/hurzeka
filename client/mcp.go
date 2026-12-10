@@ -632,6 +632,31 @@ func mcpCommand(args []string) {
 		delete(f.Servers, args[1])
 		save()
 		fmt.Printf(msg("mcpRemoved")+"\n", args[1])
+	case len(args) >= 1 && (args[0] == "test" || args[0] == "dene"):
+		// Tanımlı sunuculara bağlanıp araç sayısını yazar; ad verilirse yalnızca o sunucu denenir.
+		names := []string{}
+		for k := range f.Servers {
+			if len(args) < 2 || args[1] == k {
+				names = append(names, k)
+			}
+		}
+		sort.Strings(names)
+		root, _ := os.Getwd()
+		bad := 0
+		for _, k := range names {
+			srv := &mcpServer{name: k, conf: f.Servers[k], waiting: map[int]chan rpcReply{}, dead: make(chan struct{})}
+			tools, err := srv.connect(root)
+			srv.close()
+			if err != nil {
+				bad++
+				fmt.Printf(msg("mcpFail")+"\n", k, err)
+			} else {
+				fmt.Printf(msg("mcpOK")+"\n", k, len(tools))
+			}
+		}
+		if bad > 0 {
+			os.Exit(1)
+		}
 	case len(args) == 0 || args[0] == "list" || args[0] == "liste":
 		names := []string{}
 		for k := range f.Servers {

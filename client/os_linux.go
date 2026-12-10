@@ -35,6 +35,7 @@ var (
 	gtkWindowSetParent   func(w, parent uintptr)
 	gtkWindowSetModal    func(w uintptr, on int32)
 	gtkWindowPresent     func(w uintptr)
+	gtkWindowIconify     func(w uintptr)
 	gtkContainerAdd      func(c, w uintptr)
 	gtkContainerBorder   func(c uintptr, width uint32)
 	gtkWidgetShowAll     func(w uintptr)
@@ -59,6 +60,7 @@ var (
 
 	wkViewNew        func() uintptr
 	wkLoadURI        func(v uintptr, uri string)
+	wkLoadHTML       func(v uintptr, html string, base uintptr)
 	wkGetSettings    func(v uintptr) uintptr
 	wkClipboard      func(s uintptr, on int32)
 	wkContextDefault func() uintptr
@@ -147,7 +149,7 @@ func loadGtk() (err error) {
 		{&gtkDialogContent, gtk, "gtk_dialog_get_content_area"}, {&gtkDialogRun, gtk, "gtk_dialog_run"},
 		{&gtkLabelNew, gtk, "gtk_label_new"}, {&gtkLabelSetWrap, gtk, "gtk_label_set_line_wrap"}, {&gtkLabelSetWidth, gtk, "gtk_label_set_max_width_chars"},
 		{&gtkChooserNew, gtk, "gtk_file_chooser_native_new"}, {&gtkNativeRun, gtk, "gtk_native_dialog_run"}, {&gtkChooserFilename, gtk, "gtk_file_chooser_get_filename"},
-		{&wkViewNew, wk, "webkit_web_view_new"}, {&wkLoadURI, wk, "webkit_web_view_load_uri"}, {&wkGetSettings, wk, "webkit_web_view_get_settings"},
+		{&wkViewNew, wk, "webkit_web_view_new"}, {&wkLoadURI, wk, "webkit_web_view_load_uri"}, {&wkLoadHTML, wk, "webkit_web_view_load_html"}, {&gtkWindowIconify, gtk, "gtk_window_iconify"}, {&wkGetSettings, wk, "webkit_web_view_get_settings"},
 		{&wkClipboard, wk, "webkit_settings_set_javascript_can_access_clipboard"},
 		{&wkContextDefault, wk, "webkit_web_context_get_default"}, {&wkCookieManager, wk, "webkit_web_context_get_cookie_manager"},
 		{&wkCookieStorage, wk, "webkit_cookie_manager_set_persistent_storage"},
@@ -189,15 +191,18 @@ func ours(uri string) bool {
 }
 
 // Siteyi uygulamanın kendi penceresinde açar ve pencere kapanana kadar bekler.
-func openWindow(url string) {
+func openWindow(next func() string) {
 	if os.Getenv("HURZEKA_NO_WINDOW") != "" {
-		plainWindow(url, false)
+		plainWindow(next(), false)
 		return
 	}
-	if os.Getenv("DISPLAY") != "" || os.Getenv("WAYLAND_DISPLAY") != "" {
-		if nativeWindow(url) || browserWindow(url) {
-			return
-		}
+	display := os.Getenv("DISPLAY") != "" || os.Getenv("WAYLAND_DISPLAY") != ""
+	if display && nativeWindow(next) {
+		return
+	}
+	url := next()
+	if display && browserWindow(url) {
+		return
 	}
 	openBrowser(url)
 	if gui != "" && toolDialog(msg("appFallback")) {
@@ -206,7 +211,7 @@ func openWindow(url string) {
 	plainWindow(url, false)
 }
 
-func nativeWindow(url string) bool {
+func nativeWindow(next func() string) bool {
 	runtime.LockOSThread() // pencere ve ileti döngüsü aynı iş parçacığında kalır
 	if err := loadGtk(); err != nil {
 		fmt.Fprintln(os.Stderr, "WebKitGTK yüklenemedi:", err)
@@ -281,8 +286,27 @@ func nativeWindow(url string) bool {
 		return 1
 	}), 0, 0, 0)
 
-	wkLoadURI(view, url)
+	// Açılış ekranı hemen görünür; adres hazır olunca (en az splashMin sonra) siteye geçilir.
+	wkLoadHTML(view, splashHTML(), 0)
 	gtkWidgetShowAll(win)
+	if startHidden {
+		gtkWindowIconify(win) // bilgisayarla birlikte başladı: simge durumunda bekler
+	}
+	began := time.Now()
+	go func() {
+		url := next()
+		if d := splashMin - time.Since(began); d > 0 {
+			time.Sleep(d)
+		}
+		for !gtkUp.Load() {
+			time.Sleep(20 * time.Millisecond)
+		}
+		onMain(func() {
+			if mainView != 0 {
+				wkLoadURI(mainView, url)
+			}
+		})
+	}()
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
 	go func() {
@@ -365,6 +389,105 @@ func notify(text string) {
 	if gui != "" {
 		toolDialog(text)
 	}
+}
+
+// Araya girmeyen bildirim: masaüstünün bildirim balonu.
+func hint(text string) {
+	fmt.Fprintln(os.Stderr, text)
+	_ = exec.Command("notify-send", "-a", "Hürzeka Code", "Hürzeka Code", text).Start()
+}
+
+// Başka bir açılış denemesinde (kısayola yeniden tıklandı) pencere öne gelir.
+func showWindow() {
+	if gtkUp.Load() {
+		onMain(func() {
+			if mainWin != 0 {
+				gtkWindowPresent(mainWin)
+			}
+		})
+	}
+}
+
+// Oturum açılışında başlatma: masaüstü ortamlarının ortak "autostart" klasörüne kısayol yazılır.
+func autostartFile() string {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(dir, "autostart", "hurzeka-code.desktop")
+}
+
+func autostartGet() (bool, bool) {
+	p := autostartFile()
+	if p == "" || gui == "" {
+		return false, false
+	}
+	_, err := os.Stat(p)
+	return err == nil, true
+}
+
+func autostartSet(on bool) error {
+	p := autostartFile()
+	if p == "" {
+		return os.ErrNotExist
+	}
+	if !on {
+		if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		return nil
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		return err
+	}
+	text := "[Desktop Entry]\nType=Application\nName=Hürzeka Code\nExec=env HURZEKA_GUI=1 \"" + exe + "\" app --tray\nIcon=hurzeka-code\nX-GNOME-Autostart-enabled=true\n"
+	return os.WriteFile(p, []byte(text), 0o644)
+}
+
+// Evet/hayır sorusu: pencere açıksa onun üstünde, değilse zenity ya da kdialog ile. Sorulamazsa hayır sayılır.
+func askYesNo(text string) bool {
+	if gtkUp.Load() {
+		yes := false
+		onMain(func() {
+			d := gtkDialogNew()
+			gtkWindowSetTitle(d, "Hürzeka Code")
+			if mainWin != 0 {
+				gtkWindowSetParent(d, mainWin)
+			}
+			gtkWindowSetModal(d, 1)
+			l := gtkLabelNew(text)
+			gtkLabelSetWrap(l, 1)
+			gtkLabelSetWidth(l, 60)
+			box := gtkDialogContent(d)
+			gtkContainerBorder(box, 16)
+			gtkContainerAdd(box, l)
+			gtkDialogAddButton(d, msg("no"), -9)
+			gtkDialogAddButton(d, msg("yes"), -8)
+			gtkWidgetShowAll(d)
+			yes = gtkDialogRun(d) == -8
+			gtkWidgetDestroy(d)
+		})
+		return yes
+	}
+	for _, c := range [][]string{{"zenity", "--question", "--no-wrap", "--title=Hürzeka Code", "--text=" + text}, {"kdialog", "--title", "Hürzeka Code", "--yesno", text}} {
+		if _, err := exec.LookPath(c[0]); err == nil {
+			return exec.Command(c[0], c[1:]...).Run() == nil
+		}
+	}
+	return false
+}
+
+// İndirilen dosya çalıştırılabilir bir kurulumsa (AppImage, .run, .sh) başlatılır; paket dosyaları (.deb, .rpm) yalnızca indirilmiş kalır.
+func runInstaller(p string, args []string) (bool, error) {
+	switch strings.ToLower(filepath.Ext(p)) {
+	case ".appimage", ".run", ".sh":
+		return true, exec.Command(p, args...).Start()
+	}
+	return false, nil
 }
 
 // zenity ya da kdialog ile ileti penceresi; gösterilebildiyse true.

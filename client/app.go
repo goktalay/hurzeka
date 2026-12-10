@@ -1,15 +1,162 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
+	"net/http"
 	"os"
+	"os/exec"
+	"path"
 	"path/filepath"
+	"regexp"
 	"runtime/debug"
+	"sort"
+	"strings"
 	"sync"
 	"time"
 )
+
+// Bilgisayarla birlikte başlayınca pencere gizli açılır (Windows'ta bildirim alanında, Linux'ta simge durumunda).
+var startHidden bool
+
+// Siteden uygulamaya gelen istek.
+type hostItem struct {
+	Type      string   `json:"type"`
+	Sid       string   `json:"sid"`
+	Cwd       string   `json:"cwd"`
+	Autostart *bool    `json:"autostart"`
+	Name      string   `json:"name"`
+	Remove    bool     `json:"remove"`
+	Conf      *mcpConf `json:"conf"`
+	URL       string   `json:"url"`
+	Sha256    string   `json:"sha256"`
+	Args      []string `json:"args"`
+}
+
+// Her projede geçerli MCP dosyasındaki sunucu adları: sitedeki market hangilerinin kurulu olduğunu bundan bilir.
+func mcpNames() []string {
+	f, _ := readMCP(mcpGlobalPath())
+	names := []string{}
+	for k := range f.Servers {
+		names = append(names, k)
+	}
+	sort.Strings(names)
+	if len(names) > 200 {
+		names = names[:200]
+	}
+	return names
+}
+
+// Marketteki sunucuların çoğu npx (Node.js) ya da uvx (uv) ile çalışır: hangisi kuruluysa bildirilir.
+func runners() []string {
+	out := []string{}
+	for _, n := range []string{"npx", "uvx"} {
+		if _, err := exec.LookPath(n); err == nil {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+var mcpFileMu sync.Mutex
+
+// Marketten gelen sunucu tanımını her projede geçerli MCP dosyasına yazar ya da oradan siler.
+// Tanım sunucudaki katalogdan gelir; yeni açılan oturumlar bu sunucuya bağlanır.
+func mcpInstall(it hostItem) {
+	name := mcpClean.ReplaceAllString(it.Name, "_")
+	if name == "" || (!it.Remove && it.Conf == nil) {
+		return
+	}
+	mcpFileMu.Lock()
+	defer mcpFileMu.Unlock()
+	p := mcpGlobalPath()
+	f, _ := readMCP(p)
+	if f.Servers == nil {
+		f.Servers = map[string]mcpConf{}
+	}
+	if it.Remove {
+		delete(f.Servers, name)
+	} else {
+		f.Servers[name] = *it.Conf
+	}
+	b, _ := json.MarshalIndent(f, "", "  ")
+	_ = os.MkdirAll(filepath.Dir(p), 0o700)
+	if err := os.WriteFile(p, append(b, '\n'), 0o600); err != nil {
+		fmt.Fprintln(os.Stderr, "mcp.json yazılamadı:", err)
+	}
+}
+
+var safeName = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
+
+// "Diğer uygulamalar": dosyayı indirir, yayımlanan SHA-256 özetiyle doğrular ve kurulumunu başlatır.
+// Kullanıcı bu bilgisayarda onay vermeden hiçbir şey indirilmez.
+func appInstall(it hostItem) {
+	if !strings.HasPrefix(it.URL, "https://") || len(it.Sha256) != 64 {
+		return
+	}
+	if !askYesNo(fmt.Sprintf(msg("appAsk"), it.Name, it.URL)) {
+		return
+	}
+	file := safeName.ReplaceAllString(path.Base(strings.SplitN(it.URL, "?", 2)[0]), "_")
+	if file == "" || file == "." || file == "_" {
+		file = "kurulum"
+	}
+	dir := filepath.Join(filepath.Dir(configPath()), "indirilen")
+	_ = os.MkdirAll(dir, 0o700)
+	target := filepath.Join(dir, file)
+	err := func() error {
+		c := &http.Client{Timeout: 30 * time.Minute}
+		r, err := c.Get(it.URL)
+		if err != nil {
+			return err
+		}
+		defer r.Body.Close()
+		if r.StatusCode != 200 {
+			return fmt.Errorf("HTTP %d", r.StatusCode)
+		}
+		out, err := os.OpenFile(target+".indirilen", os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o700)
+		if err != nil {
+			return err
+		}
+		sum := sha256.New()
+		_, err = io.Copy(io.MultiWriter(out, sum), io.LimitReader(r.Body, 4<<30))
+		if e := out.Close(); err == nil {
+			err = e
+		}
+		if err != nil {
+			return err
+		}
+		if hex.EncodeToString(sum.Sum(nil)) != strings.ToLower(it.Sha256) {
+			_ = os.Remove(target + ".indirilen")
+			return errBadSum
+		}
+		return os.Rename(target+".indirilen", target)
+	}()
+	if err == errBadSum {
+		notify(fmt.Sprintf(msg("appBad"), it.Name))
+		return
+	}
+	if err != nil {
+		notify(fmt.Sprintf(msg("appFail"), it.Name, err))
+		return
+	}
+	started, err := runInstaller(target, it.Args)
+	switch {
+	case err != nil:
+		notify(fmt.Sprintf(msg("appFail"), it.Name, err))
+	case started:
+		fmt.Println("kurulum başlatıldı:", target)
+	default:
+		notify(fmt.Sprintf(msg("appSaved"), it.Name, target))
+	}
+}
+
+var errBadSum = errors.New("sha256")
 
 // Derlemede -X main.gui=1 verilirse program konsolsuz, pencereli uygulama olarak çalışır.
 var gui string
@@ -30,21 +177,64 @@ func runApp() {
 	fmt.Println("Hürzeka Code", version, time.Now().Format(time.RFC3339))
 	// Aynı anda tek uygulama: ikincisi yalnızca uyarır.
 	lock, err := net.Listen("tcp", "127.0.0.1:47613")
+	for i := 0; err != nil && i < 50 && len(os.Args) > 1 && os.Args[len(os.Args)-1] == "--updated"; i++ {
+		time.Sleep(200 * time.Millisecond) // güncellemeden sonra: eski kopyanın kapanması beklenir
+		lock, err = net.Listen("tcp", "127.0.0.1:47613")
+	}
 	if err != nil {
-		notify(msg("appRunning"))
+		// Uygulama zaten açık: penceresi öne getirilir (bildirim alanına gizlenmiş olabilir).
+		if c, err := net.DialTimeout("tcp", "127.0.0.1:47613", 2*time.Second); err == nil {
+			_, _ = c.Write([]byte("show\n"))
+			_ = c.Close()
+		} else {
+			notify(msg("appRunning"))
+		}
 		return
 	}
 	defer lock.Close()
+	go func() {
+		for {
+			c, err := lock.Accept()
+			if err != nil {
+				return
+			}
+			_ = c.Close()
+			showWindow()
+		}
+	}()
+	for _, a := range os.Args[1:] {
+		if a == "--tray" { // bilgisayarla birlikte başladı: pencere gizli açılır
+			startHidden = true
+		}
+	}
 	h := &host{cfg: loadConfig(), live: map[string]*session{}}
-	url := serverURL() + "/sohbet#code"
-	if h.cfg.Token == "" {
+	theHost = h
+	go watchUpdates()
+	// Pencere önce açılış ekranını gösterir; bu sırada gidilecek adres belirlenir.
+	openWindow(func() string {
+		if h.cfg.Token != "" {
+			// Kayıtlı bağlantı: pencere tek kullanımlık biletle açılır, site yeniden giriş istemez.
+			var out struct {
+				URL string `json:"url"`
+			}
+			st, _, err := post("/api/code/agent/window", h.cfg.Token, map[string]string{}, &out)
+			if st == 401 || st == 403 { // bağlantı siteden kaldırılmış: yeniden bağlanılır
+				_ = os.Remove(configPath())
+				h.cfg = config{Server: serverURL()}
+			} else {
+				go h.poll()
+				if err != nil || st != 200 || out.URL == "" {
+					return serverURL() + "/sohbet#code"
+				}
+				return serverURL() + out.URL
+			}
+		}
 		// İlk açılış: bağlanma onayı uygulamanın kendi penceresinde verilir; üye orada siteye de girmiş olur.
 		d, err := deviceStart()
 		if err != nil {
 			notify(err.Error())
-			return
+			os.Exit(1)
 		}
-		url = d.URL
 		go func() {
 			c, err := deviceWait(d, nil)
 			if err != nil {
@@ -54,10 +244,22 @@ func runApp() {
 			h.cfg = c
 			h.poll()
 		}()
-	} else {
-		go h.poll()
+		return d.URL
+	})
+	if h.cfg.Token != "" {
+		(&remote{token: h.cfg.Token}).call("POST", "host", map[string]any{"id": h.id, "close": true}, nil, 5*time.Second)
 	}
-	openWindow(url)
+	h.mu.Lock()
+	for _, s := range h.live {
+		s.closeRemote()
+	}
+	h.mu.Unlock()
+}
+
+var theHost *host
+
+// Açık oturumların uzaktan bağlantısını kapatır (uygulama kapanırken ya da güncellenirken).
+func (h *host) stopAll() {
 	if h.cfg.Token != "" {
 		(&remote{token: h.cfg.Token}).call("POST", "host", map[string]any{"id": h.id, "close": true}, nil, 5*time.Second)
 	}
@@ -75,14 +277,14 @@ func (h *host) poll() {
 	id := ""
 	for {
 		var out struct {
-			ID    string `json:"id"`
-			Items []struct {
-				Type string `json:"type"`
-				Sid  string `json:"sid"`
-				Cwd  string `json:"cwd"`
-			} `json:"items"`
+			ID    string     `json:"id"`
+			Items []hostItem `json:"items"`
 		}
-		st := r.call("POST", "host", map[string]string{"id": id, "name": name, "os": osName(), "version": version}, &out, 40*time.Second)
+		body := map[string]any{"id": id, "name": name, "os": osName(), "version": version, "mcp": mcpNames(), "has": runners()}
+		if on, ok := autostartGet(); ok {
+			body["autostart"] = on
+		}
+		st := r.call("POST", "host", body, &out, 40*time.Second)
 		if st == 401 || st == 403 {
 			_ = os.Remove(configPath())
 			notify(msg("remoteGone"))
@@ -107,6 +309,24 @@ func (h *host) poll() {
 				go func() {
 					defer crashed()
 					h.start(it.Cwd, it.Sid)
+				}()
+			case "config":
+				if it.Autostart != nil {
+					if err := autostartSet(*it.Autostart); err != nil {
+						fmt.Fprintln(os.Stderr, "otomatik başlatma:", err)
+					}
+				}
+			case "mcp":
+				mcpInstall(it)
+			case "update":
+				go func() {
+					defer crashed()
+					selfUpdate(h.stopAll)
+				}()
+			case "app":
+				go func() {
+					defer crashed()
+					appInstall(it)
 				}()
 			}
 		}

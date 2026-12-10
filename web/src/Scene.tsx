@@ -5,7 +5,7 @@ import type { Theme } from "./i18n";
 import { makeRobot } from "./robot";
 
 /** Hürzeka robotu: imlece bakar, göz kırpar; sayfa kaydıkça metne döner ve sonda bir tur atar. */
-export default function Scene({ theme }: { theme: Theme }) {
+export default function Scene({ theme, skin }: { theme: Theme; skin: string }) {
   const host = useRef<HTMLDivElement>(null);
   const apply = useRef<(t: Theme) => void>(undefined);
   useEffect(() => {
@@ -30,6 +30,7 @@ export default function Scene({ theme }: { theme: Theme }) {
     let dirty = true, free = 0, mx = 0, my = 0, rx = 0, ry = 0, visible = true, raf = 0;
     apply.current = t => {
       const dark = t === "dark"; scene.environmentIntensity = dark ? 0.55 : 0.62; key.intensity = dark ? 2.1 : 1.8; rim.intensity = dark ? 6 : 3; dirty = true;
+      rim.color.set(getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#ff5b2e"); // arka ışık temanın vurgu rengini izler
     };
     const size = () => {
       const w = el.clientWidth, h = el.clientHeight; if (!w || !h) return;
@@ -63,6 +64,6 @@ export default function Scene({ theme }: { theme: Theme }) {
       robot.dispose(); env.dispose(); pm.dispose(); renderer.dispose(); renderer.domElement.remove();
     };
   }, []);
-  useEffect(() => apply.current?.(theme), [theme]);
+  useEffect(() => apply.current?.(theme), [theme, skin]);
   return <div ref={host} className="scene" aria-hidden="true" />;
 }

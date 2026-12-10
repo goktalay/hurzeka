@@ -1,4 +1,4 @@
-export type User = { email: string; name: string; admin: boolean; tokens: number | null; plan: string | null; avatar: number | null; features: Feature[]; consent: boolean };
+export type User = { email: string; name: string; admin: boolean; tokens: number | null; plan: string | null; avatar: number | null; features: Feature[]; consent: boolean; invites?: number; unread?: number };
 export const FEATURES = ["think", "search", "documents", "images", "office", "voice", "media", "faces", "archive", "model", "code"] as const;
 export type Feature = (typeof FEATURES)[number];
 export type Conf = { title: string; instructions: string; length: "short" | "normal" | "long"; creativity: "precise" | "balanced" | "creative"; links: string[] };
@@ -6,6 +6,8 @@ export type Conf = { title: string; instructions: string; length: "short" | "nor
 export type Queued = { id: number; text: string; error: string | null; files: string[]; started?: boolean };
 /** Yanıttaki dosya blokları (server/office.py ile aynı biçim). */
 export const OFFICE = /^:::dosya[ \t]+([^\n]+?\.(?:docx|pptx|xlsx|pdf|txt|md|csv|tsv|json|xml|html|htm|css|scss|js|mjs|ts|tsx|jsx|vue|svelte|py|java|kt|swift|c|h|cpp|hpp|cs|go|rs|php|rb|pl|lua|r|sql|sh|bat|ps1|yaml|yml|toml|ini|cfg|conf|env|properties|gradle|log|tex|svg|srt|vtt|ino|scad|gcode))[ \t]*\n([\s\S]*?)(?:\n:::[ \t]*$|(?![\s\S]))/gim;
+/** Medya stüdyosu bloğu: sunucu işlemleri uygular, sonuç sohbette görünür. */
+export const MEDIA_BLOCK = /^:::medya[ \t]+([^\n]+?\.(?:png|jpe?g|webp|gif|mp4|webm|mp3|wav|ogg|m4a))[ \t]*\n([\s\S]*?)(?:\n:::[ \t]*$|(?![\s\S]))/gim;
 export type FileInfo = { id: string; name: string; kind: "image" | "document" | "media" | "archive" | "model"; size: number; truncated: boolean; state: string; progress: number; meta: { entries?: number; size?: number[]; faces?: number; parts?: number; solid?: boolean; volume?: number | null; area?: number; cad?: boolean } };
 export type Msg = { id?: number; role: "user" | "assistant"; content: string; blocked?: boolean; confirm?: boolean; files?: FileInfo[]; note?: "length"; error?: string; thinking?: boolean; reasoning?: string; think_seconds?: number; tokens_in?: number; tokens_out?: number; sources?: Source[]; steps?: Step[] };
 export type Source = { title: string; url: string };

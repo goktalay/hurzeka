@@ -258,3 +258,31 @@ CREATE TABLE IF NOT EXISTS code_events (
   PRIMARY KEY (session_id, n)
 );
 
+-- Ekipler: üyeler birbirini e-postayla davet eder; davet kabul edilince üyelik başlar.
+CREATE TABLE IF NOT EXISTS teams (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  owner_id uuid NOT NULL REFERENCES users ON DELETE CASCADE,
+  name text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS team_members (
+  team_id uuid NOT NULL REFERENCES teams ON DELETE CASCADE,
+  user_id uuid NOT NULL REFERENCES users ON DELETE CASCADE,
+  state text NOT NULL CHECK (state IN ('invited','active')),
+  read_id bigint NOT NULL DEFAULT 0,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (team_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS team_members_user ON team_members(user_id);
+CREATE TABLE IF NOT EXISTS team_messages (
+  id bigserial PRIMARY KEY,
+  team_id uuid NOT NULL REFERENCES teams ON DELETE CASCADE,
+  user_id uuid REFERENCES users ON DELETE SET NULL,
+  body text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS team_messages_team ON team_messages(team_id, id);
+-- Code oturumu: uygulama açılınca kendiliğinden sürdürme ve ekiple paylaşma (team_write: ekip üyeleri mesaj da yazabilir).
+ALTER TABLE code_sessions ADD COLUMN IF NOT EXISTS autostart boolean NOT NULL DEFAULT false;
+ALTER TABLE code_sessions ADD COLUMN IF NOT EXISTS team_id uuid REFERENCES teams ON DELETE SET NULL;
+ALTER TABLE code_sessions ADD COLUMN IF NOT EXISTS team_write boolean NOT NULL DEFAULT false;

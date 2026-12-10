@@ -1,0 +1,31 @@
+<!doctype html><html lang="{{lang}}"><head><meta charset="utf-8"><title>Hürzeka Code</title><style>
+*{box-sizing:border-box}html,body{height:100%;margin:0}
+body{display:grid;place-items:center;overflow:hidden;background:#0a100d;color:#e6eee8;font-family:"Segoe UI Variable Display","Segoe UI",Inter,system-ui,sans-serif;user-select:none;cursor:default}
+/* Zemin: yavaşça gezen iki ışık lekesi ve ince bir ızgara */
+.bg,.grid{position:fixed;inset:0}
+.bg::before,.bg::after{content:"";position:absolute;width:70vmax;height:70vmax;border-radius:50%;filter:blur(90px);opacity:.5}
+.bg::before{left:-22vmax;top:-30vmax;background:radial-gradient(circle,#ff5b2e 0,transparent 62%);animation:drift 9s ease-in-out infinite alternate}
+.bg::after{right:-26vmax;bottom:-34vmax;background:radial-gradient(circle,#3c62ae 0,transparent 62%);animation:drift 11s ease-in-out infinite alternate-reverse}
+.grid{background-image:linear-gradient(rgb(230 238 232/.045) 1px,transparent 1px),linear-gradient(90deg,rgb(230 238 232/.045) 1px,transparent 1px);background-size:44px 44px;-webkit-mask-image:radial-gradient(circle at 50% 46%,#000 0,transparent 68%);mask-image:radial-gradient(circle at 50% 46%,#000 0,transparent 68%)}
+main{position:relative;display:grid;justify-items:center;gap:1.5rem;animation:rise .9s cubic-bezier(.2,.8,.2,1) both}
+/* Simge: dönen ışık halkası içinde hafifçe süzülen robot */
+.mark{position:relative;width:176px;height:176px;display:grid;place-items:center}
+.mark::before{content:"";position:absolute;inset:0;border-radius:50%;background:conic-gradient(from 0deg,transparent 0 52%,#ff8a68 78%,#ff5b2e 92%,transparent 100%);-webkit-mask:radial-gradient(circle,transparent 0 83px,#000 84px);mask:radial-gradient(circle,transparent 0 83px,#000 84px);animation:spin 1.7s linear infinite}
+.mark::after{content:"";position:absolute;inset:14px;border-radius:50%;background:radial-gradient(circle at 50% 35%,rgb(255 255 255/.10),rgb(255 255 255/.02) 70%);border:1px solid rgb(230 238 232/.10);box-shadow:0 24px 60px rgb(0 0 0/.5),inset 0 1px 0 rgb(255 255 255/.14)}
+.mark svg{position:relative;z-index:1;width:96px;height:96px;animation:float 3.2s ease-in-out infinite;filter:drop-shadow(0 10px 18px rgb(0 0 0/.45))}
+.eye{transform-box:fill-box;transform-origin:center;animation:blink 3.6s infinite}
+h1{margin:0;font-size:2.5rem;font-weight:700;letter-spacing:-.02em;line-height:1}
+h1 b{font-weight:300;color:#ff8a68;margin-left:.28em}
+h1 span{display:inline-block;opacity:0;transform:translateY(.5em);animation:letter .55s cubic-bezier(.2,.8,.2,1) forwards}
+p{margin:-.6rem 0 0;color:#a3b3a8;font-size:1rem;opacity:0;animation:fade .8s .7s forwards}
+.bar{width:190px;height:3px;border-radius:2px;background:rgb(230 238 232/.12);overflow:hidden;opacity:0;animation:fade .6s .9s forwards}
+.bar i{display:block;width:42%;height:100%;border-radius:2px;background:linear-gradient(90deg,transparent,#ff5b2e,#ff8a68);animation:load 1.25s cubic-bezier(.5,0,.3,1) infinite}
+footer{position:fixed;bottom:1.4rem;left:0;right:0;text-align:center;color:#6f8076;font-size:.8rem;letter-spacing:.06em}
+@keyframes spin{to{transform:rotate(1turn)}}@keyframes float{50%{transform:translateY(-7px)}}@keyframes blink{0%,92%,100%{transform:scaleY(1)}96%{transform:scaleY(.1)}}
+@keyframes letter{to{opacity:1;transform:none}}@keyframes fade{to{opacity:1}}@keyframes rise{from{opacity:0;transform:translateY(14px) scale(.97)}}
+@keyframes load{from{transform:translateX(-110%)}to{transform:translateX(250%)}}@keyframes drift{to{transform:translate(7vmax,5vmax) scale(1.12)}}
+@media(prefers-reduced-motion:reduce){*{animation-duration:.01s!important;animation-iteration-count:1!important}}
+</style></head><body><div class="bg"></div><div class="grid"></div>
+<main><div class="mark">{{logo}}</div><h1 id="t" aria-label="Hürzeka Code"></h1><p>{{tag}}</p><div class="bar"><i></i></div></main>
+<footer>{{ver}}</footer>
+</body></html>

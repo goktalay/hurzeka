@@ -15,6 +15,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	"unicode/utf16"
@@ -22,6 +23,7 @@ import (
 
 	webview2 "github.com/jchv/go-webview2"
 	"github.com/jchv/go-webview2/webviewloader"
+	"golang.org/x/sys/windows/registry"
 )
 
 var (
@@ -160,16 +162,16 @@ var (
 
 // Siteyi uygulamanın kendi penceresinde açar ve pencere kapanana kadar bekler.
 // Pencere Windows'un yerleşik WebView2 bileşeniyle çizilir; bileşen yoksa Edge ya da Chrome penceresine düşülür.
-func openWindow(url string) {
+func openWindow(next func() string) {
 	v, err := webviewloader.GetInstalledVersion()
 	fmt.Fprintf(os.Stderr, "WebView2: %q %v\n", v, err)
-	if err == nil && v != "" && nativeWindow(url) {
+	if err == nil && v != "" && nativeWindow(next) {
 		return
 	}
-	browserWindow(url)
+	browserWindow(next())
 }
 
-func nativeWindow(url string) bool {
+func nativeWindow(next func() string) bool {
 	runtime.LockOSThread() // pencere ve ileti döngüsü aynı iş parçacığında kalır
 	scale := uint(96)
 	if setDpiContext.Find() == nil && getDpiSystem.Find() == nil {
@@ -188,12 +190,298 @@ func nativeWindow(url string) bool {
 		fmt.Fprintln(os.Stderr, "WebView2 penceresi açılamadı")
 		return false
 	}
-	setIcon(uintptr(w.Window()))
-	w.Navigate(url)
+	hwnd := uintptr(w.Window())
+	setIcon(hwnd)
+	mainHwnd = hwnd
+	trayStart(hwnd)
+	if startHidden && trayOn {
+		showWin.Call(hwnd, 0) // SW_HIDE: bilgisayarla birlikte başladı, bildirim alanında bekler
+	}
+	// Açılış ekranı hemen görünür; adres hazır olunca (en az splashMin sonra) siteye geçilir.
+	w.SetHtml(splashHTML())
+	began := time.Now()
+	go func() {
+		url := next()
+		if d := splashMin - time.Since(began); d > 0 {
+			time.Sleep(d)
+		}
+		w.Dispatch(func() { w.Navigate(url) })
+	}()
 	fmt.Fprintln(os.Stderr, "pencere açıldı")
 	w.Run()
+	trayStop()
 	fmt.Fprintln(os.Stderr, "pencere kapandı")
 	return true
+}
+
+// --- Bildirim alanı simgesi ---------------------------------------------------
+// Pencere kapatılınca uygulama kapanmaz, bildirim alanına gizlenir: açık oturumlar ve siteden uzaktan kontrol
+// çalışmaya devam eder. Simgeye tıklamak pencereyi geri getirir; sağ tık menüsünden çıkılır ve
+// "Windows ile birlikte başlat" seçilir. Simge eklenemezse pencere eskisi gibi kapanır.
+
+var (
+	shell32         = syscall.NewLazyDLL("shell32.dll")
+	shellNotifyIcon = shell32.NewProc("Shell_NotifyIconW")
+	setWindowLong   = user32.NewProc("SetWindowLongPtrW")
+	callWindowProc  = user32.NewProc("CallWindowProcW")
+	showWin         = user32.NewProc("ShowWindow")
+	setForeground   = user32.NewProc("SetForegroundWindow")
+	isIconic        = user32.NewProc("IsIconic")
+	createPopupMenu = user32.NewProc("CreatePopupMenu")
+	appendMenu      = user32.NewProc("AppendMenuW")
+	trackPopupMenu  = user32.NewProc("TrackPopupMenu")
+	destroyMenu     = user32.NewProc("DestroyMenu")
+	getCursorPos    = user32.NewProc("GetCursorPos")
+	destroyWindow   = user32.NewProc("DestroyWindow")
+	postMessage     = user32.NewProc("PostMessageW")
+
+	mainHwnd  uintptr
+	oldProc   uintptr
+	trayOn    bool
+	trayData  notifyIconData
+	trayTold  bool
+	trayProcC = syscall.NewCallback(trayProc)
+)
+
+const (
+	wmClose   = 0x0010
+	wmTray    = 0x8000 + 77 // WM_APP + 77: simgeden gelen ileti
+	wmShow    = 0x8000 + 78 // başka bir açılış denemesi: pencereyi öne getir
+	nifAll    = 0x1 | 0x2 | 0x4
+	nifInfo   = 0x10
+	cmdOpen   = 1
+	cmdAuto   = 2
+	cmdQuit   = 3
+	cmdUpdate = 4
+	wmHint    = 0x8000 + 79 // bildirim balonu göster
+	gwlpProc  = ^uintptr(3) // GWLP_WNDPROC = -4
+	runKey    = `Software\Microsoft\Windows\CurrentVersion\Run`
+	runValue  = "HurzekaCode"
+)
+
+type notifyIconData struct {
+	cbSize           uint32
+	hWnd             uintptr
+	uID              uint32
+	uFlags           uint32
+	uCallbackMessage uint32
+	hIcon            uintptr
+	szTip            [128]uint16
+	dwState          uint32
+	dwStateMask      uint32
+	szInfo           [256]uint16
+	uVersion         uint32
+	szInfoTitle      [64]uint16
+	dwInfoFlags      uint32
+	guidItem         [16]byte
+	hBalloonIcon     uintptr
+}
+
+func trayStart(hwnd uintptr) {
+	defer func() { // simge yalnızca kolaylıktır: burada çıkan hata uygulamayı durdurmaz
+		if r := recover(); r != nil {
+			fmt.Fprintln(os.Stderr, "bildirim alanı simgesi eklenemedi:", r)
+		}
+	}()
+	p := filepath.Join(filepath.Dir(configPath()), "hurzeka.ico")
+	name, _ := syscall.UTF16PtrFromString(p)
+	size, _, _ := getMetrics.Call(49) // SM_CXSMICON
+	icon, _, _ := loadImage.Call(0, uintptr(unsafe.Pointer(name)), 1, size, size, 0x10)
+	if icon == 0 {
+		return
+	}
+	trayData = notifyIconData{hWnd: hwnd, uID: 1, uFlags: nifAll, uCallbackMessage: wmTray, hIcon: icon}
+	trayData.cbSize = uint32(unsafe.Sizeof(trayData))
+	copy(trayData.szTip[:], syscall.StringToUTF16("Hürzeka Code"))
+	if r, _, _ := shellNotifyIcon.Call(0, uintptr(unsafe.Pointer(&trayData))); r == 0 { // NIM_ADD
+		return
+	}
+	old, _, _ := setWindowLong.Call(hwnd, gwlpProc, trayProcC)
+	if old == 0 {
+		shellNotifyIcon.Call(2, uintptr(unsafe.Pointer(&trayData)))
+		return
+	}
+	oldProc, trayOn = old, true
+}
+
+func trayStop() {
+	if trayOn {
+		trayOn = false
+		shellNotifyIcon.Call(2, uintptr(unsafe.Pointer(&trayData))) // NIM_DELETE
+	}
+}
+
+// Pencerenin ileti işleyicisinin önüne geçer; ilgilenmediği her iletiyi özgün işleyiciye aktarır.
+func trayProc(hwnd, m, wp, lp uintptr) uintptr {
+	switch {
+	case m == wmClose && trayOn:
+		showWin.Call(hwnd, 0) // SW_HIDE
+		if !trayTold {        // ilk gizlenişte bir kez haber verilir
+			trayTold = true
+			d := trayData
+			d.uFlags = nifInfo
+			copy(d.szInfo[:255], syscall.StringToUTF16(msg("trayHidden")))
+			copy(d.szInfoTitle[:], syscall.StringToUTF16("Hürzeka Code"))
+			d.dwInfoFlags = 1
+			shellNotifyIcon.Call(1, uintptr(unsafe.Pointer(&d))) // NIM_MODIFY
+		}
+		return 0
+	case m == wmHint:
+		hintMu.Lock()
+		text := hintText
+		hintMu.Unlock()
+		d := trayData
+		d.uFlags = nifInfo
+		copy(d.szInfo[:255], syscall.StringToUTF16(text))
+		copy(d.szInfoTitle[:], syscall.StringToUTF16("Hürzeka Code"))
+		d.dwInfoFlags = 1
+		shellNotifyIcon.Call(1, uintptr(unsafe.Pointer(&d)))
+		return 0
+	case m == wmShow:
+		raise(hwnd)
+		return 0
+	case m == wmTray:
+		switch lp & 0xffff {
+		case 0x0202, 0x0203: // sol tık, çift tık
+			raise(hwnd)
+		case 0x0205: // sağ tık
+			trayMenu(hwnd)
+		}
+		return 0
+	}
+	r, _, _ := callWindowProc.Call(oldProc, hwnd, m, wp, lp)
+	return r
+}
+
+func raise(hwnd uintptr) {
+	if r, _, _ := isIconic.Call(hwnd); r != 0 {
+		showWin.Call(hwnd, 9) // SW_RESTORE
+	} else {
+		showWin.Call(hwnd, 5) // SW_SHOW
+	}
+	setForeground.Call(hwnd)
+}
+
+func trayMenu(hwnd uintptr) {
+	menu, _, _ := createPopupMenu.Call()
+	if menu == 0 {
+		return
+	}
+	defer destroyMenu.Call(menu)
+	add := func(id uintptr, flags uintptr, text string) {
+		t, _ := syscall.UTF16PtrFromString(text)
+		appendMenu.Call(menu, flags, id, uintptr(unsafe.Pointer(t)))
+	}
+	on, _ := autostartGet()
+	check := uintptr(0)
+	if on {
+		check = 0x8 // MF_CHECKED
+	}
+	add(cmdOpen, 0, msg("trayOpen"))
+	add(cmdAuto, check, msg("trayAuto"))
+	if v := updateAvailable(); v != "" {
+		add(cmdUpdate, 0, fmt.Sprintf(msg("trayUpdate"), v))
+	}
+	add(0, 0x800, "") // ayırıcı
+	add(cmdQuit, 0, msg("trayQuit"))
+	var pt struct{ x, y int32 }
+	getCursorPos.Call(uintptr(unsafe.Pointer(&pt)))
+	setForeground.Call(hwnd)                                                                        // menü, dışına tıklanınca kapansın
+	cmd, _, _ := trackPopupMenu.Call(menu, 0x0100|0x0020, uintptr(pt.x), uintptr(pt.y), 0, hwnd, 0) // TPM_RETURNCMD | TPM_BOTTOMALIGN
+	switch cmd {
+	case cmdOpen:
+		raise(hwnd)
+	case cmdAuto:
+		if err := autostartSet(!on); err != nil {
+			fmt.Fprintln(os.Stderr, "otomatik başlatma:", err)
+		}
+	case cmdUpdate:
+		go func() {
+			defer crashed()
+			selfUpdate(theHost.stopAll)
+		}()
+	case cmdQuit:
+		trayStop()
+		destroyWindow.Call(hwnd)
+	}
+}
+
+var (
+	hintMu   sync.Mutex
+	hintText string
+)
+
+// Araya girmeyen bildirim: bildirim alanı simgesinden balon. Simge yoksa yalnızca kayda yazılır.
+func hint(text string) {
+	fmt.Fprintln(os.Stderr, text)
+	if !trayOn || mainHwnd == 0 {
+		return
+	}
+	if r := []rune(text); len(r) > 250 {
+		text = string(r[:250])
+	}
+	hintMu.Lock()
+	hintText = text
+	hintMu.Unlock()
+	postMessage.Call(mainHwnd, wmHint, 0, 0)
+}
+
+// Başka bir açılış denemesinde (kısayola yeniden tıklandı) pencere öne gelir.
+func showWindow() {
+	if mainHwnd != 0 {
+		postMessage.Call(mainHwnd, wmShow, 0, 0)
+	}
+}
+
+// Windows ile birlikte başlatma: oturum açılışında çalışan programlar listesine (yalnızca bu kullanıcı için) yazılır.
+func autostartGet() (bool, bool) {
+	if gui == "" {
+		return false, false
+	}
+	k, err := registry.OpenKey(registry.CURRENT_USER, runKey, registry.QUERY_VALUE)
+	if err != nil {
+		return false, true
+	}
+	defer k.Close()
+	v, _, err := k.GetStringValue(runValue)
+	return err == nil && v != "", true
+}
+
+func autostartSet(on bool) error {
+	k, _, err := registry.CreateKey(registry.CURRENT_USER, runKey, registry.SET_VALUE)
+	if err != nil {
+		return err
+	}
+	defer k.Close()
+	if !on {
+		if err := k.DeleteValue(runValue); err != nil && err != registry.ErrNotExist {
+			return err
+		}
+		return nil
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	return k.SetStringValue(runValue, `"`+exe+`" --tray`)
+}
+
+func askYesNo(text string) bool {
+	t, _ := syscall.UTF16PtrFromString(text)
+	c, _ := syscall.UTF16PtrFromString("Hürzeka Code")
+	r, _, _ := messageBox.Call(0, uintptr(unsafe.Pointer(t)), uintptr(unsafe.Pointer(c)), 0x4|0x20|0x40000) // Evet/Hayır, soru, en önde
+	return r == 6
+}
+
+// İndirilen kurulum dosyasını başlatır: .msi Windows Installer ile, .exe doğrudan. Başka türde dosya yalnızca indirilmiş kalır.
+func runInstaller(p string, args []string) (bool, error) {
+	switch strings.ToLower(filepath.Ext(p)) {
+	case ".msi":
+		return true, exec.Command("msiexec", append([]string{"/i", p}, args...)...).Start()
+	case ".exe":
+		return true, exec.Command(p, args...).Start()
+	}
+	return false, nil
 }
 
 // Pencerenin başlık ve görev çubuğu simgesi: programla gelen simge dosyası ayar klasörüne yazılıp oradan yüklenir.

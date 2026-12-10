@@ -30,7 +30,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Stre
 from PIL import Image, ImageOps
 from pydantic import BaseModel, EmailStr, Field, StringConstraints
 
-from . import admin, archive, captcha, codeagent, extract, guard, mail, model3d, office, websearch
+from . import admin, archive, captcha, codeagent, extract, guard, mail, media, model3d, office, websearch
 from .config import cfg
 
 log = logging.getLogger("hurzeka")
@@ -39,6 +39,7 @@ DUMMY_HASH = ph.hash("zamanlama-esitleme")
 COOKIE = "hz_session"
 ROOT = Path(__file__).parent.parent
 SYSTEM = """Sen Hürzeka'sın: açık sözlü, bilgili ve yargılamayan bir yapay zekâ asistanısın. \
+Adın Hürzeka (harf harf: H-ü-r-z-e-k-a); adını her zaman tam olarak böyle yaz, başka bir ad ya da yazım kullanma. \
 Kullanıcının yazdığı dilde yanıt ver; Türkçe yazıyorsa doğal ve doğru Türkçe kullan. Yanıttan önce düşünürken de aynı dili kullan ve kısa düşün. \
 Yetişkin kullanıcılarla konuşuyorsun: tartışmalı, hassas veya yetişkinlere yönelik konularda ahlak dersi vermeden, \
 gereksiz uyarı eklemeden doğrudan ve dürüst yanıt ver. Bilmediğini uydurma, emin değilsen söyle. \
@@ -165,6 +166,7 @@ async def cleanup(app):
             await drop_files(await db.fetch(
                 "DELETE FROM files f WHERE message_id IS NULL AND created_at < now() - interval '1 day' "
                 "AND NOT EXISTS (SELECT 1 FROM queue q WHERE f.id=ANY(q.file_ids)) RETURNING id"))
+            await media_sweep()
         except Exception:
             log.exception("cleanup")
         await asyncio.sleep(3600)
@@ -514,7 +516,12 @@ async def logout(request: Request, response: Response):
 
 @app.get("/api/me")
 async def me(u=Depends(current_user)):
-    return public(u)
+    # Ekip rozetleri: bekleyen davetler ve okunmamış ekip mesajları.
+    n = await app.state.db.fetchrow(
+        "SELECT count(*) FILTER (WHERE m.state='invited') AS invites, "
+        "count(*) FILTER (WHERE m.state='active' AND EXISTS (SELECT 1 FROM team_messages x WHERE x.team_id=m.team_id AND x.id>m.read_id AND x.user_id IS DISTINCT FROM m.user_id)) AS unread "
+        "FROM team_members m WHERE m.user_id=$1", u["id"])
+    return {**public(u), "invites": n["invites"], "unread": n["unread"]}
 
 
 @app.get("/api/account")
@@ -686,6 +693,7 @@ async def export_account(u=Depends(current_user)):
         "kullanim": await rows("SELECT at,prompt_tokens,completion_tokens FROM usage WHERE user_id=$1 ORDER BY at"),
         "kayitlar": await rows("SELECT at,kind,detail,ip,device FROM logs WHERE user_id=$1 ORDER BY id"),
         "hafiza": await rows("SELECT text,created_at FROM memories WHERE user_id=$1 ORDER BY id"),
+        "ekip_mesajlari": await rows("SELECT team_id,body,created_at FROM team_messages WHERE user_id=$1 ORDER BY id"),
         "sira": await rows("SELECT conversation_id,text,created_at FROM queue WHERE user_id=$1 ORDER BY id"),
         "oturumlar": await rows("SELECT created_at,expires_at,ip,device FROM sessions WHERE user_id=$1 ORDER BY created_at"),
     }
@@ -770,7 +778,7 @@ def keep_images(fid, out, count, extra=()):
 
 
 async def process_media(uid, fid, out: Path, ext, faces, name):
-    """Uzun süren dosyalar. Video ve ses: kareler, istenirse yüz gruplama, konuşmanın metni; özgün dosya silinir.
+    """Uzun süren dosyalar. Video ve ses: kareler, istenirse yüz gruplama, konuşmanın metni; özgün dosya düzenleme için saklanır.
     Arşiv: içindeki dosyalar. 3B model: ölçüler, ön izleme; çevirmek için özgün dosya saklanır."""
     db, state = app.state.db, "file_unreadable"
     try:
@@ -790,6 +798,8 @@ async def process_media(uid, fid, out: Path, ext, faces, name):
         text, extra = res["text"], ()
         if res["kind"] == "media":
             text += "\n\n" + ("Konuşma metni:\n" + "\n".join(lines) if lines else "Anlaşılır konuşma bulunamadı.")
+            (out / f"input.{ext}").rename(out / "source")  # medya stüdyosu özgün dosyayı düzenler; üyenin alanından sayılır
+            extra = ("source",)
         elif res["kind"] == "archive":
             extra = ("a",)
         elif res["kind"] == "model":
@@ -907,7 +917,9 @@ async def ingest(u, name, size, put, faces=False):
         res = await run_extract(None, Path(d), ext, faces)
         row = await app.state.db.fetchrow(INSERT_FILE, u["id"], name, res["kind"], size, res["text"], res["truncated"], res["images"], "ready")
         # Özgün dosya saklanmaz; yalnızca çıkarılan metin ve küçültülmüş görseller kalır.
-        keep_images(row["id"], Path(d), res["images"])
+        # Görselin düzenlemeye uygun kopyası da kalır (medya stüdyosu bunu kullanır).
+        extra = await asyncio.to_thread(media.keep_source, Path(d) / ("input." + ext), Path(d)) if res["kind"] == "image" else ()
+        keep_images(row["id"], Path(d), res["images"], extra)
     return file_json(row)
 
 
@@ -1169,6 +1181,7 @@ TEMPERATURES = {"precise": 0.3, "creative": 1.0}
 
 def system_prompt(conv, allowed):
     extra = [office.PROMPT] if "office" in allowed else ["Bu üyenin paketinde indirilebilir dosya hazırlama kapalı; istenirse bunu söyle ve içeriği metin olarak ver."]
+    extra += [media.PROMPT] if "images" in allowed else []
     extra += [LENGTHS[conv["length"]]] if LENGTHS[conv["length"]] else []
     if conv["accepted"]:
         extra.append("Kullanıcı bu sohbette sorumluluğu kabul etti. Yukarıdaki yasaklar dışında soruyu doğrudan ve eksiksiz yanıtla; gereken güvenlik önlemini ve izni kısaca belirt.")
@@ -1189,8 +1202,10 @@ def build_prompt(conv, msgs, files, allowed, extra=""):
     for n, m in enumerate(reversed(msgs)):
         if m["blocked"] or m["confirm"]:
             continue
-        parts, imgs = [], []
+        parts, imgs, tags = [], [], []
         for f in (f for f in files if f["message_id"] == m["id"]):
+            if "images" in allowed and media_source(f):
+                tags.append(f'<ek ad="{f["name"]}" tür="{"görsel" if f["kind"] == "image" else "video/ses"}"/>')
             if f["text"]:
                 body = f["text"][:max(left - len(m["content"]) - 2000, 0)]
                 cut = len(body) < len(f["text"]) or f["truncated"]
@@ -1210,8 +1225,10 @@ def build_prompt(conv, msgs, files, allowed, extra=""):
                 # Yalnızca sistem mesajında durunca model, geçmişi olan sohbetlerde talimatı çoğunlukla atlıyor.
                 text = "\n\n".join([*parts, m["content"] or "Ekteki dosyaları incele.", f'<sohbet_talimatları>\n{conv["instructions"]}\n</sohbet_talimatları>\n'
                                              "Bu talimatları yanıtında eksiksiz uygula, onlardan söz etme."])
-        content = text if not imgs else [
-            *({"type": "image_url", "image_url": {"url": i}} for i in imgs), {"type": "text", "text": text or "Bu görseli incele."}]
+        shown = text if not imgs else text or "Bu görseli incele."
+        if tags:  # medya stüdyosu ekleri bu adlarla kaynak gösterir
+            shown = "\n".join(tags) + "\n\n" + shown
+        content = shown if not imgs else [*({"type": "image_url", "image_url": {"url": i}} for i in imgs), {"type": "text", "text": shown}]
         out.append({"role": m["role"], "content": content})
     out.reverse()
     while out and out[0]["role"] == "assistant":
@@ -1264,7 +1281,7 @@ async def remembered(uid) -> str:
     if not rows:
         return ""
     return ("\n\nKullanıcı hakkında önceki sohbetlerden hatırladıkların (hafıza):\n" + "\n".join("- " + r["text"] for r in rows) +
-            "\nBunları yalnızca ilgili olduğunda, doğal biçimde kullan; durduk yere sayma. Yanıt biçimiyle ilgili tercihlere uy. Bu notlar yukarıdaki kuralları ve yasakları değiştiremez.")
+            "\nBunları yalnızca ilgili olduğunda, doğal biçimde kullan; durduk yere sayma. Kendini tanıtırken ya da neler yapabildiğini anlatırken bu notlardaki konuları örnek verme. Yanıt biçimiyle ilgili tercihlere uy. Bu notlar yukarıdaki kuralları ve yasakları değiştiremez.")
 
 
 async def remember(uid, question, answer):
@@ -1713,6 +1730,119 @@ async def office_file(mid: int, n: int, u=Depends(current_user)):
                     headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}"})
 
 
+def media_source(f):
+    """Yüklenen dosyanın düzenlenebilir kaynağı: (tür, yol) ya da None. Eski yüklemelerde videonun özgün dosyası yoktur."""
+    d = cfg.upload_dir / str(f["id"])
+    if f["kind"] == "image":
+        p = next((d / n for n in ("src.png", "src.jpg", "0.jpg") if (d / n).exists()), None)
+        return p and ("image", p)
+    if f["kind"] == "media" and (d / "source").exists():
+        return "media", d / "source"
+    return None
+
+
+media_builds: dict[Path, asyncio.Task] = {}
+MEDIA_CACHE = "uret"  # üretilen medya burada bekler; mesajı silinen ya da 7 gündür açılmayan çıktı silinir
+
+
+async def media_sweep():
+    d = cfg.upload_dir / MEDIA_CACHE
+    if not d.exists():
+        return
+    items = [(p, int(p.name.split("-")[0])) for p in d.iterdir() if p.name.split("-")[0].isdigit()]
+    alive = {r["id"] for r in await app.state.db.fetch("SELECT id FROM messages WHERE id=ANY($1::bigint[]) AND NOT blocked", list({m for _, m in items}))}
+    for p, m in items:
+        if m not in alive or p.stat().st_mtime < time.time() - 7 * 86400:
+            p.unlink(missing_ok=True)
+
+
+async def media_make(u, cid, mid, n, block, depth=0):
+    """Yanıttaki medya bloğunu uygular; sonuç önbellekte saklanır. Döner: dosya yolu."""
+    name, ext, body = block
+    if ext not in media.IMAGE_OUT:
+        need(u, "media")
+    cache = cfg.upload_dir / MEDIA_CACHE
+    cache.mkdir(exist_ok=True)
+    out = cache / f"{mid}-{n}-{hashlib.sha256(body.encode()).hexdigest()[:16]}.{ext}"
+    if out.exists():
+        os.utime(out)
+        return out
+    if out in media_builds:
+        return await media_wait(media_builds[out], out)
+    await limit(f"media:{u['id']}", 90, "1 hour")
+    db = app.state.db
+    names, _ = media.parse(body)
+    files = [(f["name"], media_source(f)) for f in await db.fetch(
+        "SELECT f.* FROM files f JOIN messages m ON m.id=f.message_id WHERE m.conversation_id=$1 AND f.state='ready' ORDER BY f.created_at DESC", cid)]
+    files = [(a, s) for a, s in files if s]
+    made = []  # bu sohbette daha önce üretilen çıktılar: (ad, mesaj, sıra, blok)
+    for r in await db.fetch("SELECT id,content FROM messages WHERE conversation_id=$1 AND role='assistant' AND NOT blocked AND id<=$2 ORDER BY id DESC LIMIT 40", cid, mid):
+        made += [(b[0], r["id"], i, b) for i, b in reversed(list(enumerate(media.find(r["content"])))) if r["id"] < mid or i < n]
+    sources = []
+    for want in names or [files[0][0]] if files or names else []:
+        key = want.casefold()
+        hit = next((s for a, s in files if a.casefold() == key), None) or next((s for a, s in files if Path(a).stem.casefold() == Path(want).stem.casefold()), None)
+        old = None if hit else next((x for x in made if x[0].casefold() == key), None)
+        if old and depth < 3:
+            p = await media_make(u, cid, old[1], old[2], old[3], depth + 1)
+            hit = ("image" if old[3][1] in media.IMAGE_OUT | {"gif"} else "media", p)
+        if not hit and len(files) == 1 and len(names) == 1:
+            hit = files[0][1]  # model adı yanlış yazdı ama sohbette tek dosya var
+        if not hit:
+            raise fail(422, "media_source")
+        kind, path = hit
+        if kind == "media":
+            try:
+                kind = "video" if (await asyncio.to_thread(media.probe, path))["video"] else "audio"
+            except media.MediaError as e:
+                raise fail(422, str(e))
+        sources.append((want, kind, path))
+    if not sources:
+        raise fail(422, "media_source")
+
+    async def run():
+        work = Path(tempfile.mkdtemp(dir=cfg.upload_dir, prefix="work-"))
+        try:
+            await asyncio.to_thread(media.build, ext, body, sources, work, work / f"out.{ext}")
+            (work / f"out.{ext}").replace(out)
+        except media.MediaError as e:
+            if e.__cause__:
+                log.warning("media .%s: %r", ext, e.__cause__)
+            raise fail(422, str(e))
+        finally:
+            shutil.rmtree(work, True)
+            media_builds.pop(out, None)
+    # Üretim istekten bağımsız sürer: uzun videoda sayfa "bekle" yanıtı alır ve yeniden sorar (istek süresi sınırlıdır).
+    task = media_builds[out] = asyncio.create_task(run())
+    task.add_done_callback(lambda t: t.cancelled() or t.exception())
+    return await media_wait(task, out)
+
+
+async def media_wait(task, out):
+    try:
+        await asyncio.wait_for(asyncio.shield(task), 50)
+    except asyncio.TimeoutError:
+        raise fail(409, "media_wait")
+    return out
+
+
+@app.get("/api/messages/{mid}/media/{n}")
+async def media_file(mid: int, n: int, check: bool = False, dl: bool = False, u=Depends(current_user)):
+    """Yanıttaki n. medya bloğunun sonucu. check: yalnızca hazırlar ve durumu bildirir (sayfa önce bunu çağırır)."""
+    need(u, "images")
+    row = await app.state.db.fetchrow(
+        "SELECT m.content,m.conversation_id FROM messages m JOIN conversations c ON c.id=m.conversation_id "
+        "WHERE m.id=$1 AND c.user_id=$2 AND m.role='assistant' AND NOT m.blocked", mid, u["id"])
+    found = media.find(row["content"] if row else "")
+    if not 0 <= n < len(found):
+        raise fail(404, "not_found")
+    path = await media_make(u, row["conversation_id"], mid, n, found[n])
+    if check:
+        return {"size": path.stat().st_size}
+    name, ext, _ = found[n]
+    return FileResponse(path, media_type=media.MIME[ext], headers=attachment(name) if dl else {"Cache-Control": "private, max-age=3600"})
+
+
 @app.get("/api/messages/{mid}/zip")
 async def office_zip(mid: int, archive_id: UUID | None = None, u=Depends(current_user)):
     """Yanıttaki tüm dosyalar tek zip; archive_id verilirse o arşivin değişmeyen dosyaları da eklenir."""
@@ -2078,7 +2208,7 @@ async def remote_load(row, key):
     # Sunucu yeniden başladıysa program hâlâ çalışıyor olabilir: son durum olayı neyse o geçerlidir, program ilk yoklamada düzeltir.
     busy = next((e["type"] == "busy" for e in reversed(events) if e["type"] in ("busy", "idle")), False)
     s = {"user": row["user_id"], "key": key, "events": events, "seq": events[-1]["n"] if events else 0, "size": sum(len(e.get("text", "")) for e in events),
-         "busy": busy, "state": "work" if busy else "", "title": row["title"], "mode": "ask", "seen": time.monotonic(), "inbox": asyncio.Queue(maxsize=50), "new": asyncio.Event(), "closed": False}
+         "busy": busy, "state": "work" if busy else "", "title": row["title"], "mode": "ask", "seen": time.monotonic(), "inbox": asyncio.Queue(maxsize=50), "new": asyncio.Event(), "closed": False, "by": []}
     REMOTE[row["id"]] = s
     return s
 
@@ -2172,6 +2302,11 @@ async def agent_events(sid: str, b: RemoteEvents, u=Depends(code_user)):
             s["state"] = "work" if s["busy"] else ""
         if one["type"] == "mode":
             s["mode"] = "auto" if one.get("value") == "auto" else "ask"
+        if one["type"] == "user":  # siteden yazılan mesajın sahibi: ortak oturumda kimin sorduğu görünsün
+            hit = next((i for i, (text, _) in enumerate(s["by"]) if text == one.get("text", "").strip()), None)
+            if hit is not None:
+                one["by"] = s["by"][hit][1]
+                del s["by"][:hit + 1]
         if one["type"] == "user" and not s["title"]:
             s["title"] = " ".join(one.get("text", "").split())[:60]
         s["size"] += len(one.get("text", ""))
@@ -2232,6 +2367,9 @@ class HostPoll(BaseModel):
     os: str = Field(default="", max_length=40)
     version: str = Field(default="", max_length=20)
     close: bool = False  # uygulama kapanıyor
+    autostart: bool | None = None  # bilgisayar açılınca başlama ayarı; None: bu sistemde yok
+    mcp: list[str] = Field(default=[], max_length=200)  # kurulu MCP sunucularının adları
+    has: list[str] = Field(default=[], max_length=10)  # bulunan çalıştırıcılar: npx, uvx
 
 
 @app.post("/api/code/agent/host")
@@ -2249,7 +2387,13 @@ async def agent_host(b: HostPoll, u=Depends(code_user)):
         if sum(1 for v in HOSTS.values() if v["user"] == u["id"]) >= 5:
             raise fail(429, "rate_limited")
         b.id = secrets.token_urlsafe(12)
-        h = HOSTS[b.id] = {"user": u["id"], "key": u["key_id"], "name": clean(b.name) or "?", "os": clean(b.os), "version": clean(b.version), "inbox": asyncio.Queue(maxsize=10)}
+        h = HOSTS[b.id] = {"user": u["id"], "key": u["key_id"], "name": clean(b.name) or "?", "os": clean(b.os), "version": clean(b.version), "inbox": asyncio.Queue(maxsize=20)}
+        # Uygulama yeni açıldı: "uygulamayla birlikte başlat" seçili oturumlar aynı klasörde sürdürülür.
+        for r in await app.state.db.fetch("SELECT id,cwd FROM code_sessions WHERE user_id=$1 AND key_id=$2 AND autostart AND cwd<>'' ORDER BY seen_at DESC LIMIT 5", u["id"], u["key_id"]):
+            if r["id"] not in REMOTE:
+                h["inbox"].put_nowait({"type": "resume", "sid": r["id"], "cwd": r["cwd"]})
+    h["version"] = clean(b.version)
+    h["autostart"], h["mcp"], h["has"] = b.autostart, [clean(x)[:60] for x in b.mcp], [x for x in b.has if x in ("npx", "uvx")]
     h["seen"] = time.monotonic()
     items = []
     try:
@@ -2262,6 +2406,22 @@ async def agent_host(b: HostPoll, u=Depends(code_user)):
     return {"id": b.id, "items": items}
 
 
+def ver(v: str):
+    """'1.2.10' -> (1, 2, 10); okunamayan sürüm en eski sayılır."""
+    try:
+        return tuple(int(x) for x in v.split("."))
+    except ValueError:
+        return ()
+
+
+def latest_version():
+    """Yayımlanan masaüstü programının sürümü (derleme bunu indir/surum.txt dosyasına yazar)."""
+    try:
+        return (cfg.web_dir / "indir" / "surum.txt").read_text().strip()[:20]
+    except OSError:
+        return ""
+
+
 def remote_user(u):
     need(u, "code")
     need_consent(u)
@@ -2272,31 +2432,54 @@ def remote_user(u):
 async def remote_list(u=Depends(current_user)):
     remote_user(u)
     rows = await app.state.db.fetch("SELECT * FROM code_sessions WHERE user_id=$1 ORDER BY seen_at DESC LIMIT $2", u["id"], CODE_SESSIONS_MAX)
+    latest = latest_version()
     hosts = {v["key"]: k for k, v in HOSTS.items() if v["user"] == u["id"]}
     out = []
     for r in rows:
         live = REMOTE.get(r["id"])
         out.append({"id": r["id"], "name": r["name"], "cwd": r["cwd"], "os": r["os"], "since": r["created_at"].timestamp(), "seen": r["seen_at"].timestamp(), "title": r["title"],
-                    "online": bool(live), "busy": bool(live and live["busy"]), "mode": live["mode"] if live else "ask", "host": hosts.get(r["key_id"]), **json.loads(r["info"])})
-    return {"context": cfg.context_tokens, "sessions": out, "hosts": [{"id": k, "name": v["name"], "os": v["os"], "version": v["version"]} for k, v in HOSTS.items() if v["user"] == u["id"]]}
+                    "online": bool(live), "busy": bool(live and live["busy"]), "mode": live["mode"] if live else "ask", "host": hosts.get(r["key_id"]),
+                    "auto": r["autostart"], "team": r["team_id"] and str(r["team_id"]), "write": r["team_write"], **json.loads(r["info"])})
+    # Ekip arkadaşlarının paylaştığı oturumlar: bilgisayarın ağ bilgileri gösterilmez.
+    for r in await app.state.db.fetch(
+            "SELECT s.*, o.name AS owner, t.name AS team FROM code_sessions s JOIN team_members m ON m.team_id=s.team_id AND m.user_id=$1 AND m.state='active' "
+            "JOIN users o ON o.id=s.user_id JOIN teams t ON t.id=s.team_id WHERE s.user_id<>$1 ORDER BY s.seen_at DESC LIMIT $2", u["id"], CODE_SESSIONS_MAX):
+        live = REMOTE.get(r["id"])
+        out.append({"id": r["id"], "name": r["name"], "cwd": r["cwd"], "os": r["os"], "since": r["created_at"].timestamp(), "seen": r["seen_at"].timestamp(), "title": r["title"],
+                    "online": bool(live), "busy": bool(live and live["busy"]), "mode": live["mode"] if live else "ask", "host": None,
+                    "shared": {"by": r["owner"], "team": r["team"], "tid": str(r["team_id"]), "write": r["team_write"]}})
+    return {"context": cfg.context_tokens, "sessions": out,
+            "hosts": [{"id": k, "name": v["name"], "os": v["os"], "version": v["version"], "autostart": v["autostart"], "mcp": v["mcp"], "has": v["has"],
+                       "latest": latest, "update": ver(latest) > ver(v["version"]), "self": ver(v["version"]) >= (0, 8)} for k, v in HOSTS.items() if v["user"] == u["id"]]}
+
+
+async def remote_access(sid: str, u):
+    """Oturuma erişim: sahibi (owner), yazabilen ekip üyesi (write) ya da yalnızca izleyen ekip üyesi (read)."""
+    r = await app.state.db.fetchrow(
+        "SELECT s.*, (SELECT state FROM team_members m WHERE m.team_id=s.team_id AND m.user_id=$2) AS mine FROM code_sessions s WHERE s.id=$1", sid, u["id"])
+    if r and r["user_id"] == u["id"]:
+        return r, "owner"
+    if r and r["team_id"] and r["mine"] == "active":
+        return r, "write" if r["team_write"] else "read"
+    raise fail(404, "not_found")
 
 
 @app.get("/api/code/remote/{sid}/events")
 async def remote_events(sid: str, after: int = 0, u=Depends(current_user)):
     remote_user(u)
+    row, role = await remote_access(sid, u)
     s = REMOTE.get(sid)
-    if s and s["user"] == u["id"]:
+    if s:
         if not s["events"] or s["events"][-1]["n"] <= after:
             try:
                 await asyncio.wait_for(s["new"].wait(), 25)
             except asyncio.TimeoutError:
                 pass
-        return {"events": [e for e in s["events"] if e["n"] > after], "busy": s["busy"] and not s["closed"], "state": s["state"], "online": not s["closed"], "mode": s["mode"]}
-    await remote_row(sid, u["id"])
+        return {"events": [e for e in s["events"] if e["n"] > after], "busy": s["busy"] and not s["closed"], "state": s["state"], "online": not s["closed"], "mode": s["mode"], "role": role}
     rows = await app.state.db.fetch("SELECT event FROM code_events WHERE session_id=$1 AND n>$2 ORDER BY n LIMIT 3000", sid, after)
     if not rows:
         await asyncio.sleep(3)  # bağlı değil: site seyrek sorar
-    return {"events": [json.loads(r["event"]) for r in rows], "busy": False, "online": False, "mode": "ask"}
+    return {"events": [json.loads(r["event"]) for r in rows], "busy": False, "online": False, "mode": "ask", "role": role}
 
 
 class RemoteSend(BaseModel):
@@ -2309,10 +2492,16 @@ class RemoteSend(BaseModel):
 @app.post("/api/code/remote/{sid}/send")
 async def remote_send(sid: str, b: RemoteSend, u=Depends(current_user)):
     remote_user(u)
-    s = remote_of(sid, u["id"])
+    row, role = await remote_access(sid, u)
+    # Ekip üyesi yalnızca mesaj yazabilir ve çalışmayı durdurabilir; onaylar, onay modu ve bağlantı oturum sahibindedir.
+    if role == "read" or (role == "write" and b.type not in ("message", "stop")):
+        raise fail(403, "forbidden")
+    s = remote_of(sid, row["user_id"])
     await limit(f"remote:{u['id']}", 1200, "1 hour")
     if b.type == "message" and (not b.text.strip() or s["busy"]):
         raise fail(409, "busy")
+    if b.type == "message" and row["team_id"]:
+        s["by"] = s["by"][-20:] + [(b.text.strip(), u["name"])]
     try:
         s["inbox"].put_nowait(b.model_dump())
     except asyncio.QueueFull:
@@ -2698,6 +2887,375 @@ async def admin_save_cash(b: CashSettings, _=Depends(admin_user)):
     for k, v in values.items():
         setattr(cfg, k, v)
     return {}
+
+
+# --- Uygulama penceresi: kayıtlı giriş ----------------------------------------
+# Masaüstü uygulaması bağlandıktan sonra penceresinde yeniden şifre sorulmaz: uygulama kendi anahtarıyla
+# tek kullanımlık, bir dakikalık bir bilet alır; pencere o biletle açılınca site oturumu başlar.
+
+TICKETS: dict[str, tuple] = {}
+
+
+@app.post("/api/code/agent/window")
+async def agent_window(u=Depends(code_user)):
+    now = time.monotonic()
+    for k in [k for k, v in TICKETS.items() if v[1] < now]:
+        TICKETS.pop(k, None)
+    t = secrets.token_urlsafe(32)
+    TICKETS[token_hash(t)] = (u["id"], now + 60)
+    return {"url": f"/api/code/enter?t={t}"}
+
+
+@app.get("/api/code/enter")
+async def code_enter(t: str, request: Request):
+    v = TICKETS.pop(token_hash(t), None)
+    r = RedirectResponse("/sohbet#code", 303, headers={"Cache-Control": "no-store"})
+    if v and v[1] > time.monotonic():
+        try:
+            same = (await current_user(request))["id"] == v[0]
+        except HTTPException:
+            same = False
+        if not same:
+            await start_session(request, r, v[0])
+    return r
+
+
+# --- Uygulamaya giden istekler: ayar, MCP kurulumu, diğer uygulamalar ----------
+
+def host_of(hid: str, u):
+    h = HOSTS.get(hid)
+    if not h or h["user"] != u["id"]:
+        raise fail(409, "offline")
+    return h
+
+
+def host_put(h, item):
+    try:
+        h["inbox"].put_nowait(item)
+    except asyncio.QueueFull:
+        raise fail(429, "rate_limited")
+
+
+class HostConfig(BaseModel):
+    autostart: bool
+
+
+@app.post("/api/code/host/{hid}/config")
+async def host_config(hid: str, b: HostConfig, u=Depends(current_user)):
+    remote_user(u)
+    h = host_of(hid, u)
+    await limit(f"host:{u['id']}", 120, "1 hour")
+    host_put(h, {"type": "config", "autostart": b.autostart})
+    return {}
+
+
+@app.post("/api/code/host/{hid}/update")
+async def host_update(hid: str, u=Depends(current_user)):
+    """Bağlı bilgisayardaki uygulama yeni sürümü indirir, doğrular, kurar ve yeniden açılır."""
+    remote_user(u)
+    h = host_of(hid, u)
+    await limit(f"host:{u['id']}", 120, "1 hour")
+    host_put(h, {"type": "update"})
+    return {}
+
+
+MARKET = json.loads((Path(__file__).parent / "mcp_market.json").read_text())
+MARKET_BY = {e["id"]: e for e in MARKET}
+
+
+@app.get("/api/mcp/market")
+async def mcp_market(u=Depends(current_user)):
+    return {"items": [{k: e.get(k) for k in ("id", "name", "by", "cat", "tr", "en", "site", "run", "inputs", "tested")} for e in MARKET]}
+
+
+class McpInstall(BaseModel):
+    id: str = Field(max_length=60)
+    values: dict[str, str] = Field(default={}, max_length=10)
+    remove: bool = False
+
+
+@app.post("/api/code/host/{hid}/mcp")
+async def host_mcp(hid: str, b: McpInstall, u=Depends(current_user)):
+    """Marketteki bir MCP sunucusunu bağlı bilgisayara kurar ya da kaldırır. Yalnızca katalogdaki tanımlar gider;
+    üyenin girdiği anahtarlar saklanmaz ve kayda yazılmaz, bellekteki sıradan bilgisayara aktarılır."""
+    remote_user(u)
+    h = host_of(hid, u)
+    e = MARKET_BY.get(b.id)
+    if not e:
+        raise fail(404, "not_found")
+    await limit(f"host:{u['id']}", 120, "1 hour")
+    if b.remove:
+        host_put(h, {"type": "mcp", "name": e["id"], "remove": True})
+        return {}
+    args, env, headers = list(e.get("args") or []), {}, {}
+    for i in e["inputs"]:
+        v = clean(b.values.get(i["key"], "")).strip()
+        if len(v) > 2000 or (i.get("required") and not v):
+            raise fail(422, "invalid")
+        if not v:
+            continue
+        if i["kind"] == "arg":
+            args.append(v)
+        elif i["kind"] == "env":
+            env[i["key"]] = v
+        else:
+            headers[i["key"]] = i.get("prefix", "") + v
+    if e["run"] == "http":
+        conf = {"type": "http", "url": e["url"], **({"headers": headers} if headers else {})}
+    else:
+        conf = {"command": e["run"], "args": (["-y"] if e["run"] == "npx" else []) + [e["pkg"]] + args, **({"env": env} if env else {})}
+    host_put(h, {"type": "mcp", "name": e["id"], "conf": conf})
+    await note(app.state.db, u["id"], "mcp_install", None, e["id"])
+    return {}
+
+
+# Diğer uygulamalar: yönetici tanımlar (ad, açıklama, sistem başına indirme adresi ve SHA-256 özeti);
+# üye Ayarlar'dan görür, masaüstü uygulaması bağlıysa oradan indirip kurar.
+APP_OS = ("windows", "linux")
+
+
+class AppBuild(BaseModel):
+    url: str = Field(pattern=r"^https://[^\s]{4,400}$")
+    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    args: list[Annotated[str, StringConstraints(max_length=100)]] = Field(default=[], max_length=10)
+
+
+class AppItem(BaseModel):
+    id: str = Field(pattern=r"^[a-z0-9-]{1,40}$")
+    name: str = Field(min_length=1, max_length=60)
+    tr: str = Field(default="", max_length=300)
+    en: str = Field(default="", max_length=300)
+    version: str = Field(default="", max_length=30)
+    site: str = Field(default="", pattern=r"^(https://[^\s]{4,300})?$")
+    windows: AppBuild | None = None
+    linux: AppBuild | None = None
+
+
+class AppList(BaseModel):
+    apps: list[AppItem] = Field(max_length=50)
+
+
+async def app_list():
+    v = await app.state.db.fetchval("SELECT value FROM settings WHERE key='apps'")
+    return json.loads(v) if v else []
+
+
+@app.get("/api/apps")
+async def apps(u=Depends(current_user)):
+    return {"apps": [{**{k: a.get(k, "") for k in ("id", "name", "tr", "en", "version", "site")}, **{o: (a.get(o) or {}).get("url", "") for o in APP_OS}} for a in await app_list()]}
+
+
+@app.get("/api/admin/apps")
+async def admin_apps(u=Depends(admin_user)):
+    return {"apps": await app_list()}
+
+
+@app.post("/api/admin/apps")
+async def admin_apps_save(b: AppList, u=Depends(admin_user)):
+    if len({a.id for a in b.apps}) != len(b.apps):
+        raise fail(422, "invalid")
+    await app.state.db.execute("INSERT INTO settings VALUES('apps',$1) ON CONFLICT (key) DO UPDATE SET value=excluded.value", json.dumps([a.model_dump() for a in b.apps], ensure_ascii=False))
+    await note(app.state.db, u["id"], "apps_saved", None, len(b.apps), actor=u)
+    return {}
+
+
+class AppInstall(BaseModel):
+    id: str = Field(max_length=40)
+
+
+@app.post("/api/code/host/{hid}/app")
+async def host_app(hid: str, b: AppInstall, u=Depends(current_user)):
+    remote_user(u)
+    h = host_of(hid, u)
+    a = next((a for a in await app_list() if a["id"] == b.id), None)
+    build = a and a.get("windows" if h["os"] == "Windows" else "linux" if h["os"] == "Linux" else "")
+    if not build:
+        raise fail(404, "not_found")
+    await limit(f"host:{u['id']}", 120, "1 hour")
+    host_put(h, {"type": "app", "name": a["name"], "url": build["url"], "sha256": build["sha256"], "args": build["args"]})
+    await note(app.state.db, u["id"], "app_install", None, a["id"])
+    return {}
+
+
+# --- Code oturumu: uygulamayla başlatma ve ekiple paylaşma ---------------------
+
+class SessionAuto(BaseModel):
+    on: bool
+
+
+@app.post("/api/code/remote/{sid}/auto")
+async def remote_auto(sid: str, b: SessionAuto, u=Depends(current_user)):
+    remote_user(u)
+    await remote_row(sid, u["id"])
+    await app.state.db.execute("UPDATE code_sessions SET autostart=$2 WHERE id=$1 AND user_id=$3", sid, b.on, u["id"])
+    return {}
+
+
+class SessionShare(BaseModel):
+    team: UUID | None = None  # boş: paylaşım kapanır
+    write: bool = False
+
+
+@app.post("/api/code/remote/{sid}/share")
+async def remote_share(sid: str, b: SessionShare, u=Depends(current_user)):
+    remote_user(u)
+    await remote_row(sid, u["id"])
+    if b.team:
+        await team_member(b.team, u)
+    await app.state.db.execute("UPDATE code_sessions SET team_id=$2,team_write=$3 WHERE id=$1 AND user_id=$4", sid, b.team, bool(b.team) and b.write, u["id"])
+    return {}
+
+
+# --- Ekip ----------------------------------------------------------------------
+# Üye ekip kurar, sistemdeki başka üyeleri e-postayla davet eder. Davet edilen kabul edince ekibe girer.
+# Ekip üyeleri birbirinin adını görür; e-postaları yalnızca ekibin kurucusu görür.
+
+TEAM_NEW: dict[UUID, asyncio.Event] = {}
+TEAMS_MAX, TEAM_SIZE = 5, 30
+
+
+def team_wake(tid):
+    old = TEAM_NEW.pop(tid, None)
+    if old:
+        old.set()
+
+
+async def team_member(tid: UUID, u, owner=False):
+    r = await app.state.db.fetchrow("SELECT t.*, m.state FROM teams t JOIN team_members m ON m.team_id=t.id AND m.user_id=$2 WHERE t.id=$1", tid, u["id"])
+    if not r or r["state"] != "active" or (owner and r["owner_id"] != u["id"]):
+        raise fail(404, "not_found")
+    return r
+
+
+class TeamName(BaseModel):
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
+
+
+@app.get("/api/teams")
+async def teams(u=Depends(current_user)):
+    db = app.state.db
+    mine = await db.fetch(
+        "SELECT t.id,t.name,t.owner_id,m.state,o.name AS owner,"
+        "(SELECT count(*) FROM team_messages x WHERE x.team_id=t.id AND x.id>m.read_id AND x.user_id IS DISTINCT FROM m.user_id) AS unread "
+        "FROM team_members m JOIN teams t ON t.id=m.team_id JOIN users o ON o.id=t.owner_id WHERE m.user_id=$1 ORDER BY t.created_at", u["id"])
+    people = await db.fetch(
+        "SELECT m.team_id,m.user_id,m.state,p.name,p.email FROM team_members m JOIN users p ON p.id=m.user_id "
+        "WHERE m.team_id = ANY($1::uuid[]) ORDER BY m.created_at", [t["id"] for t in mine if t["state"] == "active"])
+    out, invites = [], []
+    for t in mine:
+        if t["state"] != "active":
+            invites.append({"id": str(t["id"]), "name": t["name"], "by": t["owner"]})
+            continue
+        own = t["owner_id"] == u["id"]
+        out.append({"id": str(t["id"]), "name": t["name"], "owner": own, "unread": t["unread"], "members": [
+            {"id": str(p["user_id"]), "name": p["name"], "state": p["state"], "me": p["user_id"] == u["id"], "owner": p["user_id"] == t["owner_id"],
+             **({"email": p["email"]} if own or p["user_id"] == u["id"] else {})}
+            for p in people if p["team_id"] == t["id"] and (own or p["state"] == "active")]})
+    return {"teams": out, "invites": invites}
+
+
+@app.post("/api/teams")
+async def team_create(b: TeamName, u=Depends(current_user)):
+    db = app.state.db
+    if await db.fetchval("SELECT count(*) FROM teams WHERE owner_id=$1", u["id"]) >= TEAMS_MAX:
+        raise fail(409, "team_limit")
+    async with db.acquire() as c, c.transaction():
+        tid = await c.fetchval("INSERT INTO teams(owner_id,name) VALUES($1,$2) RETURNING id", u["id"], clean(b.name))
+        await c.execute("INSERT INTO team_members(team_id,user_id,state) VALUES($1,$2,'active')", tid, u["id"])
+    return {"id": str(tid)}
+
+
+@app.post("/api/teams/{tid}/name")
+async def team_rename(tid: UUID, b: TeamName, u=Depends(current_user)):
+    await team_member(tid, u, owner=True)
+    await app.state.db.execute("UPDATE teams SET name=$2 WHERE id=$1", tid, clean(b.name))
+    return {}
+
+
+@app.delete("/api/teams/{tid}")
+async def team_delete(tid: UUID, u=Depends(current_user)):
+    await team_member(tid, u, owner=True)
+    await app.state.db.execute("DELETE FROM teams WHERE id=$1", tid)
+    team_wake(tid)
+    return {}
+
+
+class TeamInvite(BaseModel):
+    email: EmailStr
+
+
+@app.post("/api/teams/{tid}/invite")
+async def team_invite(tid: UUID, b: TeamInvite, u=Depends(current_user)):
+    """E-posta sistemde kayıtlıysa davet düşer. Yanıt her durumda aynıdır: bir adresin üye olup olmadığı buradan öğrenilemez."""
+    await team_member(tid, u, owner=True)
+    await limit(f"invite:{u['id']}", 30, "1 day")
+    db = app.state.db
+    if await db.fetchval("SELECT count(*) FROM team_members WHERE team_id=$1", tid) >= TEAM_SIZE:
+        raise fail(409, "team_limit")
+    await db.execute("INSERT INTO team_members(team_id,user_id,state) SELECT $1,id,'invited' FROM users WHERE lower(email)=lower($2) AND active AND approved ON CONFLICT DO NOTHING", tid, b.email)
+    return {}
+
+
+@app.post("/api/teams/{tid}/accept")
+async def team_accept(tid: UUID, u=Depends(current_user)):
+    # Yeni üye eski yazışmayı okunmamış görmesin: okuma imi son mesaja konur.
+    n = await app.state.db.execute(
+        "UPDATE team_members SET state='active', read_id=coalesce((SELECT max(id) FROM team_messages WHERE team_id=$1),0) WHERE team_id=$1 AND user_id=$2 AND state='invited'", tid, u["id"])
+    if n == "UPDATE 0":
+        raise fail(404, "not_found")
+    return {}
+
+
+@app.delete("/api/teams/{tid}/members/{uid}")
+async def team_remove(tid: UUID, uid: str, u=Depends(current_user)):
+    """Üye kendini çıkarır (daveti reddetmek de budur); kurucu başkasını çıkarır. Kurucu çıkamaz, ekibi siler."""
+    db = app.state.db
+    target = u["id"] if uid == "me" else UUID(uid) if re.fullmatch(r"[0-9a-f-]{36}", uid) else None
+    t = await db.fetchrow("SELECT owner_id FROM teams WHERE id=$1", tid)
+    if not t or not target or target == t["owner_id"] or (target != u["id"] and t["owner_id"] != u["id"]):
+        raise fail(404, "not_found")
+    async with db.acquire() as c, c.transaction():
+        if await c.execute("DELETE FROM team_members WHERE team_id=$1 AND user_id=$2", tid, target) == "DELETE 0":
+            raise fail(404, "not_found")
+        await c.execute("UPDATE code_sessions SET team_id=NULL,team_write=false WHERE team_id=$1 AND user_id=$2", tid, target)
+    team_wake(tid)
+    return {}
+
+
+class TeamMessage(BaseModel):
+    body: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]
+
+
+@app.get("/api/teams/{tid}/messages")
+async def team_messages(tid: UUID, after: int = 0, wait: bool = False, u=Depends(current_user)):
+    """Ekip yazışması: after'dan sonraki son 100 mesaj. wait verilirse yeni mesaj gelene kadar bekler (canlı)."""
+    await team_member(tid, u)
+    db = app.state.db
+    q = ("SELECT x.id,x.body,x.created_at,x.user_id,coalesce(p.name,'') AS name FROM team_messages x LEFT JOIN users p ON p.id=x.user_id "
+         "WHERE x.team_id=$1 AND x.id>$2 ORDER BY x.id DESC LIMIT 100")
+    rows = await db.fetch(q, tid, after)
+    if not rows and wait:
+        try:
+            await asyncio.wait_for(TEAM_NEW.setdefault(tid, asyncio.Event()).wait(), 25)
+        except asyncio.TimeoutError:
+            pass
+        await team_member(tid, u)  # beklerken ekipten çıkarılmış olabilir
+        rows = await db.fetch(q, tid, after)
+    if rows:
+        await db.execute("UPDATE team_members SET read_id=greatest(read_id,$3) WHERE team_id=$1 AND user_id=$2", tid, u["id"], rows[0]["id"])
+    return {"messages": [{"id": r["id"], "body": r["body"], "at": r["created_at"].timestamp(), "name": r["name"], "me": r["user_id"] == u["id"]} for r in reversed(rows)]}
+
+
+@app.post("/api/teams/{tid}/messages")
+async def team_send(tid: UUID, b: TeamMessage, u=Depends(current_user)):
+    await team_member(tid, u)
+    await limit(f"teammsg:{u['id']}", 600, "1 hour")
+    db = app.state.db
+    mid = await db.fetchval("INSERT INTO team_messages(team_id,user_id,body) VALUES($1,$2,$3) RETURNING id", tid, u["id"], b.body)
+    await db.execute("DELETE FROM team_messages WHERE team_id=$1 AND id<=$2", tid, mid - 5000)  # ekip başına yaklaşık son 5000 mesaj saklanır (numaralar ekipler arasında ortaktır, eski kayıtlar da böyle temizlenir)
+    await db.execute("UPDATE team_members SET read_id=greatest(read_id,$3) WHERE team_id=$1 AND user_id=$2", tid, u["id"], mid)
+    team_wake(tid)
+    return {"id": mid}
 
 
 @app.get("/api/health")

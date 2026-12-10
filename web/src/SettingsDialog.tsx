@@ -1,15 +1,16 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { api, codeOf, FEATURES, logout, type User } from "./api";
+import Apps from "./Apps";
 import { BarChart } from "./Chart";
-import { usePrefs, type Key } from "./i18n";
+import { SKINS, usePrefs, type Key } from "./i18n";
 import { useSession } from "./main";
 import { Avatar, Segments } from "./UserMenu";
 
-export type Section = "genel" | "kullanim" | "guvenlik" | "hesap";
+export type Section = "genel" | "kullanim" | "uygulamalar" | "guvenlik" | "hesap";
 type Account = User & { storage: number; storage_limit: number; sessions: number; chats: number; used_30d: number; renews_at: string | null; created_at: string };
 const Icon = ({ d }: { d: string }) => <svg viewBox="0 0 24 24" aria-hidden="true"><path d={d} /></svg>;
-const NAV: [Section, Key, string][] = [["genel", "general", "M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5"], ["kullanim", "usage", "M6 19v-6M12 19V5M18 19v-9"], ["guvenlik", "security", "M7 11h10v8H7zM9 11V8a3 3 0 0 1 6 0v3"], ["hesap", "account", "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8M4.5 20c.5-4 3.5-6 7.5-6s7 2 7.5 6"]];
+const NAV: [Section, Key, string][] = [["genel", "general", "M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5"], ["kullanim", "usage", "M6 19v-6M12 19V5M18 19v-9"], ["uygulamalar", "appsTab", "M5 5h6v6H5zM13 5h6v6h-6zM5 13h6v6H5zM13 13h6v6h-6z"], ["guvenlik", "security", "M7 11h10v8H7zM9 11V8a3 3 0 0 1 6 0v3"], ["hesap", "account", "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8M4.5 20c.5-4 3.5-6 7.5-6s7 2 7.5 6"]];
 const Row = ({ label, note, children }: { label: string; note?: string; children?: ReactNode }) => <div className="set-row"><div><span>{label}</span>{note && <small>{note}</small>}</div>{children}</div>;
 const Switch = ({ on, set, label }: { on: boolean; set(v: boolean): void; label: string }) => <button type="button" className="switch" role="switch" aria-checked={on} aria-label={label} onClick={() => set(!on)}><i /></button>;
 
@@ -26,7 +27,7 @@ function Memory({ fail }: { fail(e: unknown): void }) {
 }
 
 function General({ fail }: { fail(e: unknown): void }) {
-  const { t, lang, mode, think, thoughts, setLang, setMode, setThink, setThoughts } = usePrefs(), { user, setUser } = useSession();
+  const { t, lang, mode, theme, skin, think, thoughts, setLang, setMode, setSkin, setThink, setThoughts } = usePrefs(), { user, setUser } = useSession();
   const [name, setName] = useState(user!.name), [busy, setBusy] = useState(false), pick = useRef<HTMLInputElement>(null);
   async function run(f: () => Promise<Partial<User>>) { setBusy(true); fail(""); try { setUser({ ...user!, ...(await f()) }); } catch (e) { fail(e); } setBusy(false); }
   return <>
@@ -36,7 +37,9 @@ function General({ fail }: { fail(e: unknown): void }) {
       {user!.avatar && <button className="btn" disabled={busy} onClick={() => run(async () => { await api("/account/avatar", "DELETE"); return { avatar: null }; })}>{t("removePicture")}</button>}<button className="btn" disabled={busy} onClick={() => pick.current!.click()}>{t(user!.avatar ? "changePicture" : "uploadPicture")}</button></div></div>
     <form className="set-row" onSubmit={e => { e.preventDefault(); void run(async () => { await api("/account/name", "POST", { name: name.trim() }); return { name: name.trim() }; }); }}><label htmlFor="set-name">{t("name")}</label><div className="acts-s"><input id="set-name" value={name} onChange={e => setName(e.target.value)} required maxLength={60} autoComplete="given-name" />{name.trim() !== user!.name && <button className="btn primary" disabled={busy || !name.trim()}>{t("save")}</button>}</div></form>
     <h3>{t("appearance")}</h3>
-    <Row label={t("theme")} note={t("autoNote")}><Segments label={t("theme")} value={mode} options={[["auto", t("autoShort")], ["light", t("mode_light")], ["dark", t("mode_dark")]]} onChange={setMode} /></Row>
+    <div className="set-row" style={{ borderBottom: 0, minHeight: 0, paddingBottom: 0 }}><div><span id="skin-label">{t("theme")}</span><small>{t("skinNote")}</small></div></div>
+    <div className="skins" role="radiogroup" aria-labelledby="skin-label">{SKINS.map(x => <button key={x} type="button" role="radio" aria-checked={skin === x} data-skin={x} data-theme={theme} onClick={() => setSkin(x)}><i aria-hidden="true" />{t(`skin_${x}`)}</button>)}</div>
+    <Row label={t("dayNight")} note={t("autoNote")}><Segments label={t("dayNight")} value={mode} options={[["auto", t("autoShort")], ["light", t("mode_light")], ["dark", t("mode_dark")]]} onChange={setMode} /></Row>
     <Row label={t("language")}><Segments label={t("language")} value={lang} options={[["tr", "Türkçe"], ["en", "English"]]} onChange={setLang} /></Row>
     {user!.features.includes("think") && <><h3>{t("chat")}</h3><Row label={t("think")} note={t("thinkNote")}><Switch on={think} set={setThink} label={t("think")} /></Row><Row label={t("showThoughts")}><Switch on={thoughts} set={setThoughts} label={t("showThoughts")} /></Row></>}
     <Memory fail={fail} />
@@ -93,7 +96,7 @@ export default function SettingsDialog({ section, onSection, onClose }: { sectio
     <nav aria-label={t("settings")}><h2>{t("settings")}</h2>{NAV.map(([k, label, d]) => <button key={k} aria-current={k === section ? "page" : undefined} onClick={() => onSection(k)}><Icon d={d} />{t(label)}</button>)}</nav>
     <button className="icon-btn shut" onClick={onClose} aria-label={t("close")} title={t("close")}><Icon d="M6 6l12 12M18 6 6 18" /></button>
     <div className="set-body" ref={body}>{error && <p className="error" role="alert">{err(error)}</p>}{done && <p className="okmsg" role="status">{done}</p>}
-      {section === "genel" && <General fail={fail} />}{section === "kullanim" && <Usage acc={acc} fail={fail} />}{section === "guvenlik" && <Security acc={acc} act={act} />}
+      {section === "genel" && <General fail={fail} />}{section === "kullanim" && <Usage acc={acc} fail={fail} />}{section === "uygulamalar" && <Apps fail={fail} />}{section === "guvenlik" && <Security acc={acc} act={act} />}
       {section === "hesap" && <><h3>{t("account")}</h3><Row label={t("email")}><span className="val">{user!.email}</span></Row>{acc && <Row label={t("memberSince")}><span className="val">{new Date(acc.created_at).toLocaleDateString(lang, { dateStyle: "long" })}</span></Row>}<Row label={t("logoutRow")}><button className="btn" onClick={logout}>{t("logout")}</button></Row>
         <h3>{t("myData")}</h3><p className="small">{t("myDataBody")}</p><Row label={t("myData")}><a className="btn" href="/api/account/export" download>{t("download")}</a></Row>
         <h3>{t("deleteAccount")}</h3><form className="set-form" onSubmit={e => { e.preventDefault(); setError(""); api("/account/delete", "POST", { password: new FormData(e.currentTarget).get("password") }).then(() => location.replace("/"), fail); }}><p className="small">{t("deleteAccountBody")}</p><label>{t("password")}<input name="password" type="password" required autoComplete="current-password" /></label><button className="btn danger">{t("deleteAccount")}</button></form></>}

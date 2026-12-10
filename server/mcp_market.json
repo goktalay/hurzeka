@@ -1,0 +1,1419 @@
+[
+ {
+  "id": "filesystem",
+  "registry": "io.github.modelcontextprotocol/server-filesystem",
+  "name": "Filesystem",
+  "by": "Model Context Protocol",
+  "cat": "dev",
+  "tr": "Seçtiğin klasörlerde dosya okur, yazar, arar.",
+  "en": "Reads, writes and searches files in the folders you allow.",
+  "site": "https://github.com/modelcontextprotocol/servers",
+  "inputs": [
+   {
+    "kind": "arg",
+    "key": "dir",
+    "tr": "İzin verilen klasör",
+    "en": "Allowed folder",
+    "required": true,
+    "hint": "C:\\Projeler"
+   }
+  ],
+  "run": "npx",
+  "pkg": "@modelcontextprotocol/server-filesystem",
+  "args": [],
+  "tested": false
+ },
+ {
+  "id": "memory",
+  "registry": "io.github.modelcontextprotocol/server-memory",
+  "name": "Memory",
+  "by": "Model Context Protocol",
+  "cat": "dev",
+  "tr": "Oturumlar arasında kalan bilgi grafiği belleği.",
+  "en": "Knowledge-graph memory that persists between sessions.",
+  "site": "https://github.com/modelcontextprotocol/servers",
+  "inputs": [],
+  "run": "npx",
+  "pkg": "@modelcontextprotocol/server-memory",
+  "args": [],
+  "tested": false
+ },
+ {
+  "id": "sequential-thinking",
+  "registry": "io.github.modelcontextprotocol/server-sequential-thinking",
+  "name": "Sequential Thinking",
+  "by": "Model Context Protocol",
+  "cat": "dev",
+  "tr": "Zor sorunları adım adım düşünme aracı.",
+  "en": "Step-by-step thinking tool for hard problems.",
+  "site": "https://github.com/modelcontextprotocol/servers",
+  "inputs": [],
+  "run": "npx",
+  "pkg": "@modelcontextprotocol/server-sequential-thinking",
+  "args": [],
+  "tested": false
+ },
+ {
+  "id": "everything",
+  "registry": "io.github.modelcontextprotocol/server-everything",
+  "name": "Everything",
+  "by": "Model Context Protocol",
+  "cat": "dev",
+  "tr": "MCP'nin her özelliğini deneyen örnek sunucu.",
+  "en": "Reference server that exercises every MCP feature.",
+  "site": "https://github.com/modelcontextprotocol/servers",
+  "inputs": [],
+  "run": "npx",
+  "pkg": "@modelcontextprotocol/server-everything",
+  "args": [],
+  "tested": false
+ },
+ {
+  "id": "fetch",
+  "registry": "io.github.modelcontextprotocol/server-fetch",
+  "name": "Fetch",
+  "by": "Model Context Protocol",
+  "cat": "web",
+  "tr": "Web sayfasını indirip okunur metne çevirir.",
+  "en": "Fetches a web page and converts it to readable text.",
+  "site": "https://github.com/modelcontextprotocol/servers",
+  "inputs": [],
+  "run": "uvx",
+  "pkg": "mcp-server-fetch",
+  "args": [],
+  "tested": false
+ },
+ {
+  "id": "git",
+  "registry": "io.github.modelcontextprotocol/server-git",
+  "name": "Git",
+  "by": "Model Context Protocol",
+  "cat": "dev",
+  "tr": "Git deposunu okur: durum, fark, geçmiş, commit.",
+  "en": "Works with Git repositories: status, diff, log, commit.",
+  "site": "https://github.com/modelcontextprotocol/servers",
+  "inputs": [],
+  "run": "uvx",
+  "pkg": "mcp-server-git",
+  "args": [],
+  "tested": false
+ },
+ {
+  "id": "time",
+  "registry": "io.github.modelcontextprotocol/server-time",
+  "name": "Time",
+  "by": "Model Context Protocol",
+  "cat": "dev",
+  "tr": "Güncel saat ve saat dilimi çevirisi.",
+  "en": "Current time and timezone conversion.",
+  "site": "https://github.com/modelcontextprotocol/servers",
+  "inputs": [],
+  "run": "uvx",
+  "pkg": "mcp-server-time",
+  "args": [],
+  "tested": false
+ },
+ {
+  "id": "playwright",
+  "registry": "io.github.microsoft/playwright-mcp",
+  "name": "Playwright",
+  "by": "Microsoft",
+  "cat": "web",
+  "tr": "Tarayıcıyı kullanır: sayfa açar, tıklar, form doldurur.",
+  "en": "Drives a browser: opens pages, clicks, fills forms.",
+  "site": "https://github.com/microsoft/playwright-mcp",
+  "inputs": [],
+  "run": "npx",
+  "pkg": "@playwright/mcp",
+  "args": [],
+  "tested": false
+ },
+ {
+  "id": "chrome-devtools",
+  "registry": "io.github.ChromeDevTools/chrome-devtools-mcp",
+  "name": "Chrome DevTools MCP",
+  "by": "Google Chrome",
+  "cat": "web",
+  "tr": "Chrome geliştirici araçları: konsol, ağ, performans.",
+  "en": "Chrome DevTools: console, network, performance.",
+  "site": "https://github.com/ChromeDevTools/chrome-devtools-mcp",
+  "inputs": [],
+  "run": "npx",
+  "pkg": "chrome-devtools-mcp",
+  "args": [],
+  "tested": false
+ },
+ {
+  "id": "context7",
+  "registry": "io.github.upstash/context7",
+  "name": "Context7",
+  "by": "Upstash",
+  "cat": "docs",
+  "tr": "Kitaplıkların güncel belgelerini getirir.",
+  "en": "Brings up-to-date library documentation.",
+  "site": "https://context7.com",
+  "inputs": [],
+  "run": "npx",
+  "pkg": "@upstash/context7-mcp",
+  "args": [],
+  "tested": false
+ },
+ {
+  "id": "github",
+  "registry": "io.github.github/github-mcp-server",
+  "name": "GitHub",
+  "by": "GitHub",
+  "cat": "dev",
+  "tr": "Depolar, issue'lar, pull request'ler.",
+  "en": "Repositories, issues and pull requests.",
+  "site": "https://github.com/github/github-mcp-server",
+  "inputs": [
+   {
+    "kind": "header",
+    "key": "Authorization",
+    "prefix": "Bearer ",
+    "tr": "GitHub erişim anahtarı (PAT)",
+    "en": "GitHub personal access token",
+    "required": true,
+    "secret": true
+   }
+  ],
+  "run": "http",
+  "url": "https://api.githubcopilot.com/mcp/",
+  "tested": false
+ },
+ {
+  "id": "sentry",
+  "registry": "io.github.getsentry/sentry-mcp",
+  "name": "Sentry",
+  "by": "Sentry",
+  "cat": "ops",
+  "tr": "Hata kayıtlarını ve sorunları inceler.",
+  "en": "Inspects errors and issues.",
+  "site": "https://mcp.sentry.dev",
+  "inputs": [
+   {
+    "kind": "env",
+    "key": "SENTRY_AUTH_TOKEN",
+    "tr": "SENTRY_AUTH_TOKEN",
+    "en": "Sentry auth token",
+    "required": false,
+    "secret": true
+   }
+  ],
+  "run": "npx",
+  "pkg": "@sentry/mcp-server",
+  "args": [],
+  "tested": false
+ },
+ {
+  "id": "firecrawl",
+  "registry": "io.github.firecrawl/firecrawl-mcp-server",
+  "name": "Firecrawl MCP Server",
+  "by": "Firecrawl",
+  "cat": "web",
+  "tr": "Web'de arar, sayfaları tarar ve içerik çıkarır.",
+  "en": "Searches, scrapes and crawls the web.",
+  "site": "https://github.com/firecrawl/firecrawl-mcp-server.git",
+  "inputs": [
+   {
+    "kind": "env",
+    "key": "FIRECRAWL_API_KEY",
+    "tr": "FIRECRAWL_API_KEY",
+    "en": "Your API key for Firecrawl",
+    "required": false,
+    "secret": true
+   }
+  ],
+  "run": "npx",
+  "pkg": "firecrawl-mcp",
+  "args": [],
+  "tested": false
+ },
+ {
+  "id": "tavily",
+  "registry": "io.github.tavily-ai/tavily-mcp",
+  "name": "Tavily",
+  "by": "Tavily",
+  "cat": "web",
+  "tr": "Yapay zekâ için web araması.",
+  "en": "Web search built for AI.",
+  "site": "https://github.com/tavily-ai/tavily-mcp",
+  "inputs": [
+   {
+    "kind": "env",
+    "key": "TAVILY_API_KEY",
+    "tr": "TAVILY_API_KEY",
+    "en": "Your Tavily API key from tavily.com",
+    "required": true,
+    "secret": true
+   }
+  ],
+  "run": "npx",
+  "pkg": "tavily-mcp",
+  "args": [],
+  "tested": false
+ },
+ {
+  "id": "brave-search",
+  "registry": "io.github.brave/brave-search-mcp-server",
+  "name": "Brave Search",
+  "by": "Brave",
+  "cat": "web",
+  "tr": "Brave ile web, görsel ve haber araması.",
+  "en": "Web, image and news search with Brave.",
+  "site": "https://github.com/brave/brave-search-mcp-server",
+  "inputs": [
+   {
+    "kind": "env",
+    "key": "BRAVE_API_KEY",
+    "tr": "BRAVE_API_KEY",
+    "en": "Your API key for the service",
+    "required": true,
+    "secret": true
+   }
+  ],
+  "run": "npx",
+  "pkg": "@brave/brave-search-mcp-server",
+  "args": [],
+  "tested": false
+ },
+ {
+  "id": "perplexity",
+  "registry": "ai.perplexity/mcp-server",
+  "name": "Perplexity API Platform",
+  "by": "Perplexity",
+  "cat": "web",
+  "tr": "Perplexity ile güncel arama ve araştırma.",
+  "en": "Live search and research with Perplexity.",
+  "site": "",
+  "inputs": [
+   {
+    "kind": "env",
+    "key": "PERPLEXITY_API_KEY",
+    "tr": "PERPLEXITY_API_KEY",
+    "en": "Perplexity API key",
+    "required": true,
+    "secret": true
+   }
+  ],
+  "run": "npx",
+  "pkg": "@perplexity-ai/mcp-server",
+  "args": [],
+  "tested": false
+ },
+ {
+  "id": "exa",
+  "registry": "ai.exa/exa",
+  "name": "Exa",
+  "by": "Exa",
+  "cat": "web",
+  "tr": "Web araması ve sayfa içeriği getirme.",
+  "en": "Web search and page content retrieval.",
+  "site": "https://exa.ai",
+  "inputs": [],
+  "run": "http",
+  "url": "https://mcp.exa.ai/mcp",
+  "tested": true
+ },
+ {
+  "id": "mongodb",
+  "registry": "io.github.mongodb-js/mongodb-mcp-server",
+  "name": "Mongodb",
+  "by": "MongoDB",
+  "cat": "data",
+  "tr": "MongoDB veritabanlarını sorgular ve yönetir.",
+  "en": "Queries and manages MongoDB databases.",
+  "site": "https://github.com/mongodb-js/mongodb-mcp-server",
+  "inputs": [
+   {
+    "kind": "env",
+    "key": "MDB_MCP_CONNECTION_STRING",
+    "tr": "Bağlantı adresi",
+    "en": "Connection string",
+    "secret": true,
+    "hint": "mongodb://..."
+   }
+  ],
+  "run": "npx",
+  "pkg": "mongodb-mcp-server",
+  "args": [],
+  "tested": false
+ },
+ {
+  "id": "supabase",
+  "registry": "com.supabase/mcp",
+  "name": "Supabase",
+  "by": "Supabase",
+  "cat": "data",
+  "tr": "Supabase projelerini ve veritabanını yönetir.",
+  "en": "Manages Supabase projects and databases.",
+  "site": "https://supabase.com/mcp",
+  "inputs": [
+   {
+    "kind": "env",
+    "key": "SUPABASE_ACCESS_TOKEN",
+    "tr": "SUPABASE_ACCESS_TOKEN",
+    "en": "Personal access token for Supabase API",
+    "required": true,
+    "secret": true
+   }
+  ],
+  "run": "npx",
+  "pkg": "@supabase/mcp-server-supabase",
+  "args": [],
+  "tested": false
+ },
+ {
+  "id": "clickhouse",
+  "registry": "io.github.ClickHouse/mcp-clickhouse",
+  "name": "ClickHouse",
+  "by": "ClickHouse",
+  "cat": "data",
+  "tr": "ClickHouse kümelerinde sorgu çalıştırır.",
+  "en": "Runs queries on ClickHouse clusters.",
+  "site": "https://clickhouse.com",
+  "inputs": [
+   {
+    "kind": "env",
+    "key": "CLICKHOUSE_HOST",
+    "tr": "CLICKHOUSE_HOST",
+    "en": "Hostname of the ClickHouse server",
+    "required": true,
+    "secret": false
+   },
+   {
+    "kind": "env",
+    "key": "CLICKHOUSE_USER",
+    "tr": "CLICKHOUSE_USER",
+    "en": "Username for ClickHouse authentication",
+    "required": true,
+    "secret": false
+   },
+   {
+    "kind": "env",
+    "key": "CLICKHOUSE_PASSWORD",
+    "tr": "CLICKHOUSE_PASSWORD",
+    "en": "Password for ClickHouse authentication",
+    "required": false,
+    "secret": true
+   }
+  ],
+  "run": "uvx",
+  "pkg": "mcp-clickhouse",
+  "args": [],
+  "tested": false
+ },
+ {
+  "id": "redis",
+  "registry": "io.github.redis/mcp-redis",
+  "name": "Redis MCP Server",
+  "by": "Redis",
+  "cat": "data",
+  "tr": "Redis verisini okur ve yönetir.",
+  "en": "Reads and manages Redis data.",
+  "site": "",
+  "inputs": [],
+  "run": "uvx",
+  "pkg": "redis-mcp-server",
+  "args": [],
+  "tested": false
+ },
+ {
+  "id": "upstash-redis",
+  "registry": "io.github.upstash/redis-mcp",
+  "name": "Upstash Redis",
+  "by": "Upstash",
+  "cat": "data",
+  "tr": "Upstash Redis komutları çalıştırır.",
+  "en": "Runs Upstash Redis commands.",
+  "site": "https://github.com/upstash/redis-mcp",
+  "inputs": [
+   {
+    "kind": "env",
+    "key": "UPSTASH_REDIS_REST_TOKEN",
+    "tr": "UPSTASH_REDIS_REST_TOKEN",
+    "en": "Upstash Redis REST token (HTTP transport).",
+    "required": false,
+    "secret": true
+   },
+   {
+    "kind": "env",
+    "key": "UPSTASH_REDIS_TCP_URL",
+    "tr": "UPSTASH_REDIS_TCP_URL",
+    "en": "Upstash Redis rediss:// connection string (TCP transport).",
+    "required": false,
+    "secret": true
+   }
+  ],
+  "run": "npx",
+  "pkg": "@upstash/redis-mcp",
+  "args": [],
+  "tested": false
+ },
+ {
+  "id": "neo4j",
+  "registry": "io.github.neo4j/mcp",
+  "name": "Neo4j",
+  "by": "Neo4j",
+  "cat": "data",
+  "tr": "Neo4j çizge veritabanı için resmî sunucu.",
+  "en": "The official server for the Neo4j graph database.",
+  "site": "https://github.com/neo4j/mcp",
+  "inputs": [
+   {
+    "kind": "env",
+    "key": "NEO4J_MCP_URI",
+    "tr": "NEO4J_MCP_URI",
+    "en": "Bolt/neo4j URI, e.g",
+    "required": true,
+    "secret": false
+   },
+   {
+    "kind": "env",
+    "key": "NEO4J_MCP_USERNAME",
+    "tr": "NEO4J_MCP_USERNAME",
+    "en": "Neo4j username",
+    "required": true,
+    "secret": false
+   },
+   {
+    "kind": "env",
+    "key": "NEO4J_MCP_PASSWORD",
+    "tr": "NEO4J_MCP_PASSWORD",
+    "en": "Neo4j password",
+    "required": true,
+    "secret": true
+   },
+   {
+    "kind": "env",
+    "key": "NEO4J_MCP_DATABASE",
+    "tr": "NEO4J_MCP_DATABASE",
+    "en": "Neo4j database name",
+    "required": true,
+    "secret": false
+   }
+  ],
+  "run": "uvx",
+  "pkg": "neo4j-mcp-server",
+  "args": [],
+  "tested": false
+ },
+ {
+  "id": "neo4j-cypher",
+  "registry": "io.github.neo4j-contrib/mcp-neo4j-cypher",
+  "name": "Neo4J Cypher",
+  "by": "Neo4j",
+  "cat": "data",
+  "tr": "Neo4j'de Cypher sorguları çalıştırır.",
+  "en": "Runs Cypher queries on Neo4j.",
+  "site": "https://github.com/neo4j-contrib/mcp-neo4j",
+  "inputs": [
+   {
+    "kind": "env",
+    "key": "NEO4J_URI",
+    "tr": "NEO4J_URI",
+    "en": "Neo4j connection URI",
+    "required": true,
+    "secret": false
+   },
+   {
+    "kind": "env",
+    "key": "NEO4J_USERNAME",
+    "tr": "NEO4J_USERNAME",
+    "en": "Neo4j username",
+    "required": true,
+    "secret": false
+   },
+   {
+    "kind": "env",
+    "key": "NEO4J_PASSWORD",
+    "tr": "NEO4J_PASSWORD",
+    "en": "Neo4j password",
+    "required": true,
+    "secret": true
+   }
+  ],
+  "run": "uvx",
+  "pkg": "mcp-neo4j-cypher",
+  "args": [],
+  "tested": false
+ },
+ {
+  "id": "neo4j-memory",
+  "registry": "io.github.neo4j-contrib/mcp-neo4j-memory",
+  "name": "Neo4J Memory",
+  "by": "Neo4j",
+  "cat": "data",
+  "tr": "Neo4j üzerinde bilgi grafiği belleği.",
+  "en": "Knowledge-graph memory on Neo4j.",
+  "site": "https://github.com/neo4j-contrib/mcp-neo4j",
+  "inputs": [
+   {
+    "kind": "env",
+    "key": "NEO4J_URI",
+    "tr": "NEO4J_URI",
+    "en": "Neo4j connection URI",
+    "required": true,
+    "secret": false
+   },
+   {
+    "kind": "env",
+    "key": "NEO4J_USERNAME",
+    "tr": "NEO4J_USERNAME",
+    "en": "Neo4j username",
+    "required": true,
+    "secret": false
+   },
+   {
+    "kind": "env",
+    "key": "NEO4J_PASSWORD",
+    "tr": "NEO4J_PASSWORD",
+    "en": "Neo4j password",
+    "required": true,
+    "secret": true
+   }
+  ],
+  "run": "uvx",
+  "pkg": "mcp-neo4j-memory",
+  "args": [],
+  "tested": false
+ },
+ {
+  "id": "neo4j-modeling",
+  "registry": "io.github.neo4j-contrib/mcp-neo4j-data-modeling",
+  "name": "Neo4J Modeling",
+  "by": "Neo4j",
+  "cat": "data",
+  "tr": "Çizge veri modeli tasarlar.",
+  "en": "Designs graph data models.",
+  "site": "https://github.com/neo4j-contrib/mcp-neo4j",
+  "inputs": [],
+  "run": "uvx",
+  "pkg": "mcp-neo4j-data-modeling",
+  "args": [],
+  "tested": false
+ },
+ {
+  "id": "neo4j-aura",
+  "registry": "io.github.neo4j-contrib/mcp-neo4j-aura-manager",
+  "name": "Neo4J Aura",
+  "by": "Neo4j",
+  "cat": "data",
+  "tr": "Neo4j Aura örneklerini yönetir.",
+  "en": "Manages Neo4j Aura instances.",
+  "site": "https://github.com/neo4j-contrib/mcp-neo4j",
+  "inputs": [
+   {
+    "kind": "env",
+    "key": "NEO4J_AURA_CLIENT_ID",
+    "tr": "NEO4J_AURA_CLIENT_ID",
+    "en": "Neo4j Aura API Client ID",
+    "required": true,
+    "secret": true
+   },
+   {
+    "kind": "env",
+    "key": "NEO4J_AURA_CLIENT_SECRET",
+    "tr": "NEO4J_AURA_CLIENT_SECRET",
+    "en": "Neo4j Aura API Client Secret",
+    "required": true,
+    "secret": true
+   }
+  ],
+  "run": "uvx",
+  "pkg": "mcp-neo4j-aura-manager",
+  "args": [],
+  "tested": false
+ },
+ {
+  "id": "motherduck",
+  "registry": "io.github.motherduckdb/mcp-server-motherduck",
+  "name": "Motherduck",
+  "by": "MotherDuck",
+  "cat": "data",
+  "tr": "DuckDB ve MotherDuck ile SQL analizi.",
+  "en": "SQL analytics with DuckDB and MotherDuck.",
+  "site": "https://github.com/motherduckdb/mcp-server-motherduck",
+  "inputs": [
+   {
+    "kind": "env",
+    "key": "motherduck_token",
+    "tr": "motherduck_token",
+    "en": "Access token for MotherDuck connections (alternative to --motherduck-token)",
+    "required": false,
+    "secret": true
+   },
+   {
+    "kind": "env",
+    "key": "MOTHERDUCK_TOKEN",
+    "tr": "MOTHERDUCK_TOKEN",
+    "en": "Access token for MotherDuck connections (alternative to --motherduck-token)",
+    "required": false,
+    "secret": true
+   },
+   {
+    "kind": "env",
+    "key": "AWS_ACCESS_KEY_ID",
+    "tr": "AWS_ACCESS_KEY_ID",
+    "en": "AWS access key for S3 database connections",
+    "required": false,
+    "secret": true
+   },
+   {
+    "kind": "env",
+    "key": "AWS_SECRET_ACCESS_KEY",
+    "tr": "AWS_SECRET_ACCESS_KEY",
+    "en": "AWS secret access key for S3 database connections",
+    "required": false,
+    "secret": true
+   }
+  ],
+  "run": "uvx",
+  "pkg": "mcp-server-motherduck",
+  "args": [],
+  "tested": false
+ },
+ {
+  "id": "couchbase",
+  "registry": "io.github.couchbase/mcp-server-couchbase",
+  "name": "Couchbase",
+  "by": "Couchbase",
+  "cat": "data",
+  "tr": "Couchbase kümelerini sorgular.",
+  "en": "Queries Couchbase clusters.",
+  "site": "https://docs.couchbase.com/mcp-server/current/reference/common-overview.html",
+  "inputs": [
+   {
+    "kind": "env",
+    "key": "CB_PASSWORD",
+    "tr": "CB_PASSWORD",
+    "en": "Couchbase database password",
+    "required": false,
+    "secret": true
+   },
+   {
+    "kind": "env",
+    "key": "CB_MCP_EMBEDDING_MODEL_API_KEY",
+    "tr": "CB_MCP_EMBEDDING_MODEL_API_KEY",
+    "en": "API key for the configured embedding provider",
+    "required": false,
+    "secret": true
+   },
+   {
+    "kind": "env",
+    "key": "CB_MCP_EMBEDDING_MODEL_AWS_ACCESS_KEY_ID",
+    "tr": "CB_MCP_EMBEDDING_MODEL_AWS_ACCESS_KEY_ID",
+    "en": "AWS access key ID, bedrock provider only",
+    "required": false,
+    "secret": true
+   },
+   {
+    "kind": "env",
+    "key": "CB_MCP_EMBEDDING_MODEL_AWS_SECRET_ACCESS_KEY",
+    "tr": "CB_MCP_EMBEDDING_MODEL_AWS_SECRET_ACCESS_KEY",
+    "en": "AWS secret access key, bedrock provider only.",
+    "required": false,
+    "secret": true
+   }
+  ],
+  "run": "uvx",
+  "pkg": "couchbase-mcp-server",
+  "args": [
+   "operational"
+  ],
+  "tested": false
+ },
+ {
+  "id": "influxdb",
+  "registry": "io.github.influxdata/influxdb3-mcp-server",
+  "name": "InfluxDB 3",
+  "by": "InfluxData",
+  "cat": "data",
+  "tr": "InfluxDB 3'te sorgu, yazma ve yönetim.",
+  "en": "Query, write and manage InfluxDB 3.",
+  "site": "https://github.com/influxdata/influxdb3_mcp_server",
+  "inputs": [
+   {
+    "kind": "env",
+    "key": "INFLUX_DB_PRODUCT_TYPE",
+    "tr": "INFLUX_DB_PRODUCT_TYPE",
+    "en": "InfluxDB edition or service; use its runtime configuration value.",
+    "required": true,
+    "secret": false
+   },
+   {
+    "kind": "env",
+    "key": "INFLUX_DB_TOKEN",
+    "tr": "INFLUX_DB_TOKEN",
+    "en": "Operator, admin, resource or database token",
+    "required": false,
+    "secret": true
+   },
+   {
+    "kind": "env",
+    "key": "INFLUX_DB_MANAGEMENT_TOKEN",
+    "tr": "INFLUX_DB_MANAGEMENT_TOKEN",
+    "en": "Management API token for Cloud Dedicated or Clustered",
+    "required": false,
+    "secret": true
+   }
+  ],
+  "run": "npx",
+  "pkg": "@influxdata/influxdb3-mcp-server",
+  "args": [],
+  "tested": false
+ },
+ {
+  "id": "appwrite",
+  "registry": "io.github.appwrite/mcp-for-api",
+  "name": "Appwrite",
+  "by": "Appwrite",
+  "cat": "data",
+  "tr": "Appwrite projelerini yönetir.",
+  "en": "Manages Appwrite projects.",
+  "site": "https://github.com/appwrite/mcp-for-api",
+  "inputs": [],
+  "run": "uvx",
+  "pkg": "mcp-server-appwrite",
+  "args": [],
+  "tested": false
+ },
+ {
+  "id": "firebase",
+  "registry": "io.github.firebase/firebase-mcp",
+  "name": "Firebase",
+  "by": "Firebase",
+  "cat": "cloud",
+  "tr": "Firebase projeleri ve hizmetleri.",
+  "en": "Firebase projects and services.",
+  "site": "https://github.com/firebase/firebase-tools",
+  "inputs": [],
+  "run": "npx",
+  "pkg": "firebase-tools",
+  "args": [
+   "mcp"
+  ],
+  "tested": false
+ },
+ {
+  "id": "azure",
+  "registry": "com.microsoft/azure",
+  "name": "Azure MCP Server",
+  "by": "Microsoft",
+  "cat": "cloud",
+  "tr": "Azure kaynaklarını yönetir.",
+  "en": "Manages Azure resources.",
+  "site": "https://github.com/microsoft/mcp/tree/main/servers/Azure.Mcp.Server",
+  "inputs": [],
+  "run": "npx",
+  "pkg": "@azure/mcp",
+  "args": [
+   "server",
+   "start"
+  ],
+  "tested": false
+ },
+ {
+  "id": "gemini-cloud-assist",
+  "registry": "io.github.GoogleCloudPlatform/gemini-cloud-assist-mcp",
+  "name": "Gemini Cloud Assist",
+  "by": "Google Cloud",
+  "cat": "cloud",
+  "tr": "Google Cloud ortamını anlama ve sorun giderme.",
+  "en": "Understand and troubleshoot Google Cloud.",
+  "site": "https://github.com/GoogleCloudPlatform/gemini-cloud-assist-mcp",
+  "inputs": [],
+  "run": "npx",
+  "pkg": "@google-cloud/gemini-cloud-assist-mcp",
+  "args": [],
+  "tested": false
+ },
+ {
+  "id": "containerization-assist",
+  "registry": "io.github.Azure/containerization-assist",
+  "name": "Containerization Assist",
+  "by": "Microsoft Azure",
+  "cat": "cloud",
+  "tr": "Uygulamaları kapsayıcıya alma yardımcısı.",
+  "en": "Helps containerize applications.",
+  "site": "https://github.com/Azure/containerization-assist#readme",
+  "inputs": [],
+  "run": "npx",
+  "pkg": "containerization-assist-mcp",
+  "args": [
+   "start"
+  ],
+  "tested": false
+ },
+ {
+  "id": "postman",
+  "registry": "com.postman/postman-mcp-server",
+  "name": "Postman MCP Server",
+  "by": "Postman",
+  "cat": "dev",
+  "tr": "Postman koleksiyonları ve API'leri.",
+  "en": "Postman collections and APIs.",
+  "site": "https://www.postman.com/product/mcp-server/",
+  "inputs": [
+   {
+    "kind": "env",
+    "key": "POSTMAN_API_KEY",
+    "tr": "POSTMAN_API_KEY",
+    "en": "A valid Postman API key.",
+    "required": true,
+    "secret": true
+   }
+  ],
+  "run": "npx",
+  "pkg": "@postman/postman-mcp-server",
+  "args": [],
+  "tested": false
+ },
+ {
+  "id": "browserstack",
+  "registry": "io.github.browserstack/mcp-server",
+  "name": "Browserstack",
+  "by": "BrowserStack",
+  "cat": "test",
+  "tr": "Gerçek cihaz ve tarayıcılarda test.",
+  "en": "Testing on real devices and browsers.",
+  "site": "https://github.com/browserstack/mcp-server",
+  "inputs": [
+   {
+    "kind": "env",
+    "key": "BROWSERSTACK_USERNAME",
+    "tr": "BROWSERSTACK_USERNAME",
+    "en": "BrowserStack Username",
+    "required": true,
+    "secret": false
+   },
+   {
+    "kind": "env",
+    "key": "BROWSERSTACK_ACCESS_KEY",
+    "tr": "BROWSERSTACK_ACCESS_KEY",
+    "en": "BrowserStack Access Key",
+    "required": true,
+    "secret": true
+   }
+  ],
+  "run": "npx",
+  "pkg": "@browserstack/mcp-server",
+  "args": [],
+  "tested": false
+ },
+ {
+  "id": "browserbase",
+  "registry": "io.github.browserbase/mcp-server-browserbase",
+  "name": "Browserbase",
+  "by": "Browserbase",
+  "cat": "web",
+  "tr": "Bulutta tarayıcı otomasyonu.",
+  "en": "Browser automation in the cloud.",
+  "site": "https://github.com/browserbase/mcp-server-browserbase",
+  "inputs": [
+   {
+    "kind": "env",
+    "key": "BROWSERBASE_API_KEY",
+    "tr": "BROWSERBASE_API_KEY",
+    "en": "Your Browserbase API key",
+    "required": true,
+    "secret": true
+   },
+   {
+    "kind": "env",
+    "key": "BROWSERBASE_PROJECT_ID",
+    "tr": "BROWSERBASE_PROJECT_ID",
+    "en": "Your Browserbase Project ID",
+    "required": true,
+    "secret": false
+   },
+   {
+    "kind": "env",
+    "key": "GEMINI_API_KEY",
+    "tr": "GEMINI_API_KEY",
+    "en": "Your Gemini API key (default model)",
+    "required": true,
+    "secret": true
+   }
+  ],
+  "run": "npx",
+  "pkg": "@browserbasehq/mcp-server-browserbase",
+  "args": [],
+  "tested": false
+ },
+ {
+  "id": "brightdata",
+  "registry": "io.github.brightdata/brightdata-mcp",
+  "name": "Brightdata",
+  "by": "Bright Data",
+  "cat": "web",
+  "tr": "Web araması ve veri çıkarma.",
+  "en": "Web search and data extraction.",
+  "site": "https://github.com/brightdata/brightdata-mcp",
+  "inputs": [
+   {
+    "kind": "env",
+    "key": "API_TOKEN",
+    "tr": "API_TOKEN",
+    "en": "Your API key for Bright Data",
+    "required": true,
+    "secret": true
+   }
+  ],
+  "run": "npx",
+  "pkg": "@brightdata/mcp",
+  "args": [],
+  "tested": false
+ },
+ {
+  "id": "paypal",
+  "registry": "io.github.paypal/paypal-mcp-server",
+  "name": "Paypal",
+  "by": "PayPal",
+  "cat": "biz",
+  "tr": "PayPal faturaları ve ödemeleri.",
+  "en": "PayPal invoices and payments.",
+  "site": "https://github.com/paypal/paypal-mcp-server",
+  "inputs": [
+   {
+    "kind": "env",
+    "key": "PAYPAL_ACCESS_TOKEN",
+    "tr": "PAYPAL_ACCESS_TOKEN",
+    "en": "YOUR_PAYPAL_ACCESS_TOKEN ref: https://docs.paypal.ai/developer/how-to/api/get-started ",
+    "required": true,
+    "secret": true
+   },
+   {
+    "kind": "env",
+    "key": "PAYPAL_ENVIRONMENT",
+    "tr": "PAYPAL_ENVIRONMENT",
+    "en": "'SANDBOX' or 'LIVE'",
+    "required": true,
+    "secret": false
+   }
+  ],
+  "run": "npx",
+  "pkg": "@paypal/mcp",
+  "args": [],
+  "tested": false
+ },
+ {
+  "id": "auth0",
+  "registry": "com.auth0/mcp",
+  "name": "Auth0 MCP Server",
+  "by": "Auth0",
+  "cat": "cloud",
+  "tr": "Auth0 uygulamaları, API'leri ve kayıtları.",
+  "en": "Auth0 applications, APIs and logs.",
+  "site": "https://github.com/auth0/auth0-mcp-server#readme",
+  "inputs": [],
+  "run": "npx",
+  "pkg": "@auth0/auth0-mcp-server",
+  "args": [
+   "run"
+  ],
+  "tested": false
+ },
+ {
+  "id": "next-devtools",
+  "registry": "io.github.vercel/next-devtools-mcp",
+  "name": "Next Devtools",
+  "by": "Vercel",
+  "cat": "dev",
+  "tr": "Next.js geliştirme araçları.",
+  "en": "Next.js development tools.",
+  "site": "https://github.com/vercel/next-devtools-mcp",
+  "inputs": [],
+  "run": "npx",
+  "pkg": "next-devtools-mcp",
+  "args": [],
+  "tested": false
+ },
+ {
+  "id": "nx",
+  "registry": "io.github.nrwl/nx-mcp",
+  "name": "Nx",
+  "by": "Nx",
+  "cat": "dev",
+  "tr": "Nx çalışma alanı bilgisi ve görevleri.",
+  "en": "Nx workspace insight and tasks.",
+  "site": "https://github.com/nrwl/nx-console",
+  "inputs": [],
+  "run": "npx",
+  "pkg": "nx-mcp",
+  "args": [],
+  "tested": false
+ },
+ {
+  "id": "svelte",
+  "registry": "dev.svelte/mcp",
+  "name": "Svelte MCP",
+  "by": "Svelte",
+  "cat": "docs",
+  "tr": "Svelte belgeleri ve kod denetimi.",
+  "en": "Svelte docs and code checks.",
+  "site": "https://svelte.dev/docs/mcp/overview",
+  "inputs": [],
+  "run": "npx",
+  "pkg": "@sveltejs/mcp",
+  "args": [],
+  "tested": false
+ },
+ {
+  "id": "mapbox",
+  "registry": "io.github.mapbox/mcp-server",
+  "name": "Mapbox",
+  "by": "Mapbox",
+  "cat": "biz",
+  "tr": "Adres arama, rota ve harita verisi.",
+  "en": "Geocoding, routing and map data.",
+  "site": "https://github.com/mapbox/mcp-server",
+  "inputs": [
+   {
+    "kind": "env",
+    "key": "MAPBOX_ACCESS_TOKEN",
+    "tr": "MAPBOX_ACCESS_TOKEN",
+    "en": "Your Mapbox access token",
+    "required": true,
+    "secret": true
+   }
+  ],
+  "run": "npx",
+  "pkg": "@mapbox/mcp-server",
+  "args": [],
+  "tested": false
+ },
+ {
+  "id": "mapbox-docs",
+  "registry": "io.github.mapbox/mcp-docs-server",
+  "name": "Mapbox Docs",
+  "by": "Mapbox",
+  "cat": "docs",
+  "tr": "Mapbox belgeleri.",
+  "en": "Mapbox documentation.",
+  "site": "https://github.com/mapbox/mcp-server",
+  "inputs": [],
+  "run": "npx",
+  "pkg": "@mapbox/mcp-docs-server",
+  "args": [],
+  "tested": false
+ },
+ {
+  "id": "mapbox-devkit",
+  "registry": "io.github.mapbox/mcp-devkit-server",
+  "name": "Mapbox Devkit",
+  "by": "Mapbox",
+  "cat": "dev",
+  "tr": "Mapbox stil ve anahtar yönetimi.",
+  "en": "Mapbox styles and token management.",
+  "site": "https://github.com/mapbox/mcp-server",
+  "inputs": [
+   {
+    "kind": "env",
+    "key": "MAPBOX_ACCESS_TOKEN",
+    "tr": "MAPBOX_ACCESS_TOKEN",
+    "en": "Your Mapbox access token",
+    "required": true,
+    "secret": true
+   }
+  ],
+  "run": "npx",
+  "pkg": "@mapbox/mcp-devkit-server",
+  "args": [],
+  "tested": false
+ },
+ {
+  "id": "snyk",
+  "registry": "io.snyk/mcp",
+  "name": "Snyk",
+  "by": "Snyk",
+  "cat": "sec",
+  "tr": "Kodda ve bağımlılıklarda güvenlik açığı tarar.",
+  "en": "Scans code and dependencies for vulnerabilities.",
+  "site": "https://github.com/snyk/studio-mcp",
+  "inputs": [],
+  "run": "npx",
+  "pkg": "snyk",
+  "args": [
+   "mcp",
+   "-t",
+   "stdio"
+  ],
+  "tested": false
+ },
+ {
+  "id": "falcon",
+  "registry": "io.github.CrowdStrike/falcon-mcp",
+  "name": "CrowdStrike Falcon MCP Server",
+  "by": "CrowdStrike",
+  "cat": "sec",
+  "tr": "CrowdStrike Falcon güvenlik verisi.",
+  "en": "CrowdStrike Falcon security data.",
+  "site": "https://github.com/CrowdStrike/falcon-mcp",
+  "inputs": [
+   {
+    "kind": "env",
+    "key": "FALCON_CLIENT_ID",
+    "tr": "FALCON_CLIENT_ID",
+    "en": "CrowdStrike API client ID",
+    "required": true,
+    "secret": true
+   },
+   {
+    "kind": "env",
+    "key": "FALCON_CLIENT_SECRET",
+    "tr": "FALCON_CLIENT_SECRET",
+    "en": "CrowdStrike API client secret",
+    "required": true,
+    "secret": true
+   },
+   {
+    "kind": "env",
+    "key": "FALCON_MCP_API_KEY",
+    "tr": "FALCON_MCP_API_KEY",
+    "en": "API key for HTTP transport authentication (x-api-key header)",
+    "required": false,
+    "secret": true
+   }
+  ],
+  "run": "uvx",
+  "pkg": "falcon-mcp",
+  "args": [],
+  "tested": false
+ },
+ {
+  "id": "sauce-labs",
+  "registry": "io.github.saucelabs/sauce-api-mcp",
+  "name": "Sauce Labs",
+  "by": "Sauce Labs",
+  "cat": "test",
+  "tr": "Sauce Labs test sonuçları ve cihazlar.",
+  "en": "Sauce Labs test results and devices.",
+  "site": "https://github.com/saucelabs/sauce-api-mcp",
+  "inputs": [],
+  "run": "uvx",
+  "pkg": "sauce-api-mcp",
+  "args": [],
+  "tested": false
+ },
+ {
+  "id": "mobile",
+  "registry": "io.github.mobile-next/mobile-mcp",
+  "name": "Mobile",
+  "by": "Mobile Next",
+  "cat": "test",
+  "tr": "iOS ve Android cihaz otomasyonu.",
+  "en": "iOS and Android device automation.",
+  "site": "https://github.com/mobile-next/mobile-mcp",
+  "inputs": [],
+  "run": "npx",
+  "pkg": "@mobilenext/mobile-mcp",
+  "args": [],
+  "tested": false
+ },
+ {
+  "id": "fiori",
+  "registry": "io.github.SAP/fiori-mcp-server",
+  "name": "Fiori",
+  "by": "SAP",
+  "cat": "dev",
+  "tr": "SAP Fiori uygulama geliştirme.",
+  "en": "SAP Fiori app development.",
+  "site": "https://github.com/SAP/open-ux-tools",
+  "inputs": [],
+  "run": "npx",
+  "pkg": "@sap-ux/fiori-mcp-server",
+  "args": [],
+  "tested": false
+ },
+ {
+  "id": "sap-mdk",
+  "registry": "io.github.SAP/mdk-mcp-server",
+  "name": "Sap Mdk",
+  "by": "SAP",
+  "cat": "dev",
+  "tr": "SAP MDK ile mobil uygulama geliştirme.",
+  "en": "Mobile development with SAP MDK.",
+  "site": "https://github.com/sap/mdk-mcp-server",
+  "inputs": [],
+  "run": "npx",
+  "pkg": "@sap/mdk-mcp-server",
+  "args": [],
+  "tested": false
+ },
+ {
+  "id": "gitkraken",
+  "registry": "com.gitkraken/gk-cli",
+  "name": "Gitkraken",
+  "by": "GitKraken",
+  "cat": "dev",
+  "tr": "Depolar, PR'lar ve issue'lar için GitKraken.",
+  "en": "GitKraken for repos, PRs and issues.",
+  "site": "https://github.com/gitkraken/gk-cli",
+  "inputs": [],
+  "run": "npx",
+  "pkg": "@gitkraken/gk",
+  "args": [
+   "mcp"
+  ],
+  "tested": false
+ },
+ {
+  "id": "dataverse",
+  "registry": "com.microsoft/dataverse",
+  "name": "Microsoft Dataverse",
+  "by": "Microsoft",
+  "cat": "biz",
+  "tr": "Dataverse tabloları ve kayıtları.",
+  "en": "Dataverse tables and records.",
+  "site": "https://learn.microsoft.com/en-us/power-apps/maker/data-platform/data-platform-mcp-other-clients",
+  "inputs": [
+   {
+    "kind": "arg",
+    "key": "url",
+    "tr": "Ortam adresi",
+    "en": "Environment URL",
+    "required": true,
+    "hint": "https://org.crm.dynamics.com"
+   }
+  ],
+  "run": "npx",
+  "pkg": "@microsoft/dataverse",
+  "args": [
+   "mcp"
+  ],
+  "tested": false
+ },
+ {
+  "id": "fabric",
+  "registry": "com.microsoft/microsoft-fabric",
+  "name": "Microsoft Fabric MCP Server",
+  "by": "Microsoft",
+  "cat": "data",
+  "tr": "Microsoft Fabric araçları.",
+  "en": "Microsoft Fabric tools.",
+  "site": "https://github.com/microsoft/mcp/tree/main/servers/Fabric.Mcp.Server",
+  "inputs": [],
+  "run": "npx",
+  "pkg": "@microsoft/fabric-mcp",
+  "args": [
+   "server",
+   "start"
+  ],
+  "tested": false
+ },
+ {
+  "id": "oscal",
+  "registry": "io.github.awslabs/mcp-server-for-oscal",
+  "name": "MCP Server for OSCAL",
+  "by": "AWS Labs",
+  "cat": "sec",
+  "tr": "OSCAL güvenlik denetimi belgeleri.",
+  "en": "OSCAL security-control documents.",
+  "site": "https://github.com/awslabs/mcp-server-for-oscal",
+  "inputs": [],
+  "run": "uvx",
+  "pkg": "mcp-server-for-oscal",
+  "args": [],
+  "tested": false
+ },
+ {
+  "id": "microsoft-learn",
+  "registry": "com.microsoft/microsoft-learn-mcp",
+  "name": "Microsoft Learn MCP",
+  "by": "Microsoft",
+  "cat": "docs",
+  "tr": "Microsoft Learn belgeleri ve kod örnekleri.",
+  "en": "Microsoft Learn docs and code samples.",
+  "site": "https://github.com/MicrosoftDocs/mcp",
+  "inputs": [],
+  "run": "http",
+  "url": "https://learn.microsoft.com/api/mcp",
+  "tested": true
+ },
+ {
+  "id": "cloudflare-docs",
+  "registry": "com.cloudflare.mcp/mcp",
+  "name": "Cloudflare Docs",
+  "by": "Cloudflare",
+  "cat": "docs",
+  "tr": "Cloudflare belgelerinde arama.",
+  "en": "Search the Cloudflare documentation.",
+  "site": "https://github.com/cloudflare/mcp-server-cloudflare",
+  "inputs": [],
+  "run": "http",
+  "url": "https://docs.mcp.cloudflare.com/mcp",
+  "tested": true
+ },
+ {
+  "id": "algolia-docsearch",
+  "registry": "io.github.algolia/algolia-docsearch",
+  "name": "Algolia DocSearch",
+  "by": "Algolia",
+  "cat": "docs",
+  "tr": "Açık geliştirici belgelerinde arama.",
+  "en": "Search public developer documentation.",
+  "site": "https://docsearch.algolia.com/docs/mcp/overview/",
+  "inputs": [],
+  "run": "http",
+  "url": "https://docsearch-mcp.algolia.com/mcp",
+  "tested": true
+ },
+ {
+  "id": "langfuse-docs",
+  "registry": "com.langfuse/docs",
+  "name": "Langfuse docs",
+  "by": "Langfuse",
+  "cat": "docs",
+  "tr": "Langfuse belgeleri.",
+  "en": "Langfuse documentation.",
+  "site": "https://langfuse.com/docs/docs-mcp",
+  "inputs": [],
+  "run": "http",
+  "url": "https://langfuse.com/api/mcp",
+  "tested": true
+ },
+ {
+  "id": "apollo-docs",
+  "registry": "io.github.apollographql/graphos-mcp-server",
+  "name": "GraphOS MCP Server",
+  "by": "Apollo GraphQL",
+  "cat": "docs",
+  "tr": "Apollo belgeleri ve en iyi uygulamalar.",
+  "en": "Apollo docs and best practices.",
+  "site": "https://www.apollographql.com/docs/graphos/platform/graphos-mcp-tools",
+  "inputs": [],
+  "run": "http",
+  "url": "https://mcp.apollographql.com",
+  "tested": true
+ },
+ {
+  "id": "huggingface",
+  "registry": "co.huggingface/hf-mcp-server",
+  "name": "Hugging Face",
+  "by": "Hugging Face",
+  "cat": "docs",
+  "tr": "Hugging Face modelleri, veri kümeleri, makaleler.",
+  "en": "Hugging Face models, datasets and papers.",
+  "site": "",
+  "inputs": [],
+  "run": "http",
+  "url": "https://huggingface.co/mcp",
+  "tested": true
+ },
+ {
+  "id": "google-dev-docs",
+  "registry": "com.googleapis.developerknowledge/mcp",
+  "name": "Google Dev Docs",
+  "by": "Google",
+  "cat": "docs",
+  "tr": "Google geliştirici belgeleri.",
+  "en": "Google developer documentation.",
+  "site": "",
+  "inputs": [],
+  "run": "http",
+  "url": "https://developerknowledge.googleapis.com/mcp",
+  "tested": true
+ }
+]
