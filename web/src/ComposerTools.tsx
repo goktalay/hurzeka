@@ -22,7 +22,8 @@ const KINDS: { key: Key; accept: string; d: string; camera?: boolean; faces?: bo
 ];
 const touch = matchMedia("(pointer: coarse)").matches;
 
-export default function ComposerTools({ onFiles, onText, onError }: { onFiles(f: File[], faces: boolean): void; onText(t: string): void; onError(e: unknown): void }) {
+/** micOnly: yalnızca sesle yazma düğmesi (dosya eklenmeyen Code mesaj kutusu için). */
+export default function ComposerTools({ onFiles, onText, onError, micOnly }: { onFiles?(f: File[], faces: boolean): void; onText(t: string): void; onError(e: unknown): void; micOnly?: boolean }) {
   const { t, lang } = usePrefs(), { user } = useSession(), has = (f?: Feature) => !f || !!user?.features.includes(f), faces = useRef(false);
   const [open, setOpen] = useState(false), [rec, setRec] = useState<"idle" | "on" | "busy">("idle"), [sec, setSec] = useState(0);
   const wrap = useRef<HTMLDivElement>(null), input = useRef<HTMLInputElement>(null), btn = useRef<HTMLButtonElement>(null), recorder = useRef<MediaRecorder>(null), keep = useRef(true), alive = useRef(true);
@@ -75,9 +76,9 @@ export default function ComposerTools({ onFiles, onText, onError }: { onFiles(f:
     <button type="button" className="icon-btn" onClick={() => finish(false)} aria-label={t("micCancel")} title={t("micCancel")}><Icon d="M6 6l12 12M18 6 6 18" /></button><i /><span>{t("listening")} {Math.floor(sec / 60)}:{String(sec % 60).padStart(2, "0")}</span>
     <button type="button" className="icon-btn ok" onClick={() => finish(true)} aria-label={t("micStop")} title={t("micStop")}><Icon d="M5 12.5l4.5 4.5L19 7.5" /></button></> : <span>{t("transcribing")}</span>}</div>;
   return <div className="attach" ref={wrap}>
-    <input ref={input} type="file" multiple hidden onChange={e => { onFiles([...e.target.files!], faces.current); e.target.value = ""; }} />
-    <button ref={btn} type="button" className="icon-btn" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)} aria-label={t("attach")} title={t("attach")}><Icon d="M12 5v14M5 12h14" /></button>
-    {open && <div className="menu" role="menu" aria-label={t("attach")} onKeyDown={keys}>{KINDS.filter(k => (!k.camera || touch) && has(k.need) && (!k.faces || has("images") || has("media"))).map(k => <button type="button" role="menuitem" tabIndex={-1} key={k.key} onClick={() => choose(k)}><Icon d={k.d} />{t(k.key)}</button>)}</div>}
+    {!micOnly && <input ref={input} type="file" multiple hidden onChange={e => { onFiles?.([...e.target.files!], faces.current); e.target.value = ""; }} />}
+    {!micOnly && <button ref={btn} type="button" className="icon-btn" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)} aria-label={t("attach")} title={t("attach")}><Icon d="M12 5v14M5 12h14" /></button>}
+    {open && !micOnly && <div className="menu" role="menu" aria-label={t("attach")} onKeyDown={keys}>{KINDS.filter(k => (!k.camera || touch) && has(k.need) && (!k.faces || has("images") || has("media"))).map(k => <button type="button" role="menuitem" tabIndex={-1} key={k.key} onClick={() => choose(k)}><Icon d={k.d} />{t(k.key)}</button>)}</div>}
     {has("voice") && "mediaDevices" in navigator && "MediaRecorder" in window && <button type="button" className="icon-btn" onClick={record} aria-label={t("mic")} title={t("mic")}><Icon d="M12 14.5a3 3 0 0 0 3-3v-5a3 3 0 0 0-6 0v5a3 3 0 0 0 3 3ZM6 11.5a6 6 0 0 0 12 0M12 17.5V21" /></button>}
   </div>;
 }

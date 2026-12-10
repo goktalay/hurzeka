@@ -1,3 +1,4 @@
+import ComposerTools from "./ComposerTools";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import Markdown from "react-markdown";
 import rehypeHighlight from "rehype-highlight";
@@ -131,7 +132,7 @@ export function View({ s, c, onBack, onMode, onResume, onUsage }: { s: Session; 
         {closed && <p className="code-off" role="status"><Offline label={c.offline} /><span>{gone ? c.deleted : s.host ? c.offHost : c.offNote}</span>{!gone && s.host && onResume && <button type="button" className="btn primary" onClick={onResume}>{c.resume}</button>}</p>}
         {s.shared && <p className="small" role="status">{c.sharedBy.replace("{n}", s.shared.by).replace("{t}", s.shared.team)}{role === "read" && " " + c.readOnly}</p>}
         {queued}<textarea ref={box} rows={1} value={text} maxLength={20000} onChange={e => setText(e.target.value)} placeholder={closed ? c.offline : role === "read" ? c.readOnly : c.ph} aria-label={c.ph} disabled={closed || role === "read"} onKeyDown={enter} />
-        <div className="tools"><span className="code-where" title={s.cwd}>{s.name} · {s.cwd}</span>
+        <div className="tools">{!closed && role !== "read" && <ComposerTools micOnly onError={e => setError(err(codeOf(e)))} onText={x => { setText(v => (v.trim() ? v.trimEnd() + " " : "") + x); box.current?.focus(); }} />}<span className="code-where" title={s.cwd}>{s.name} · {s.cwd}</span>
           {busy && !closed && role !== "read" && <button type="button" className="send stop" onClick={() => void send({ type: "stop" })} aria-label={c.stop} title={c.stop}><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7.5" y="7.5" width="9" height="9" rx="1.5" fill="currentColor" /></svg></button>}
           {busy && !closed && role !== "read" && !text.trim() ? null : <button className="send" disabled={closed || role === "read" || !text.trim()} aria-label={busy ? tt("queueSend") : c.send} title={busy ? tt("queueSend") : c.send}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" /></svg></button>}</div></form>
       <p className="disclaimer" role="status">{closed ? c.offline : busy ? (asking ? c.s_ask : c.working) : c.ready} · {c.runsThere}</p></>;
@@ -149,7 +150,7 @@ export function View({ s, c, onBack, onMode, onResume, onUsage }: { s: Session; 
 
 /** "eth0 192.168.1.23/24" satırından arayüz, adres ve ağ kimliği (IPv4'te adres ile maskenin kesişimi). */
 function net(line: string) {
-  const [name, cidr = ""] = line.split(" "), [ip, bits = ""] = cidr.split("/"), p = ip.split(".").map(Number), n = Number(bits);
+  const cut = line.lastIndexOf(" "), name = line.slice(0, Math.max(cut, 0)) || line, cidr = cut < 0 ? "" : line.slice(cut + 1), [ip, bits = ""] = cidr.split("/"), p = ip.split(".").map(Number), n = Number(bits);
   if (p.length !== 4 || p.some(x => !(x >= 0 && x <= 255)) || !(n >= 0 && n <= 32)) return { name, ip, id: cidr };
   const v = ((p[0] << 24) | (p[1] << 16) | (p[2] << 8) | p[3]) >>> 0, m = n ? (~0 << (32 - n)) >>> 0 : 0, id = (v & m) >>> 0;
   return { name, ip, id: [id >>> 24, (id >>> 16) & 255, (id >>> 8) & 255, id & 255].join(".") + "/" + n };
@@ -172,29 +173,29 @@ export function Panel({ s, c, live, usage, context, onClose, onResume, onDeleted
   const send = (body: object) => { setError(""); return api(`/code/remote/${s.id}/send`, "POST", body).then(() => true, e => { setError(err(codeOf(e))); return false; }); };
   const pick = (v: "ask" | "auto") => { if (v === mode || (v === "auto" && !confirm(c.autoAsk))) return; setWant(v); void send({ type: "mode", value: v }).then(ok => { if (!ok) setWant(undefined); }); };
   const rename = () => { const v = name.trim(); if (!v || v === shown) return setName(shown); setError(""); api(`/code/remote/${s.id}/title`, "POST", { title: v }).catch(e => { setError(err(codeOf(e))); setName(shown); }); };
-  const Pair = ({ k, v }: { k: string; v?: string }) => <div><dt>{k}</dt><dd>{v || c.unknown}</dd></div>;
+  const Pair = ({ k, v }: { k: string; v?: string }) => <div><dt title={k}>{k}</dt><dd title={v || c.unknown}>{v || c.unknown}</dd></div>;
   const num = (v: number) => v.toLocaleString(lang), a = usage.reduce((x, r) => x + r.a, 0), b = usage.reduce((x, r) => x + r.b, 0), last = usage[usage.length - 1], full = last ? Math.min(1, last.last / context) : 0;
   return <section className="drawer code-panel" aria-label={c.panel} onKeyDown={e => { if (e.key === "Escape") onClose(); }}>
     <header><div role="tablist">{([["tokens", t("tabTokens")], ["conf", t("tabConf")]] as const).map(([k, label]) => <button key={k} role="tab" aria-selected={k === tab} aria-controls="drawer-body" onClick={() => setTab(k)}>{label}</button>)}</div>
       <button className="icon-btn" onClick={onClose} aria-label={c.close} title={c.close}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg></button></header>
     <div id="drawer-body" role="tabpanel">{tab === "tokens" ? <>
       <section><h3>{c.p_session}</h3><p className="big-num">{num(a + b)} <span>token</span></p>
-        <dl className="pairs"><div><dt>{t("tokIn")}</dt><dd>{num(a)}</dd></div><div><dt>{t("tokOut")}</dt><dd>{num(b)}</dd></div></dl>
+        <dl className="pairs tight"><div><dt>{t("tokIn")}</dt><dd>{num(a)}</dd></div><div><dt>{t("tokOut")}</dt><dd>{num(b)}</dd></div></dl>
         <div className="meter"><span>{c.ctx}</span><span>{full.toLocaleString(lang, { style: "percent", maximumFractionDigits: full < 0.1 ? 1 : 0 })}</span><progress value={full} max={1} aria-label={c.ctx} /></div><p className="small">{usage.length ? c.ctxNote : c.noUsage}</p></section>
       {!!usage.length && <section><h3>{t("perAnswer")}</h3><ul className="answers">{[...usage].reverse().map(r => <li key={r.key}><button onClick={() => document.getElementById("code-turn-" + r.key)?.scrollIntoView({ block: "start", behavior: "smooth" })} title={t("showInChat")}><span>{r.q}</span><strong>{num(r.a + r.b)}</strong></button></li>)}</ul></section>}
-      <section><h3>{t("account")}</h3><dl className="pairs"><div><dt>{t("tokensLeft")}</dt><dd>{user?.tokens == null ? t("unlimited") : num(user.tokens)}</dd></div></dl></section>
+      <section><h3>{t("account")}</h3><dl className="pairs tight"><div><dt>{t("tokensLeft")}</dt><dd>{user?.tokens == null ? t("unlimited") : num(user.tokens)}</dd></div></dl></section>
     </> : <div className="conf">
       {error && <p className="error" role="alert">{error}</p>}
       {guest ? <p className="small">{c.sharedBy.replace("{n}", s.shared!.by).replace("{t}", s.shared!.team)}{!s.shared!.write && " " + c.readOnly}</p> : <label>{c.p_title}<input value={name} maxLength={80} onChange={e => setName(e.target.value)} onBlur={rename} onKeyDown={e => { if (e.key === "Enter") e.currentTarget.blur(); }} /></label>}
-      <section><h3>{c.p_session}</h3><dl className="pairs"><Pair k={c.p_state} v={off ? c.offline : s.busy ? c.working : c.ready} /><Pair k={c.p_started} v={new Date(s.since * 1000).toLocaleString(lang, { dateStyle: "medium", timeStyle: "short" })} />{s.seen && off && <Pair k={c.p_seen} v={new Date(s.seen * 1000).toLocaleString(lang, { dateStyle: "medium", timeStyle: "short" })} />}<Pair k={c.p_folder} v={s.cwd} /><div className="copy-row"><dt>{c.p_id}</dt><dd><code>{s.id}</code><button type="button" className="copy-btn" aria-label={copied ? t("copied") : t("copy")} title={copied ? t("copied") : t("copy")} onClick={() => { void navigator.clipboard?.writeText(s.id).then(() => { setCopied(true); window.setTimeout(() => setCopied(false), 1500); }, () => setError(err("generic"))); }}><svg viewBox="0 0 24 24" aria-hidden="true"><path d={copied ? "M5 12.500l4.500 4.500L19 7.500" : "M9 9h10v11H9zM15 9V4H5v11h4"} /></svg></button></dd></div></dl></section>
+      <section><h3>{c.p_session}</h3><dl className="pairs tight"><Pair k={c.p_state} v={off ? c.offline : s.busy ? c.working : c.ready} /><Pair k={c.p_started} v={new Date(s.since * 1000).toLocaleString(lang, { dateStyle: "medium", timeStyle: "short" })} />{s.seen && off && <Pair k={c.p_seen} v={new Date(s.seen * 1000).toLocaleString(lang, { dateStyle: "medium", timeStyle: "short" })} />}<Pair k={c.p_folder} v={s.cwd} /><div className="copy-row"><dt>{c.p_id}</dt><dd><code>{s.id}</code><button type="button" className="copy-btn" aria-label={copied ? t("copied") : t("copy")} title={copied ? t("copied") : t("copy")} onClick={() => { void navigator.clipboard?.writeText(s.id).then(() => { setCopied(true); window.setTimeout(() => setCopied(false), 1500); }, () => setError(err("generic"))); }}><svg viewBox="0 0 24 24" aria-hidden="true"><path d={copied ? "M5 12.500l4.500 4.500L19 7.500" : "M9 9h10v11H9zM15 9V4H5v11h4"} /></svg></button></dd></div></dl></section>
       {!guest && <div><div className="cap"><h3>{c.p_auto}</h3><button type="button" className="switch" role="switch" aria-checked={auto} aria-label={c.p_auto} onClick={() => putAuto(!auto)}><i /></button></div><p className="small">{c.p_autoNote}</p></div>}
       {!guest && <div><h3>{c.p_share}</h3>{teams && !teams.length ? <p className="small">{c.p_noTeam} <a href="/ekip">{c.p_teamLink}</a></p> : <>
         <select value={share.team} aria-label={c.p_share} onChange={e => putShare({ team: e.target.value, write: e.target.value ? share.write : false })}><option value="">{c.p_shareNone}</option>{teams?.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
         {share.team && <div className="cap"><span>{c.p_shareWrite}</span><button type="button" className="switch" role="switch" aria-checked={share.write} aria-label={c.p_shareWrite} onClick={() => putShare({ ...share, write: !share.write })}><i /></button></div>}
         <p className={"small" + (share.team && share.write ? " warn" : "")}>{c.p_shareNote}</p></>}</div>}
       {!off && !guest && <div><h3>{c.p_approvals}</h3><Segments<"ask" | "auto"> label={c.p_approvals} value={mode} options={[["ask", c.m_ask], ["auto", c.m_auto]]} onChange={pick} /><p className={"small" + (mode === "auto" ? " warn" : "")}>{mode === "auto" ? c.autoNote : c.askNote}</p></div>}
-      {!guest && <section><h3>{c.p_access}</h3><dl className="pairs"><Pair k={c.p_name} v={s.name} /><Pair k={c.p_user} v={s.user} /><Pair k={c.p_os} v={s.os} /><Pair k={c.p_ip} v={s.ip} />
-        {(s.nets ?? []).map(net).map(n => <div key={n.name + n.ip} className="net"><dt>{c.p_local} <small>{n.name}</small></dt><dd>{n.ip}<small>{c.p_net}: {n.id}</small></dd></div>)}
+      {!guest && <section><h3>{c.p_access}</h3><dl className="pairs tight"><Pair k={c.p_name} v={s.name} /><Pair k={c.p_user} v={s.user} /><Pair k={c.p_os} v={s.os} /><Pair k={c.p_ip} v={s.ip} />
+        {(s.nets ?? []).map(net).map(n => <div key={n.name + n.ip} className="net"><dt title={c.p_local + " " + n.name}>{c.p_local} <small>{n.name}</small></dt><dd title={n.ip + "\n" + c.p_net + ": " + n.id}><span>{n.ip}</span><small>{c.p_net}: {n.id}</small></dd></div>)}
         <Pair k={c.p_version} v={s.version} /></dl></section>}
       {!guest && <>{off ? s.host && onResume && <button type="button" className="btn primary" onClick={onResume}>{c.resume}</button> : <button type="button" className="btn" onClick={() => { if (confirm(c.closeAsk)) void send({ type: "close" }); }}>{c.closeRemote}</button>}
       <button type="button" className="btn danger" onClick={() => { if (confirm(c.deleteAsk)) api(`/code/remote/${s.id}`, "DELETE").then(onDeleted, e => setError(err(codeOf(e)))); }}>{c.del}</button>
