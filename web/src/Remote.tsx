@@ -25,6 +25,9 @@ const tr = {
   asked: "{n} sordu", ownerAsks: "Onayı oturumun sahibi verir.", readOnly: "Bu oturumu izliyorsun; yazma izni oturumun sahibinde.", sharedBy: "{n} bu oturumu “{t}” ekibiyle paylaştı.",
   p_auto: "Uygulamayla birlikte başlat", p_autoNote: "Hürzeka Code uygulaması açılınca bu oturum aynı klasörde kendiliğinden sürer ve uzaktan kullanıma hazır olur.",
   p_share: "Ekiple paylaş", p_shareNone: "Paylaşılmıyor", p_shareWrite: "Ekip üyeleri mesaj yazabilsin", p_shareNote: "Ekip üyeleri yazışmayı canlı izler. Yazma izni verirsen istek de gönderebilirler; istekler senin bilgisayarında, senin token'larınla çalışır. Onayları yine yalnızca sen verirsin; otomatik onay modunda yazılan istekler onaysız çalışır.", p_noTeam: "Paylaşmak için önce bir ekip kur.", p_teamLink: "Ekip sayfası",
+  t_browserRun: "Tarayıcıda denendi", steps: "{n} adım",
+  f_pick: "Çalışma klasörü", f_folder: "Dosya gezgininde aç", f_term: "Terminalde aç", f_editor: "VS Code'da aç", f_copy: "Yolu kopyala", f_here: "Bu klasörde yeni oturum", f_other: "Başka klasörde yeni oturum…", f_init: "Proje dosyasını oluştur ya da güncelle", f_note: "Her oturum tek klasörde çalışır; klasör oturum başlarken seçilir. Klasörün kökündeki HURZEKA.md proje dosyası her istekte okunur: proje kuralları, komutlar ve notlar orada durur.",
+  f_initMsg: "Bu projeyi incele ve klasörün köküne HURZEKA.md proje dosyasını yaz (varsa güncelle): projenin ne olduğu, klasör düzeni, derleme, çalıştırma ve test komutları, uyulacak kurallar. Kısa ve somut tut; emin olmadığın şeyi yazma.",
   m_edits: "Düzenlemeleri kabul et", m_plan: "Plan modu", d_ask: "Her dosya değişikliği ve komut için onay ister", d_edits: "Dosya değişiklikleri sorulmaz, komutlar sorulur", d_plan: "Yalnızca okur ve plan sunar, hiçbir şeyi değiştirmez", d_auto: "Hiçbir şey sorulmaz (dikkatli kullan)", modePick: "İzin modu",
   planReady: "Plan modundasın: hiçbir şey değiştirilmedi.", planGo: "Planı onayla ve başla", planGoMsg: "Planı onaylıyorum; uygulamaya başla.", tabChanges: "Değişiklikler", tabTerm: "Terminal", noChanges: "Bu oturumda henüz dosya değişikliği yok.", noCmds: "Bu oturumda henüz komut çalıştırılmadı.", termNote: "Programın o bilgisayarda çalıştırdığı komutlar ve çıktıları.", c_wait: "onay bekliyor", c_no: "reddedildi", oldClient: "Düzenleme ve plan modları programın 0.11 ve sonraki sürümlerinde çalışır.",
   q_files: "Dosya değişikliği onayı", q_run: "Komut onayı", q_browser: "Tarayıcı onayı", q_ssh: "Uzak bilgisayarda komut onayı", warn: "Onayladığın komut o bilgisayarda senin yetkinle çalışır. Tanımadığın komutu onaylama.",
@@ -45,11 +48,14 @@ const en: typeof tr = {
   asked: "{n} asked", ownerAsks: "Only the session owner can approve.", readOnly: "You are watching this session; its owner has not allowed writing.", sharedBy: "{n} shared this session with the “{t}” team.",
   p_auto: "Start with the app", p_autoNote: "When the Hürzeka Code app opens, this session resumes in the same folder by itself and is ready for remote use.",
   p_share: "Share with a team", p_shareNone: "Not shared", p_shareWrite: "Team members can write messages", p_shareNote: "Team members watch the conversation live. If you allow writing they can also send requests; these run on your computer with your tokens. Only you can approve actions; in automatic approval mode their requests run without approval.", p_noTeam: "Create a team first to share.", p_teamLink: "Team page",
+  t_browserRun: "Tested in the browser", steps: "{n} steps",
+  f_pick: "Working folder", f_folder: "Open in file explorer", f_term: "Open in terminal", f_editor: "Open in VS Code", f_copy: "Copy path", f_here: "New session in this folder", f_other: "New session in another folder…", f_init: "Create or update the project file", f_note: "Each session works in one folder, chosen when the session starts. The HURZEKA.md project file in the folder root is read on every request: project rules, commands and notes live there.",
+  f_initMsg: "Explore this project and write the HURZEKA.md project file in the folder root (update it if it exists): what the project is, folder layout, build, run and test commands, rules to follow. Keep it short and concrete; do not write what you are not sure of.",
   m_edits: "Accept edits", m_plan: "Plan mode", d_ask: "Asks before every file change and command", d_edits: "File changes are not asked; commands are", d_plan: "Reads and proposes a plan, changes nothing", d_auto: "Nothing is asked (use with care)", modePick: "Permission mode",
   planReady: "You are in plan mode: nothing was changed.", planGo: "Approve the plan and start", planGoMsg: "I approve the plan; start working.", tabChanges: "Changes", tabTerm: "Terminal", noChanges: "No file changes in this session yet.", noCmds: "No commands have run in this session yet.", termNote: "Commands the program ran on that computer, with their output.", c_wait: "waiting for approval", c_no: "declined", oldClient: "Edit and plan modes need program version 0.11 or later.",
   q_files: "File change approval", q_run: "Command approval", q_browser: "Browser approval", q_ssh: "Remote command approval", warn: "A command you approve runs on that computer with your rights. Do not approve a command you do not recognise.",
 };
-export type Session = { id: string; name: string; cwd: string; os: string; since: number; busy: boolean; online?: boolean; seen?: number; host?: string | null; title?: string; color?: string; pinned?: boolean; group?: string; wait?: boolean; mode?: Mode; ip?: string; user?: string; version?: string; nets?: string[]; auto?: boolean; team?: string | null; write?: boolean; shared?: { by: string; team: string; tid: string; write: boolean } };
+export type Session = { id: string; name: string; cwd: string; os: string; since: number; busy: boolean; online?: boolean; seen?: number; host?: string | null; title?: string; color?: string; pinned?: boolean; group?: string; unread?: boolean; archived?: boolean; wait?: boolean; mode?: Mode; ip?: string; user?: string; version?: string; nets?: string[]; auto?: boolean; team?: string | null; write?: boolean; shared?: { by: string; team: string; tid: string; write: boolean } };
 /** Açık Code oturumları; görünür sayfada birkaç saniyede bir yenilenir. on: false iken sorulmaz. */
 export type Host = { id: string; name: string; os: string; version: string; autostart?: boolean | null; mcp?: string[]; has?: string[]; latest?: string; update?: boolean; self?: boolean };
 /** Bilgisayardaki uygulamanın yeni sürümü çıktıysa haber verir; "Güncelle" uygulamaya indirip kurdurur. Eski sürümler kendini güncelleyemez: kurulum sayfasına yönlendirilir. */
@@ -110,6 +116,24 @@ function ToolRow({ text, detail, running, c }: { text: string; detail?: string; 
     {open && detail && (diff ? <Diff text={detail} /> : <pre className="tool-detail">{detail}</pre>)}</div>;
 }
 
+/** Art arda gelen aynı türden dört ve daha çok araç satırı tek satırda toplanır ("Tarayıcı eval × 17"); tıklayınca açılır. */
+const kind = (x: Item) => x.text.split(" ")[0];
+const unseen = (x: Item) => x.type === "plan" || (x.type === "notice" && /^[\d.,\s]+token$/.test(x.text));
+function bundle(all: Item[]) {
+  const parts = all.filter(x => !unseen(x)), out: (Item | Item[])[] = [];
+  for (let i = 0; i < parts.length;) {
+    let j = i, n = 1; // j: grubun son satırı (araç ya da çıktısı), n: araç sayısı
+    if (parts[i].type === "tool") for (let k = i + 1; k < parts.length; k++) { const x = parts[k]; if (x.type === "result") j = k; else if (x.type === "tool" && kind(x) === kind(parts[i])) { j = k; n++; } else break; }
+    if (n >= 3) { out.push(parts.slice(i, j + 1)); i = j + 1; } else out.push(parts[i++]);
+  }
+  return out;
+}
+function ToolGroup({ rows, running, c }: { rows: Item[]; running: boolean; c: typeof tr }) {
+  const [open, setOpen] = useState(false), name = kind(rows[0]), rest: string[] = [], tools = rows.filter(x => x.type === "tool"), verb = (c as Record<string, string>)["t_" + name];
+  return <div className={"tool-row group" + (running ? " running" : "")}><button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>{running ? <span className="spinner" aria-hidden="true" /> : <span className="done-mark"><Tick /></span>}<span>{name === "browser" ? c.t_browserRun : verb ?? name}</span>{!!rest.length && <code>{rest.join(" ")}</code>}<span className="times">{c.steps.replace("{n}", String(tools.length))}</span><svg className="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg></button>
+    {open && <div className="tool-group">{rows.map(x => x.type === "result" ? <ToolRow key={x.key} text="output" detail={x.text} running={false} c={c} /> : <ToolRow key={x.key} text={x.text} detail={x.detail} running={false} c={c} />)}</div>}</div>;
+}
+
 /** Görev listesi: yazı kutusunun üstünde sabit durur; daraltılınca süren adım tek satırda görünür. */
 function PlanBox({ plan, state, c }: { plan: Plan; state: "run" | "ask" | "stop"; c: typeof tr }) {
   const [open, setOpen] = useState(true), done = plan.steps.filter(x => x.state === "done").length, now = plan.steps.find(x => x.state === "doing");
@@ -128,7 +152,20 @@ function ModePick({ mode, all, c, onPick }: { mode: Mode; all: boolean; c: typeo
     {open && <span className="mode-menu" role="menu">{(["ask", "edits", "plan", "auto"] as const).map(m => <button type="button" key={m} role="menuitemradio" aria-checked={m === mode} disabled={!all && (m === "edits" || m === "plan")} className={"mode-" + m} onClick={() => { setOpen(false); onPick(m); }}><strong>{c[("m_" + m) as "m_ask"]}</strong><small>{c[("d_" + m) as "d_ask"]}</small></button>)}{!all && <small className="mode-old">{c.oldClient}</small>}</span>}</span>;
 }
 
-export function View({ s, c, onBack, onMode, onResume, onUsage, onItems }: { s: Session; c: typeof tr; onBack?(): void; onMode?(m: Mode): void; onResume?(): void; onUsage?(u: Usage[]): void; onItems?(x: Item[]): void }) {
+/** Yazı kutusundaki çalışma klasörü: klasör adı görünür; menüsünden klasör bilgisayarda açılır, yeni oturum başlatılır, proje dosyası yazdırılır. */
+function FolderPick({ s, c, onOpenWith, onNewHere, onNew, onInit }: { s: Session; c: typeof tr; onOpenWith?(name: "folder" | "terminal" | "editor"): void; onNewHere?(): void; onNew?(): void; onInit?(): void }) {
+  const [open, setOpen] = useState(false), ref = useRef<HTMLSpanElement>(null), name = s.cwd.split(/[\\/]/).filter(Boolean).pop() || s.cwd;
+  useEffect(() => { if (!open) return; const out = (e: PointerEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); }, key = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); }; addEventListener("pointerdown", out); addEventListener("keydown", key); return () => { removeEventListener("pointerdown", out); removeEventListener("keydown", key); }; }, [open]);
+  const item = (label: string, f?: () => void) => f && <button type="button" role="menuitem" onClick={() => { setOpen(false); f(); }}>{label}</button>;
+  return <span className="folder-pick" ref={ref}><button type="button" className="toggle" aria-haspopup="menu" aria-expanded={open} aria-label={c.f_pick + ": " + s.cwd} title={s.name + " · " + s.cwd} onClick={() => setOpen(!open)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h6l2 2h8v9H4z" /></svg><span>{name}</span><svg className="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></button>
+    {open && <span className="folder-menu" role="menu"><span className="folder-path"><strong>{s.name}</strong>{s.cwd}</span>
+      {item(c.f_folder, onOpenWith && (() => onOpenWith("folder")))}{item(c.f_term, onOpenWith && (() => onOpenWith("terminal")))}{item(c.f_editor, onOpenWith && (() => onOpenWith("editor")))}
+      {item(c.f_copy, () => void navigator.clipboard?.writeText(s.cwd))}
+      {(onNewHere || onNew) && <hr />}{item(c.f_here, onNewHere)}{item(c.f_other, onNew)}
+      {onInit && <hr />}{item(c.f_init, onInit)}<small>{c.f_note}</small></span>}</span>;
+}
+
+export function View({ s, c, onBack, onMode, onResume, onUsage, onItems, onOpenWith, onNewHere, onNew }: { s: Session; c: typeof tr; onBack?(): void; onMode?(m: Mode): void; onResume?(): void; onUsage?(u: Usage[]): void; onItems?(x: Item[]): void; onOpenWith?(name: "folder" | "terminal" | "editor"): void; onNewHere?(): void; onNew?(): void }) {
   const used = useRef<Usage[]>([]);
   const { err, t: tt } = usePrefs(), [queue, setQueue] = useState<{ id: number; text: string; by: string }[]>([]), [items, setItems] = useState<Item[]>([]), [busy, setBusy] = useState(s.busy), [thinking, setThinking] = useState(false), [phase, setPhase] = useState(""), [online, setOnline] = useState(s.online !== false), [gone, setGone] = useState(false), [text, setText] = useState(""), [reason, setReason] = useState(""), [error, setError] = useState(""), [role, setRole] = useState<"owner" | "write" | "read">(s.shared ? (s.shared.write ? "write" : "read") : "owner"), [mode, setMode] = useState<Mode>(s.mode ?? "ask");
   useEffect(() => { onItems?.(items); }, [items]);
@@ -175,7 +212,7 @@ export function View({ s, c, onBack, onMode, onResume, onUsage, onItems }: { s: 
     return <>
       <div className="list"><div className="col code-col" aria-live="polite" aria-busy={busy}>
         {!items.length && <p className="small">{closed ? c.noHistory : c.empty}</p>}
-        {turns.map(g => g.user ? <article key={g.key} id={"code-turn-" + g.key} className="user">{who(g.user)}<div className="bubble">{g.user.text}</div></article> : <article key={g.key} className="assistant">{g.parts.map(part)}</article>)}
+        {turns.map(g => g.user ? <article key={g.key} id={"code-turn-" + g.key} className="user">{who(g.user)}<div className="bubble">{g.user.text}</div></article> : <article key={g.key} className="assistant">{bundle(g.parts).map(x => Array.isArray(x) ? <ToolGroup key={x[0].key} rows={x} running={busy && !closed && x[x.length - 1] === items[items.length - 1]} c={c} /> : part(x))}</article>)}
         {live && <p className="wait"><Thinking key={doing} label={doing} /></p>}<div ref={end} /></div></div>
       <form className={"composer mode-" + mode} onSubmit={submit}>{error && <p className="error" role="alert">{error}</p>}
         {closed && <p className="code-off" role="status"><Offline label={c.offline} /><span>{gone ? c.deleted : s.host ? c.offHost : c.offNote}</span>{!gone && s.host && onResume && <button type="button" className="btn primary" onClick={onResume}>{c.resume}</button>}</p>}
@@ -183,7 +220,7 @@ export function View({ s, c, onBack, onMode, onResume, onUsage, onItems }: { s: 
         {planOn && <PlanBox plan={plan} state={asking ? "ask" : busy && !closed ? "run" : "stop"} c={c} />}
         {mode === "plan" && mine && !busy && !closed && said?.type === "text" && <div className="plan-ok" role="status"><span>{c.planReady}</span><button type="button" className="btn primary" onClick={() => { setMode("ask"); void send({ type: "mode", value: "ask" }).then(ok => { if (ok) { setBusy(true); setPhase("think"); void send({ type: "message", text: c.planGoMsg }); } }); }}>{c.planGo}</button></div>}
         {queued}<textarea ref={box} rows={1} value={text} maxLength={20000} onChange={e => setText(e.target.value)} placeholder={closed ? c.offline : role === "read" ? c.readOnly : c.ph} aria-label={c.ph} disabled={closed || role === "read"} onKeyDown={enter} />
-        <div className="tools">{!closed && role !== "read" && <ComposerTools micOnly onError={e => setError(err(codeOf(e)))} onText={x => { setText(v => (v.trim() ? v.trimEnd() + " " : "") + x); box.current?.focus(); }} />}{mine && !closed && <ModePick mode={mode} all={modern(s.version)} c={c} onPick={pickMode} />}<span className="code-where" title={s.cwd}>{s.name} · {s.cwd}</span>
+        <div className="tools">{!closed && role !== "read" && <ComposerTools micOnly onError={e => setError(err(codeOf(e)))} onText={x => { setText(v => (v.trim() ? v.trimEnd() + " " : "") + x); box.current?.focus(); }} />}{mine && !closed && <ModePick mode={mode} all={modern(s.version)} c={c} onPick={pickMode} />}<FolderPick s={s} c={c} onOpenWith={mine ? onOpenWith : undefined} onNewHere={mine ? onNewHere : undefined} onNew={mine ? onNew : undefined} onInit={mine && !closed ? () => { const waits = busy; void send({ type: "message", text: c.f_initMsg }).then(ok => { if (ok && !waits) { setBusy(true); setPhase("think"); } }); } : undefined} /><span className="grow" />
           {busy && !closed && role !== "read" && <button type="button" className="send stop" onClick={() => void send({ type: "stop" })} aria-label={c.stop} title={c.stop}><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7.5" y="7.5" width="9" height="9" rx="1.5" fill="currentColor" /></svg></button>}
           {busy && !closed && role !== "read" && !text.trim() ? null : <button className="send" disabled={closed || role === "read" || !text.trim()} aria-label={busy ? tt("queueSend") : c.send} title={busy ? tt("queueSend") : c.send}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" /></svg></button>}</div></form>
       <p className="disclaimer" role="status">{closed ? c.offline : busy ? (asking ? c.s_ask : c.working) : c.ready} · {c.runsThere}</p></>;

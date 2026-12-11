@@ -49,6 +49,7 @@ type session struct {
 	auto    atomic.Bool   // tamamen otomatik: dosya değişiklikleri ve komutlar onay sorulmadan yapılır
 	edits   atomic.Bool   // dosya değişiklikleri sorulmaz, komutlar sorulur
 	plan    atomic.Bool   // plan modu: yalnızca okur, hiçbir şeyi değiştirmez
+	browses int           // bu istekte tarayıcı aracının kaç kez kullanıldığı
 	resume  string        // sitedeki oturum kimliği: aynı klasörde sürdürülünce yazışma kaldığı yerden devam eder
 	done    chan struct{} // ekransız oturum bununla biter
 	state   atomic.Value  // o an yapılan: "" boşta, think, write, call, run, ask; siteye olaylardan ayrı bildirilir
@@ -104,6 +105,23 @@ func (s *session) load(only string) bool {
 	}
 	s.msgs, s.resume = v.Msgs, v.ID
 	return len(v.Msgs) > 0 || v.ID != ""
+}
+
+// Bir kullanıcı isteğinde tarayıcı aracı en çok bu kadar kullanılır.
+const maxBrowses = 20
+
+// Proje dosyası: klasörün kökündeki HURZEKA.md her istekte modele verilir (proje kuralları, komutlar, notlar).
+const notesFile = "HURZEKA.md"
+
+func (s *session) notes() string {
+	b, err := os.ReadFile(filepath.Join(s.root, notesFile))
+	if err != nil {
+		return ""
+	}
+	if len(b) > 24_000 {
+		b = b[:24_000]
+	}
+	return strings.ToValidUTF8(string(b), "")
 }
 
 // Onay modunu değiştirir ve siteye bildirir.
@@ -234,6 +252,8 @@ func (s *session) repl() {
 			case "/yardim", "/yardım", "/help":
 				fmt.Println(msg("commands"))
 				continue
+			case "/init", "/proje": // proje dosyasını modele yazdırır
+				text = msg("initPrompt")
 			case "/temizle", "/clear":
 				s.msgs = nil
 				s.save()
@@ -286,6 +306,7 @@ func (s *session) repl() {
 // Bir kullanıcı isteği: model araç istemeyi bırakana kadar adım adım sürer.
 func (s *session) turn(text string) {
 	start := len(s.msgs)
+	s.browses = 0
 	s.msgs = append(s.msgs, map[string]any{"role": "user", "content": text})
 	ctx, cancel := context.WithCancel(context.Background())
 	s.setCancel(cancel)
@@ -409,7 +430,7 @@ func (s *session) compact() {
 
 // Bir model adımı: metni ekrana akıtır, araç çağrılarını döndürür.
 func (s *session) step(ctx context.Context) (string, []call, string) {
-	ask := map[string]any{"messages": s.msgs, "env": map[string]any{"os": osName(), "shell": shellName(), "cwd": s.root, "browser": browserPath() != "", "ssh": hasSSH(), "plan": true, "mode": s.mode()}}
+	ask := map[string]any{"messages": s.msgs, "env": map[string]any{"os": osName(), "shell": shellName(), "cwd": s.root, "browser": browserPath() != "", "ssh": hasSSH(), "plan": true, "mode": s.mode(), "notes": s.notes()}}
 	if s.mcp != nil && len(s.mcp.defs) > 0 {
 		ask["tools"] = s.mcp.defs
 	}

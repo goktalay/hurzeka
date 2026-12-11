@@ -1,5 +1,5 @@
 import { memo, useEffect, useRef, useState, type DragEvent, type FormEvent, useMemo } from "react";
-import RowMenu from "./RowMenu";
+import RowMenu, { type MenuAt, type Place } from "./RowMenu";
 import Resizer, { panelWidths } from "./Resizer";
 import Markdown from "react-markdown";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
@@ -19,7 +19,7 @@ import { Pre } from "./Code";
 import { Logo, useSession } from "./main";
 import Logo3D from "./Logo3D";
 
-type Conv = { id: string; title: string; at: string; live?: boolean; color?: string; pinned?: boolean; group?: string };
+type Conv = { id: string; title: string; at: string; live?: boolean; color?: string; pinned?: boolean; group?: string; unread?: boolean; archived?: boolean };
 const EMPTY: Conf = { title: "", instructions: "", length: "normal", creativity: "balanced", links: [] };
 const STARTERS: [Key, Key, string][] = [["pill1", "start1", "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"], ["pill2", "start2", "M3 8.5 12 4l9 4.5-9 4.5zM7 11v4.5c1.5 1.3 3.2 2 5 2s3.5-.7 5-2V11"], ["pill3", "start3", "M4 5h16v10H4zM12 15v4M8.5 19h7"], ["pill4", "start4", "M12 4v16M5 8h14M5 8l-2.5 6a3 3 0 0 0 5 0zM19 8l-2.5 6a3 3 0 0 0 5 0z"]];
 const greeting = (): Key => { const h = new Date().getHours(); return h >= 5 && h < 12 ? "hiMorning" : h >= 12 && h < 18 ? "hiDay" : "hiEvening"; };
@@ -130,7 +130,7 @@ function Consent({ onYes, onAccount }: { onYes(): void; onAccount(): void }) {
 export default function ChatPage() {
   const { t, err, lang, think, search, thoughts, setThink, setSearch } = usePrefs(), { user, setUser } = useSession(), nav = useNavigate(), { id, sid } = useParams();
   // Kenar çubuğu iki sekmelidir: sohbetler ve bilgisayarda açılıp uzaktan kontrole alınan Code oturumları.
-  const [codeMode, setCodeMode] = useState<Mode>(), [codeItems, setCodeItems] = useState<CodeItem[]>([]), [places, setPlaces] = useState<Record<string, { pinned: boolean; group: string }>>({}), [editing, setEditing] = useState<{ i: number; text: string } | null>(null);
+  const [codeMode, setCodeMode] = useState<Mode>(), [codeItems, setCodeItems] = useState<CodeItem[]>([]), [places, setPlaces] = useState<Record<string, Place>>({}), [menu, setMenu] = useState<MenuAt | null>(null), [editing, setEditing] = useState<{ i: number; text: string } | null>(null), [gone, setGone] = useState<string[]>([]);
   const [codeUsage, setCodeUsage] = useState<Usage[]>([]);
   useEffect(() => { setCodeMode(undefined); setCodeUsage([]); setCodeItems([]); }, [sid]);
   const canCode = !!user?.features.includes("code"), [sideTab, setSideTab] = useState<"chat" | "code">(sid || location.hash === "#code" ? "code" : "chat"), codeData = useCode(canCode && (sideTab === "code" || !!sid)), codes = codeData?.sessions, hosts = codeData?.hosts ?? [], code = codes?.find(s => s.id === sid);
@@ -361,19 +361,35 @@ export default function ChatPage() {
   const drop = (e: DragEvent) => { e.preventDefault(); setDrag(false); if (e.dataTransfer.files.length) void add([...e.dataTransfer.files]); };
 
   const [away, setAway] = useState(false);
+  const archive = <T extends { archived?: boolean },>(l: T[], row: (x: T) => React.ReactNode) => l.some(x => x.archived) && <details className="grp arch"><summary>{t("archived")}<small>{l.filter(x => x.archived).length}</small></summary>{l.filter(x => x.archived).map(row)}</details>;
   // Sol liste: önce sabitlenenler, sonra kullanıcının grupları, kalanlar güne göre.
-  const place = (c: Conv, pinned: boolean, group: string) => { setConvs(l => l.map(x => (x.id === c.id ? { ...x, pinned, group } : x))); api(`/conversations/${c.id}/place`, "POST", { pinned, group }).catch(problem); };
-  const names = (l: { group?: string }[]) => [...new Set(l.map(x => x.group ?? "").filter(Boolean))].sort((a, b) => a.localeCompare(b, lang));
+  const place = (c: Conv, p: Place) => { setConvs(l => l.map(x => (x.id === c.id ? { ...x, ...p } : x))); api(`/conversations/${c.id}/place`, "POST", p).catch(problem); };
+  const placeOf = (x: { pinned?: boolean; group?: string; unread?: boolean; archived?: boolean }): Place => ({ pinned: !!x.pinned, group: x.group ?? "", unread: !!x.unread, archived: !!x.archived });
+  const names = (l: { group?: string; archived?: boolean }[]) => [...new Set(l.filter(x => !x.archived).map(x => x.group ?? "").filter(Boolean))].sort((a, b) => a.localeCompare(b, lang));
+  const clip = (v: string) => void navigator.clipboard?.writeText(v).catch(() => setError("generic"));
   const convGroups = names(convs);
-  const convRow = (c: Conv) => <div key={c.id} className={"conv" + (c.id === id ? " on" : "") + (c.color ? " tint " + c.color : "")}><button onClick={() => open("/sohbet/" + c.id)} aria-current={c.id === id}>{c.live && <span className="live-dot" role="img" aria-label={t("answering")} title={t("answering")} />}{c.title}</button>
-    <RowMenu name={c.title} color={c.color ?? ""} pinned={!!c.pinned} group={c.group ?? ""} groups={convGroups} onColor={color => { setConvs(l => l.map(x => (x.id === c.id ? { ...x, color } : x))); api(`/conversations/${c.id}/color`, "POST", { color }).catch(problem); }} onPlace={(p, g) => place(c, p, g)} onDelete={() => void remove(c)} /></div>;
-  const codeList = (codes ?? []).map(s => ({ ...s, color: tints[s.id] ?? s.color ?? "", pinned: places[s.id]?.pinned ?? !!s.pinned, group: places[s.id]?.group ?? s.group ?? "" })), codeGroups = names(codeList.filter(s => !s.shared));
-  const codeRow = (s: typeof codeList[number]) => <div key={s.id} className={"conv code" + (s.id === sid ? " on" : "") + (s.color ? " tint " + s.color : "") + (s.wait ? " wait" : "")}><button onClick={() => open("/code/" + s.id)} aria-current={s.id === sid}>{s.online === false ? <Offline label={ct.offline} /> : s.wait ? <span className="live-dot ask" role="img" aria-label={ct.s_ask} title={ct.s_ask} /> : s.busy && <span className="live-dot" role="img" aria-label={t("answering")} title={t("answering")} />}<span className="code-title">{codeName(s)}</span><small>{s.shared ? s.shared.by + " · " + s.shared.team : s.name + " · " + s.cwd}</small></button>
-    {!s.shared && <RowMenu name={codeName(s)} color={s.color} pinned={s.pinned} group={s.group} groups={codeGroups} onColor={color => { setTints(x => ({ ...x, [s.id]: color })); api(`/code/remote/${s.id}/color`, "POST", { color }).catch(problem); }} onPlace={(pinned, group) => { setPlaces(x => ({ ...x, [s.id]: { pinned, group } })); api(`/code/remote/${s.id}/place`, "POST", { pinned, group }).catch(problem); }} />}</div>;
+  const rightClick = (rid: string) => (e: React.MouseEvent) => { e.preventDefault(); setMenu({ id: rid, x: e.clientX, y: e.clientY }); };
+  /** Yazışmayı düz metin olarak panoya koyar. */
+  const copyChat = (c: Conv) => void api<Msg[]>("/conversations/" + c.id).then(m => clip("# " + c.title + "\n\n" + m.filter(x => x.content).map(x => (x.role === "user" ? "**" + t("you") + ":** " : "**Hürzeka:** ") + x.content).join("\n\n")), problem);
+  const convRow = (c: Conv) => <div key={c.id} className={"conv" + (c.id === id ? " on" : "") + (c.color ? " tint " + c.color : "") + (c.unread ? " unread" : "")} onContextMenu={rightClick(c.id)}><button onClick={() => { if (c.unread) place(c, { ...placeOf(c), unread: false }); open("/sohbet/" + c.id); }} aria-current={c.id === id}>{c.live ? <span className="live-dot" role="img" aria-label={t("answering")} title={t("answering")} /> : c.unread && <span className="unread-dot" role="img" aria-label={t("unreadMark")} />}{c.title}</button>
+    <RowMenu id={c.id} name={c.title} color={c.color ?? ""} place={placeOf(c)} groups={convGroups} at={menu} onAt={setMenu} openWith={[[t("openTab"), () => window.open("/sohbet/" + c.id, "_blank", "noopener")]]} copy={[[t("copyLink"), () => clip(location.origin + "/sohbet/" + c.id)], [t("copyChat"), () => copyChat(c)], [t("copyTitle"), () => clip(c.title)]]}
+      onColor={color => { setConvs(l => l.map(x => (x.id === c.id ? { ...x, color } : x))); api(`/conversations/${c.id}/color`, "POST", { color }).catch(problem); }} onPlace={p => place(c, p)} onDelete={() => void remove(c)}
+      onRename={title => { setConvs(l => l.map(x => (x.id === c.id ? { ...x, title } : x))); if (c.id === id) putConf({ ...confNow.current, title }); api(`/conversations/${c.id}/title`, "POST", { title }).catch(problem); }}
+      onFork={() => void api<{ id: string }>(`/conversations/${c.id}/fork`, "POST").then(r => { void api<Conv[]>("/conversations").then(setConvs, () => {}); open("/sohbet/" + r.id); }, problem)} /></div>;
+  const codeList = (codes ?? []).filter(s => !gone.includes(s.id)).map(s => ({ ...s, color: tints[s.id] ?? s.color ?? "", ...(places[s.id] ?? placeOf(s)) })), codeGroups = names(codeList.filter(s => !s.shared));
+  const hostOpen = (s: { id: string; host?: string | null }, name: string) => void api(`/code/host/${s.host}/open`, "POST", { sid: s.id, name }).catch(e => alert(err(codeOf(e))));
+  const codePlace = (s: { id: string }, p: Place) => { setPlaces(x => ({ ...x, [s.id]: p })); api(`/code/remote/${s.id}/place`, "POST", p).catch(problem); };
+  const codeRow = (s: typeof codeList[number]) => <div key={s.id} className={"conv code" + (s.id === sid ? " on" : "") + (s.color ? " tint " + s.color : "") + (s.wait || s.unread ? " wait" : "")} onContextMenu={s.shared ? undefined : rightClick(s.id)}><button onClick={() => { if (s.unread) codePlace(s, { ...placeOf(s), unread: false }); open("/code/" + s.id); }} aria-current={s.id === sid}>{s.online === false ? <Offline label={ct.offline} /> : s.wait ? <span className="live-dot ask" role="img" aria-label={ct.s_ask} title={ct.s_ask} /> : s.busy ? <span className="live-dot" role="img" aria-label={t("answering")} title={t("answering")} /> : s.unread && <span className="unread-dot" role="img" aria-label={t("unreadMark")} />}<span className="code-title">{codeName(s)}</span><small>{s.shared ? s.shared.by + " · " + s.shared.team : s.name + " · " + s.cwd}</small></button>
+    {!s.shared && <RowMenu id={s.id} name={codeName(s)} color={s.color} place={placeOf(s)} groups={codeGroups} at={menu} onAt={setMenu}
+      openWith={[...(s.host ? [[t("openFolder"), () => hostOpen(s, "folder")], [t("openTerminal"), () => hostOpen(s, "terminal")], [t("openEditor"), () => hostOpen(s, "editor")]] as [string, () => void][] : []), [t("openTab"), () => window.open("/code/" + s.id, "_blank", "noopener")]]}
+      copy={[[t("copyPath"), () => clip(s.cwd)], [t("copyId"), () => clip(s.id)], [t("copyLink"), () => clip(location.origin + "/code/" + s.id)]]}
+      onColor={color => { setTints(x => ({ ...x, [s.id]: color })); api(`/code/remote/${s.id}/color`, "POST", { color }).catch(problem); }} onPlace={p => codePlace(s, p)}
+      onRename={title => void api(`/code/remote/${s.id}/title`, "POST", { title }).catch(problem)} onShare={() => { open("/code/" + s.id); showPanel(true); }}
+      onDelete={() => { if (confirm(ct.deleteAsk)) api(`/code/remote/${s.id}`, "DELETE").then(() => { setGone(g => [...g, s.id]); if (s.id === sid) nav("/sohbet#code"); }, problem); }} />}</div>;
   /** Sabitlenenler ve gruplar; kalanları çağıran dizer. */
-  const shelves = <T extends { pinned?: boolean; group?: string },>(l: T[], groups: string[], row: (x: T) => React.ReactNode) => <>
-    {l.some(x => x.pinned) && <section><h2>{t("pinned")}</h2>{l.filter(x => x.pinned).map(row)}</section>}
-    {groups.map(g => { const in_ = l.filter(x => !x.pinned && x.group === g); return !!in_.length && <details key={g} className="grp" open><summary>{g}<small>{in_.length}</small></summary>{in_.map(row)}</details>; })}</>;
+  const shelves = <T extends { pinned?: boolean; group?: string; archived?: boolean },>(l: T[], groups: string[], row: (x: T) => React.ReactNode) => <>
+    {l.some(x => x.pinned && !x.archived) && <section><h2>{t("pinned")}</h2>{l.filter(x => x.pinned && !x.archived).map(row)}</section>}
+    {groups.map(g => { const in_ = l.filter(x => !x.pinned && !x.archived && x.group === g); return !!in_.length && <details key={g} className="grp" open><summary>{g}<small>{in_.length}</small></summary>{in_.map(row)}</details>; })}</>;
   const current = convs.find(c => c.id === id), fresh = !sid && !id && !msgs.length;
   return <div className={"chat" + (side ? " side-open" : "") + (wide ? "" : " no-side") + (panel && (!sid || code) ? " panel-open" : "")} style={widths} onDragOver={e => { e.preventDefault(); setDrag(true); }} onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDrag(false); }} onDrop={drop}><Resizer which="side" label={t("resizeSide")} /><Resizer which="panel" label={t("resizePanel")} />
     <aside aria-label={t("chats")}>
@@ -381,11 +397,11 @@ export default function ChatPage() {
       {canCode && <div className="side-tabs"><Segments<"chat" | "code"> label={t("sideTabs")} value={sideTab} options={[["chat", t("tabChats")], ["code", "Code"]]} onChange={setSideTab} /></div>}
       {sideTab === "code" ? <>
         {hosts.length ? <button type="button" className="side-btn" onClick={() => startCode()} title={t("codeNew") + " · " + hosts[0].name}><span className="plus"><Icon d="M12 5v14M5 12h14" /></span>{t("codeNew")}</button> : <button type="button" className="side-btn" onClick={() => open("/code")}><span className="plus quiet"><Icon d="M8.5 8 4.5 12l4 4M15.5 8l4 4-4 4M13.5 5.5l-3 13" /></span>{t("codeSetup")}</button>}
-        <div className="convs">{starting && <p className="notice code-pick">{t("codePick")}</p>}{hosts.map(h => <p key={h.id} className="small code-host"><span className="live-dot still" />{t("codeHost").replace("{n}", h.name)}<UpdateNote h={h} /></p>)}{!codes ? null : !codes.length ? <p className="small">{t("codeNone")}</p> : <>{shelves(codeList, codeGroups, codeRow)}{codeList.some(s => !s.pinned && !s.group) && <section><h2>{t("codeOpen")}</h2>{codeList.filter(s => !s.pinned && !s.group).map(codeRow)}</section>}</>}</div>
+        <div className="convs">{starting && <p className="notice code-pick">{t("codePick")}</p>}{hosts.map(h => <p key={h.id} className="small code-host"><span className="live-dot still" />{t("codeHost").replace("{n}", h.name)}<UpdateNote h={h} /></p>)}{!codes ? null : !codes.length ? <p className="small">{t("codeNone")}</p> : <>{shelves(codeList, codeGroups, codeRow)}{codeList.some(s => !s.pinned && !s.group && !s.archived) && <section><h2>{t("codeOpen")}</h2>{codeList.filter(s => !s.pinned && !s.group && !s.archived).map(codeRow)}</section>}{archive(codeList, codeRow)}</>}</div>
       </> : <>
       <button type="button" className="side-btn" onClick={() => { open("/sohbet"); box.current?.focus(); }}><span className="plus"><Icon d="M12 5v14M5 12h14" /></span>{t("newChat")}</button>
       {!!convs.length && <div className="find"><Icon d="M11 5a6 6 0 1 0 0 12 6 6 0 0 0 0-12M15.5 15.5 20 20" /><input type="search" value={find} onChange={e => setFind(e.target.value)} placeholder={t("findChat")} aria-label={t("findChat")} /></div>}
-      <div className="convs">{!convs.length ? <p className="small">{t("noChats")}</p> : hits ? (!hits.length ? <p className="small">{t("noMatch")}</p> : <ul className="hits" aria-live="polite">{hits.map(h => <li key={h.id + h.message}><button onClick={() => open(`/sohbet/${h.id}${h.message ? "?m=" + h.message : ""}`)}><strong>{h.title}</strong><small>{h.match ? <>{h.before}<mark>{h.match}</mark>{h.after}</> : h.file ?? new Date(h.at).toLocaleDateString(lang, { dateStyle: "medium" })}</small></button></li>)}</ul>) : <>{shelves(convs, convGroups, convRow)}{grouped(convs.filter(c => !c.pinned && !c.group)).map(([k, g]) => <section key={k}><h2>{t(k)}</h2>{g.map(convRow)}</section>)}</>}</div>
+      <div className="convs">{!convs.length ? <p className="small">{t("noChats")}</p> : hits ? (!hits.length ? <p className="small">{t("noMatch")}</p> : <ul className="hits" aria-live="polite">{hits.map(h => <li key={h.id + h.message}><button onClick={() => open(`/sohbet/${h.id}${h.message ? "?m=" + h.message : ""}`)}><strong>{h.title}</strong><small>{h.match ? <>{h.before}<mark>{h.match}</mark>{h.after}</> : h.file ?? new Date(h.at).toLocaleDateString(lang, { dateStyle: "medium" })}</small></button></li>)}</ul>) : <>{shelves(convs, convGroups, convRow)}{grouped(convs.filter(c => !c.pinned && !c.group && !c.archived)).map(([k, g]) => <section key={k}><h2>{t(k)}</h2>{g.map(convRow)}</section>)}{archive(convs, convRow)}</>}</div>
       </>}
       <UserMenu onSettings={settings} />
     </aside>
@@ -398,7 +414,7 @@ export default function ChatPage() {
           : <button className="head-btn" onClick={() => open("/code")} title={t("codeSetup")}><Icon d="M8.5 8 4.5 12l4 4M15.5 8l4 4-4 4M13.5 5.5l-3 13" /><span>{t("codeSetup")}</span></button>)
           : <button className="head-btn" onClick={() => { open("/sohbet"); box.current?.focus(); }} title={t("newChat")}><Icon d="M12 5v14M5 12h14" /><span>{t("newChat")}</span></button>}
         {(!sid || code) && <button className={"icon-btn panel-btn" + (panel ? " on" : "")} aria-expanded={panel} onClick={() => showPanel(!panel)} aria-label={t("panel")} title={t("panel")}><Icon d="M4 5h16v14H4zM14.5 5v14" /></button>}</header>
-      {sid ? (code ? <CodeView key={code.id} s={code} c={ct} onMode={setCodeMode} onUsage={setCodeUsage} onItems={setCodeItems} onResume={() => startCode(code.id)} /> : <div className="list">{codes && <div className="empty"><p>{t("codeGone")}</p></div>}</div>) : <>
+      {sid ? (code ? <CodeView key={code.id} s={code} c={ct} onMode={setCodeMode} onUsage={setCodeUsage} onItems={setCodeItems} onOpenWith={code.host ? name => hostOpen(code, name) : undefined} onNewHere={hosts.length ? () => void api(`/code/host/${hosts[0].id}/start`, "POST", { like: code.id }).catch(e => alert(err(codeOf(e)))) : undefined} onNew={hosts.length ? () => startCode() : undefined} onResume={() => startCode(code.id)} /> : <div className="list">{codes && <div className="empty"><p>{t("codeGone")}</p></div>}</div>) : <>
       <div className="list" ref={list} onScroll={e => { const l = e.currentTarget, gap = l.scrollHeight - l.scrollTop - l.clientHeight; stick.current = gap < 60; setAway(gap > 240); }}>
         {!msgs.length && !id ? <div className="empty"><Logo3D big /><h1>{t(greeting()).replace("{name}", (user?.name ?? "").trim().split(/\s+/)[0]).replace(/, $/, "")}</h1></div>
           : <div className="col" aria-live="polite" aria-busy={busy}>{msgs.map((m, i) => <article key={i} className={m.role}>

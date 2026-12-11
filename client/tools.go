@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -157,6 +158,10 @@ func (s *session) runTool(ctx context.Context, c call) string {
 	case "ssh":
 		out, err = s.ssh(ctx, a)
 	case "browser":
+		// Bir istekte tarayıcı sınırlı sayıda kullanılır: model sayfayı durmadan denemeye dalmasın.
+		if s.browses++; s.browses > maxBrowses && a.Action != "close" {
+			return "Error: the browser has already been used " + strconv.Itoa(maxBrowses) + " times for this request. Stop testing in the browser now and tell the user what you did and what you checked. They can ask for more testing."
+		}
 		out, err = s.browse(ctx, a)
 	default:
 		return "Error: unknown tool."

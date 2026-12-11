@@ -14,6 +14,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"runtime/debug"
 	"sort"
 	"strings"
@@ -310,6 +311,11 @@ func (h *host) poll() {
 					defer crashed()
 					h.start(it.Cwd, it.Sid)
 				}()
+			case "open":
+				go func() {
+					defer crashed()
+					openIn(it.Cwd, it.Name)
+				}()
 			case "config":
 				if it.Autostart != nil {
 					if err := autostartSet(*it.Autostart); err != nil {
@@ -331,6 +337,57 @@ func (h *host) poll() {
 			}
 		}
 	}
+}
+
+// Oturumun klasörünü bu bilgisayarda açar: dosya gezgini, terminal ya da kod düzenleyici (VS Code).
+// Yalnızca var olan bir klasör ve bu üç sabit program kabul edilir.
+func openIn(dir, with string) {
+	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
+		notify(fmt.Sprintf(msg("noFolder"), dir))
+		return
+	}
+	var c *exec.Cmd
+	win := runtime.GOOS == "windows"
+	switch with {
+	case "editor":
+		p, err := exec.LookPath("code")
+		if err != nil {
+			notify(msg("noEditor"))
+			return
+		}
+		if win { // code.cmd bir toplu iş dosyasıdır
+			c = exec.Command("cmd", "/c", p, dir)
+		} else {
+			c = exec.Command(p, dir)
+		}
+	case "terminal":
+		if win {
+			if p, err := exec.LookPath("wt.exe"); err == nil {
+				c = exec.Command(p, "-d", dir)
+			} else {
+				c = exec.Command("cmd", "/c", "start", "powershell", "-NoExit")
+			}
+		} else if p, err := exec.LookPath("x-terminal-emulator"); err == nil {
+			c = exec.Command(p)
+		} else if p, err := exec.LookPath("gnome-terminal"); err == nil {
+			c = exec.Command(p)
+		} else {
+			notify(msg("noTerminal"))
+			return
+		}
+	default:
+		if win {
+			c = exec.Command("explorer.exe", dir)
+		} else {
+			c = exec.Command("xdg-open", dir)
+		}
+	}
+	c.Dir = dir
+	if err := c.Start(); err != nil {
+		notify(err.Error())
+		return
+	}
+	go func() { _ = c.Wait() }()
 }
 
 func (h *host) start(root, sid string) {

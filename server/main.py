@@ -1025,8 +1025,8 @@ async def file_image(fid: UUID, u=Depends(current_user)):
 @app.get("/api/conversations")
 async def conversations(u=Depends(current_user)):
     rows = await app.state.db.fetch(
-        "SELECT id,title,updated_at,color,pinned,grp FROM conversations WHERE user_id=$1 ORDER BY updated_at DESC LIMIT 200", u["id"])
-    return [{"id": str(r["id"]), "title": r["title"], "at": r["updated_at"], "live": r["id"] in runs, "color": r["color"], "pinned": r["pinned"], "group": r["grp"]} for r in rows]
+        "SELECT id,title,updated_at,color,pinned,grp,unread,archived FROM conversations WHERE user_id=$1 ORDER BY updated_at DESC LIMIT 200", u["id"])
+    return [{"id": str(r["id"]), "title": r["title"], "at": r["updated_at"], "live": r["id"] in runs, "color": r["color"], "pinned": r["pinned"], "group": r["grp"], "unread": r["unread"], "archived": r["archived"]} for r in rows]
 
 
 class Color(BaseModel):
@@ -1036,12 +1036,45 @@ class Color(BaseModel):
 class Place(BaseModel):
     pinned: bool = False
     group: str = Field(default="", max_length=40)
+    unread: bool = False
+    archived: bool = False
+
+
+class Title(BaseModel):
+    title: str = Field(min_length=1, max_length=80)
+
+
+@app.post("/api/conversations/{cid}/title")
+async def conversation_title(cid: UUID, b: Title, u=Depends(current_user)):
+    title = " ".join(clean(b.title).split())[:80]
+    if not title:
+        raise fail(422, "invalid")
+    if not await app.state.db.fetchval("UPDATE conversations SET title=$3 WHERE id=$1 AND user_id=$2 RETURNING 1", cid, u["id"], title):
+        raise fail(404, "not_found")
+    return {"title": title}
+
+
+@app.post("/api/conversations/{cid}/fork")
+async def conversation_fork(cid: UUID, u=Depends(current_user)):
+    """Sohbeti dallandırır: yazışmanın kopyasıyla yeni bir sohbet açar. Eklenen dosyalar kopyalanmaz."""
+    await own_conversation(cid, u)
+    await limit(f"fork:{u['id']}", 30, "1 hour")
+    if cid in runs or not await settle(cid):
+        raise fail(429, "busy")
+    async with app.state.db.acquire() as c, c.transaction():
+        new = await c.fetchval(
+            "INSERT INTO conversations(user_id,title,instructions,length,creativity,accepted,color,grp) "
+            "SELECT user_id,left(title,74)||' (dal)',instructions,length,creativity,accepted,color,grp FROM conversations WHERE id=$1 RETURNING id", cid)
+        await c.execute(
+            "INSERT INTO messages(conversation_id,role,content,blocked,reasoning,think_seconds,prompt_tokens,completion_tokens,confirm,sources,created_at) "
+            "SELECT $2,role,content,blocked,reasoning,think_seconds,0,0,confirm,sources,created_at FROM messages WHERE conversation_id=$1 AND NOT confirm ORDER BY id", cid, new)
+    return {"id": str(new)}
 
 
 @app.post("/api/conversations/{cid}/place")
 async def conversation_place(cid: UUID, b: Place, u=Depends(current_user)):
     """Sol listede sohbetin yeri: sabitlenmiş mi, hangi grupta."""
-    if not await app.state.db.fetchval("UPDATE conversations SET pinned=$3, grp=$4 WHERE id=$1 AND user_id=$2 RETURNING 1", cid, u["id"], b.pinned, " ".join(clean(b.group).split())):
+    if not await app.state.db.fetchval("UPDATE conversations SET pinned=$3, grp=$4, unread=$5, archived=$6 WHERE id=$1 AND user_id=$2 RETURNING 1", cid, u["id"], b.pinned, " ".join(clean(b.group).split()), b.unread, b.archived):
         raise fail(404, "not_found")
     return {}
 
@@ -2053,6 +2086,7 @@ class CodeEnv(BaseModel):
     ssh: bool = False
     plan: bool = False
     mode: Literal["ask", "edits", "plan", "auto"] = "ask"
+    notes: str = Field(default="", max_length=40_000)  # proje klasöründeki HURZEKA.md
 
 
 class CodeChat(BaseModel):
@@ -2119,7 +2153,7 @@ async def code_chat(b: CodeChat, u=Depends(code_user)):
     await limit(f"code:{uid}", 600, "1 hour")
     running[uid] = running.get(uid, 0) + 1
     clean = lambda v: "".join(c for c in v if c.isprintable())
-    system = SYSTEM + "\n\n" + codeagent.PROMPT.format(os=clean(b.env.os) or "?", shell=clean(b.env.shell) or "?", cwd=clean(b.env.cwd) or "?") + (codeagent.PLAN_NOTE if b.env.plan else "") + (codeagent.PLAN_MODE if b.env.mode == "plan" else "") + (codeagent.MCP if extra else "")
+    system = SYSTEM + "\n\n" + codeagent.PROMPT.format(os=clean(b.env.os) or "?", shell=clean(b.env.shell) or "?", cwd=clean(b.env.cwd) or "?") + (codeagent.PLAN_NOTE if b.env.plan else "") + (codeagent.PLAN_MODE if b.env.mode == "plan" else "") + (codeagent.NOTES.format(notes=b.env.notes.replace("\x00", "")) if b.env.notes.strip() else codeagent.NO_NOTES) + (codeagent.MCP if extra else "")
     # Denetim: son kullanıcı isteği ve ondan sonra gelen araç çıktıları.
     last_user = max(i for i, m in enumerate(msgs) if m["role"] == "user") if any(m["role"] == "user" for m in msgs) else 0
     asked = "\n\n".join(f'{m["role"]}: {m["content"][:6000]}' for m in msgs[last_user:])[-40_000:]
@@ -2538,7 +2572,7 @@ async def remote_list(u=Depends(current_user)):
     for r in rows:
         live = REMOTE.get(r["id"])
         out.append({"id": r["id"], "name": r["name"], "cwd": r["cwd"], "os": r["os"], "since": r["created_at"].timestamp(), "seen": r["seen_at"].timestamp(), "title": r["title"],
-                    "online": bool(live), "busy": bool(live and live["busy"]), "mode": live["mode"] if live else "ask", "host": hosts.get(r["key_id"]), "color": r["color"], "pinned": r["pinned"], "group": r["grp"], "wait": bool(live and live.get("state") == "ask"),
+                    "online": bool(live), "busy": bool(live and live["busy"]), "mode": live["mode"] if live else "ask", "host": hosts.get(r["key_id"]), "color": r["color"], "pinned": r["pinned"], "group": r["grp"], "unread": r["unread"], "archived": r["archived"], "wait": bool(live and live.get("state") == "ask"),
                     "auto": r["autostart"], "team": r["team_id"] and str(r["team_id"]), "write": r["team_write"], **json.loads(r["info"])})
     # Ekip arkadaşlarının paylaştığı oturumlar: bilgisayarın ağ bilgileri gösterilmez.
     for r in await app.state.db.fetch(
@@ -2600,7 +2634,7 @@ async def remote_color(sid: str, b: Color, u=Depends(current_user)):
 
 @app.post("/api/code/remote/{sid}/place")
 async def remote_place(sid: str, b: Place, u=Depends(current_user)):
-    if not await app.state.db.fetchval("UPDATE code_sessions SET pinned=$3, grp=$4 WHERE id=$1 AND user_id=$2 RETURNING 1", sid, u["id"], b.pinned, " ".join(clean(b.group).split())):
+    if not await app.state.db.fetchval("UPDATE code_sessions SET pinned=$3, grp=$4, unread=$5, archived=$6 WHERE id=$1 AND user_id=$2 RETURNING 1", sid, u["id"], b.pinned, " ".join(clean(b.group).split()), b.unread, b.archived):
         raise fail(404, "not_found")
     return {}
 
@@ -2682,6 +2716,28 @@ async def remote_title(sid: str, b: RemoteTitle, u=Depends(current_user)):
 
 class HostStart(BaseModel):
     resume: str = Field(default="", max_length=40)
+    like: str = Field(default="", max_length=40)  # bu oturumun klasöründe yeni oturum
+
+
+class HostOpen(BaseModel):
+    sid: str = Field(max_length=40)
+    name: Literal["folder", "terminal", "editor"]
+
+
+@app.post("/api/code/host/{hid}/open")
+async def host_open(hid: str, b: HostOpen, u=Depends(current_user)):
+    """Oturumun klasörünü bağlı bilgisayarda dosya gezgininde, terminalde ya da düzenleyicide açar."""
+    remote_user(u)
+    h = HOSTS.get(hid)
+    if not h or h["user"] != u["id"]:
+        raise fail(409, "offline")
+    await limit(f"host:{u['id']}", 120, "1 hour")
+    row = await remote_row(b.sid, u["id"])
+    try:
+        h["inbox"].put_nowait({"type": "open", "cwd": row["cwd"], "name": b.name})
+    except asyncio.QueueFull:
+        raise fail(429, "rate_limited")
+    return {}
 
 
 @app.post("/api/code/host/{hid}/start")
@@ -2696,6 +2752,8 @@ async def host_start(hid: str, b: HostStart, u=Depends(current_user)):
     if b.resume:
         row = await remote_row(b.resume, u["id"])
         item = {"type": "resume", "sid": row["id"], "cwd": row["cwd"]}
+    elif b.like:
+        item = {"type": "resume", "sid": "", "cwd": (await remote_row(b.like, u["id"]))["cwd"]}
     try:
         h["inbox"].put_nowait(item)
     except asyncio.QueueFull:

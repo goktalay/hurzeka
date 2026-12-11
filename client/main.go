@@ -17,7 +17,7 @@ import (
 	"time"
 )
 
-var version = "0.11.1"
+var version = "0.12.0"
 
 type config struct {
 	Server string `json:"server"`

@@ -337,3 +337,9 @@ ALTER TABLE conversations ADD COLUMN IF NOT EXISTS grp text NOT NULL DEFAULT '';
 ALTER TABLE code_sessions ADD COLUMN IF NOT EXISTS pinned boolean NOT NULL DEFAULT false;
 ALTER TABLE code_sessions ADD COLUMN IF NOT EXISTS grp text NOT NULL DEFAULT '';
 ALTER TABLE messages ADD COLUMN IF NOT EXISTS rating smallint NOT NULL DEFAULT 0;
+
+-- Sol listede okunmadı işareti ve arşiv.
+ALTER TABLE conversations ADD COLUMN IF NOT EXISTS unread boolean NOT NULL DEFAULT false;
+ALTER TABLE conversations ADD COLUMN IF NOT EXISTS archived boolean NOT NULL DEFAULT false;
+ALTER TABLE code_sessions ADD COLUMN IF NOT EXISTS unread boolean NOT NULL DEFAULT false;
+ALTER TABLE code_sessions ADD COLUMN IF NOT EXISTS archived boolean NOT NULL DEFAULT false;
