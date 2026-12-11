@@ -2,8 +2,10 @@ import { createContext, lazy, Suspense, useContext, useEffect, useState, type Re
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Link, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import Logo3D from "./Logo3D";
-import "@fontsource-variable/bricolage-grotesque";
-import "@fontsource-variable/figtree";
+import "@fontsource-variable/source-serif-4";
+import "@fontsource-variable/source-serif-4/wght-italic.css";
+import "@fontsource-variable/inter";
+import "@fontsource-variable/jetbrains-mono";
 import "./style.css";
 import { api, type User } from "./api";
 import { PrefsProvider, usePrefs } from "./i18n";

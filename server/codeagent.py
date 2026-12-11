@@ -31,7 +31,21 @@ SSH = tool("ssh", "Run one shell command on another computer over SSH, from the 
            "Each call is a new connection: state does not carry over, so chain steps in one command (cd dir && make). Never run interactive commands. The user is asked to approve every command.", ["host", "command"],
            host={**S, "description": "IP address or host name; user@host is accepted."}, user=S, port={**N, "description": "Default 22."}, command=S, password=S,
            timeout={**N, "description": "Seconds, default 120, at most 600."})
-NAMES = {t["function"]["name"] for t in TOOLS} | {"browser", "ssh"}
+# Görev listesi yalnızca bunu gösterebilen programa verilir. Dışarıda hiçbir şey yapmaz; yalnızca ekrandaki listeyi günceller.
+PLAN = tool("update_plan", "Show or update the task list the user sees above the message box. It changes nothing on the computer. Send the whole list every time: "
+            "first together with the first tool call of multi-step work, then again whenever a step finishes or the plan changes. Exactly one step is 'doing' while you work; "
+            "set every step to 'done' when the work is finished. Steps are short imperative phrases (at most about 7 words), 1 to 12 of them, without numbers.", ["steps"],
+            intro={**S, "description": "One short sentence saying what you are doing."},
+            steps={"type": "array", "maxItems": 12, "items": {"type": "object", "properties": {"text": S, "state": {"type": "string", "enum": ["todo", "doing", "done"]}}, "required": ["text", "state"]}})
+PLAN_MODE = """
+Plan mode is on. Do not change anything: write_file, edit_file, run_command and every other tool that changes or runs something is refused. Use only list_dir, read_file and search to understand the task, then reply with a short numbered plan of what you would do (files to change, commands to run) and stop. The user reads the plan and switches modes when they approve it.
+"""
+
+PLAN_NOTE = """
+
+Görev listesi: dosya değiştiren ya da birden çok komut gerektiren işlerde update_plan ile kısa bir görev listesi göster; tek soruluk yanıtlarda kullanma. \
+Listeyi işin ilk araç çağrısıyla birlikte gönder, bir adım bitince sıradaki adımı başlatan araç çağrısıyla aynı anda güncelle. Listeyi yanıt metninde ayrıca tekrar etme."""
+NAMES = {t["function"]["name"] for t in TOOLS} | {"browser", "ssh", "update_plan"}
 
 PROMPT = """Sen Hürzeka Code'sun: kullanıcının bilgisayarında, onun proje klasöründe çalışan bir yazılım geliştirme yardımcısısın. \
 Kullanıcının yazdığı dilde yanıt ver. Klasöre yalnızca verilen araçlarla erişirsin; araçlar kullanıcının bilgisayarında çalışır ve dosya yazma ile komut çalıştırma için kullanıcıdan onay istenir.

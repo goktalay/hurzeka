@@ -330,3 +330,10 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS talk_prefs jsonb NOT NULL DEFAULT '{}
 -- Sol listede sohbet ve oturum rengi (boş: renksiz)
 ALTER TABLE conversations ADD COLUMN IF NOT EXISTS color text NOT NULL DEFAULT '';
 ALTER TABLE code_sessions ADD COLUMN IF NOT EXISTS color text NOT NULL DEFAULT '';
+
+-- Sol listede sabitleme ve grup; yanıt beğenisi (1 beğeni, -1 beğenmeme).
+ALTER TABLE conversations ADD COLUMN IF NOT EXISTS pinned boolean NOT NULL DEFAULT false;
+ALTER TABLE conversations ADD COLUMN IF NOT EXISTS grp text NOT NULL DEFAULT '';
+ALTER TABLE code_sessions ADD COLUMN IF NOT EXISTS pinned boolean NOT NULL DEFAULT false;
+ALTER TABLE code_sessions ADD COLUMN IF NOT EXISTS grp text NOT NULL DEFAULT '';
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS rating smallint NOT NULL DEFAULT 0;

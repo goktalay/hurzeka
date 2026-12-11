@@ -47,6 +47,8 @@ type session struct {
 	remote  *remote
 	lines   chan input    // terminalden okunan satırlar; ekransız uzaktan oturumda nil
 	auto    atomic.Bool   // tamamen otomatik: dosya değişiklikleri ve komutlar onay sorulmadan yapılır
+	edits   atomic.Bool   // dosya değişiklikleri sorulmaz, komutlar sorulur
+	plan    atomic.Bool   // plan modu: yalnızca okur, hiçbir şeyi değiştirmez
 	resume  string        // sitedeki oturum kimliği: aynı klasörde sürdürülünce yazışma kaldığı yerden devam eder
 	done    chan struct{} // ekransız oturum bununla biter
 	state   atomic.Value  // o an yapılan: "" boşta, think, write, call, run, ask; siteye olaylardan ayrı bildirilir
@@ -106,13 +108,43 @@ func (s *session) load(only string) bool {
 
 // Onay modunu değiştirir ve siteye bildirir.
 func (s *session) setAuto(on bool) {
-	s.auto.Store(on)
-	value, text := "ask", msg("autoOff")
 	if on {
-		value, text = "auto", msg("autoOn")
+		s.setMode("auto")
+	} else {
+		s.setMode("ask")
 	}
+}
+
+// Onay modu: ask (her şey sorulur), edits (dosya değişiklikleri sorulmaz), plan (yalnızca okur), auto (hiçbir şey sorulmaz).
+func (s *session) setMode(value string) {
+	text := msg("autoOff")
+	switch value {
+	case "auto":
+		text = msg("autoOn")
+	case "edits":
+		text = msg("editsOn")
+	case "plan":
+		text = msg("planOn")
+	default:
+		value = "ask"
+	}
+	s.auto.Store(value == "auto")
+	s.edits.Store(value == "edits")
+	s.plan.Store(value == "plan")
 	fmt.Println(yellow(text))
 	s.emit("mode", "value", value)
+}
+
+func (s *session) mode() string {
+	switch {
+	case s.auto.Load():
+		return "auto"
+	case s.edits.Load():
+		return "edits"
+	case s.plan.Load():
+		return "plan"
+	}
+	return "ask"
 }
 
 type input struct {
@@ -213,6 +245,20 @@ func (s *session) repl() {
 				continue
 			case "/otomatik", "/auto":
 				s.setAuto(!s.auto.Load())
+				continue
+			case "/plan":
+				if s.plan.Load() {
+					s.setMode("ask")
+				} else {
+					s.setMode("plan")
+				}
+				continue
+			case "/duzenle", "/edits":
+				if s.edits.Load() {
+					s.setMode("ask")
+				} else {
+					s.setMode("edits")
+				}
 				continue
 			case "/remote", "/uzaktan":
 				s.toggleRemote()
@@ -363,7 +409,7 @@ func (s *session) compact() {
 
 // Bir model adımı: metni ekrana akıtır, araç çağrılarını döndürür.
 func (s *session) step(ctx context.Context) (string, []call, string) {
-	ask := map[string]any{"messages": s.msgs, "env": map[string]any{"os": osName(), "shell": shellName(), "cwd": s.root, "browser": browserPath() != "", "ssh": hasSSH()}}
+	ask := map[string]any{"messages": s.msgs, "env": map[string]any{"os": osName(), "shell": shellName(), "cwd": s.root, "browser": browserPath() != "", "ssh": hasSSH(), "plan": true, "mode": s.mode()}}
 	if s.mcp != nil && len(s.mcp.defs) > 0 {
 		ask["tools"] = s.mcp.defs
 	}

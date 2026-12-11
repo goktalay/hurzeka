@@ -261,7 +261,7 @@ func (r *remote) poll() {
 			case "stop":
 				r.s.interrupt()
 			case "mode":
-				r.s.setAuto(it.Value == "auto")
+				r.s.setMode(it.Value)
 			case "close":
 				r.off.Store(true)
 				r.call("POST", id+"/close", map[string]string{}, nil, 5*time.Second)
@@ -299,8 +299,8 @@ func (s *session) openRemote() bool {
 			s.emit("delta", "text", text+"\n\n")
 		}
 	}
-	if s.auto.Load() {
-		s.emit("mode", "value", "auto")
+	if m := s.mode(); m != "ask" {
+		s.emit("mode", "value", m)
 	}
 	s.emit("idle")
 	go r.flush()

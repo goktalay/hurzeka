@@ -14,7 +14,7 @@ var splashPage string
 var logoSVG string
 
 // Açılış ekranı en az bu kadar görünür: site hemen hazır olsa da ekran titreyip geçmesin.
-const splashMin = 1800 * time.Millisecond
+const splashMin = 900 * time.Millisecond
 
 // Açılış ekranı: uygulama penceresi açılır açılmaz gösterilir, site hazır olunca yerini ona bırakır.
 // Sayfa kendi içinde tamdır (ağ gerekmez, betik çalıştırmaz); simge programla gelen çizimdir.

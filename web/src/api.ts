@@ -9,7 +9,7 @@ export const OFFICE = /^:::dosya[ \t]+([^\n]+?\.(?:docx|pptx|xlsx|pdf|txt|md|csv
 /** Medya stüdyosu bloğu: sunucu işlemleri uygular, sonuç sohbette görünür. */
 export const MEDIA_BLOCK = /^:::medya[ \t]+([^\n]+?\.(?:png|jpe?g|webp|gif|mp4|webm|mp3|wav|ogg|m4a))[ \t]*\n([\s\S]*?)(?:\n:::[ \t]*$|(?![\s\S]))/gim;
 export type FileInfo = { id: string; name: string; kind: "image" | "document" | "media" | "archive" | "model"; size: number; truncated: boolean; state: string; progress: number; meta: { entries?: number; size?: number[]; faces?: number; parts?: number; solid?: boolean; volume?: number | null; area?: number; cad?: boolean } };
-export type Msg = { id?: number; role: "user" | "assistant"; content: string; blocked?: boolean; confirm?: boolean; files?: FileInfo[]; note?: "length"; error?: string; thinking?: boolean; reasoning?: string; think_seconds?: number; tokens_in?: number; tokens_out?: number; sources?: Source[]; steps?: Step[] };
+export type Msg = { id?: number; role: "user" | "assistant"; content: string; blocked?: boolean; confirm?: boolean; files?: FileInfo[]; note?: "length"; error?: string; thinking?: boolean; reasoning?: string; think_seconds?: number; tokens_in?: number; tokens_out?: number; sources?: Source[]; steps?: Step[]; rating?: number };
 export type Source = { title: string; url: string };
 export type Step = { step: "search" | "read" | "repo" | "failed"; items: string[] };
 export class ApiError extends Error { constructor(public code: string, public status: number) { super(code); } }
@@ -58,7 +58,7 @@ export async function transcribe(audio: Blob, lang: string) {
 }
 export const codeOf = (e: unknown) => (typeof e === "string" ? e : e instanceof ApiError ? e.code : "generic");
 
-export type ChatEvent = { type: "start"; conversation_id: string; title: string | null } | { type: "delta"; text: string } | { type: "blocked" | "confirm" | "length" | "done" | "next" } | { type: "error"; code: string } | { type: "saved"; id: number; seconds: number; tokens_in: number; tokens_out: number } | { type: "think"; text: string } | { type: "balance"; tokens: number } | ({ type: "search" } & Step) | { type: "sources"; sources: Source[] } | { type: "file"; file: FileInfo };
+export type ChatEvent = { type: "start"; conversation_id: string; title: string | null; asked?: number | null } | { type: "delta"; text: string } | { type: "blocked" | "confirm" | "length" | "done" | "next" } | { type: "error"; code: string } | { type: "saved"; id: number; seconds: number; tokens_in: number; tokens_out: number } | { type: "think"; text: string } | { type: "balance"; tokens: number } | ({ type: "search" } & Step) | { type: "sources"; sources: Source[] } | { type: "file"; file: FileInfo };
 async function events(r: Response, on: (e: ChatEvent) => void) {
   const reader = r.body!.pipeThrough(new TextDecoderStream()).getReader();
   let buf = "", finished = false;

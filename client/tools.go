@@ -37,6 +37,40 @@ type args struct {
 	User       string `json:"user"`
 	Port       int    `json:"port"`
 	Password   string `json:"password"`
+	Intro      string `json:"intro"`
+	Steps      []step `json:"steps"`
+}
+
+// Görev listesinin bir adımı. state: todo, doing, done.
+type step struct {
+	Text  string `json:"text"`
+	State string `json:"state"`
+}
+
+// Modelin görev listesini terminalde ve sitede gösterir; her çağrıda listenin tamamı gelir.
+func (s *session) updatePlan(a args) (string, error) {
+	if len(a.Steps) == 0 || len(a.Steps) > 12 {
+		return "", errors.New("steps must hold 1 to 12 items")
+	}
+	fmt.Println("\n" + accent("● ") + bold(a.Intro))
+	for i := range a.Steps {
+		mark := "○"
+		switch a.Steps[i].State {
+		case "done":
+			mark = "✓"
+		case "doing":
+			mark = "◐"
+		default:
+			a.Steps[i].State = "todo"
+		}
+		fmt.Println(dim("  "+mark+" ") + a.Steps[i].Text)
+	}
+	b, err := json.Marshal(map[string]any{"intro": a.Intro, "steps": a.Steps})
+	if err != nil {
+		return "", err
+	}
+	s.emit("plan", "text", string(b))
+	return "Plan shown to the user. Continue with the work; call update_plan again when a step's state changes.", nil
 }
 
 // Yolu proje klasörüne göre çözer; bağlantılar izlendikten sonra da klasörün dışına çıkamaz.
@@ -116,6 +150,8 @@ func (s *session) runTool(ctx context.Context, c call) string {
 		out, err = s.writeFile(a)
 	case "edit_file":
 		out, err = s.editFile(a)
+	case "update_plan":
+		out, err = s.updatePlan(a)
 	case "run_command":
 		out, err = s.runCommand(ctx, a)
 	case "ssh":
@@ -283,8 +319,22 @@ func (s *session) search(ctx context.Context, a args) (string, error) {
 // Onay ister: terminalden ya da, uzaktan kontrol açıksa, siteden; hangisi önce yanıtlarsa o geçerlidir.
 // Kullanıcı başka bir şey yazarsa bu ret sayılır ve yazdığı modele iletilir. Yanıt gelene ya da durdurulana kadar hiçbir şey çalışmaz.
 func (s *session) approve(kind, question string, allowAlways bool, title, detail string) (bool, string) {
-	if s.auto.Load() || s.always[kind] {
+	// Plan modunda hiçbir şey değiştirilmez: model yalnızca okur ve planını yazar.
+	if s.plan.Load() {
+		return false, "Plan mode is on: nothing may be changed or run. Read what you need, then write your plan and stop; the user will approve it and switch modes."
+	}
+	if s.auto.Load() || s.always[kind] || (kind == "files" && s.edits.Load()) {
+		if kind == "run" || strings.HasPrefix(kind, "ssh") { // sorulmadan çalışan komutun kendisi de satırda görünsün
+			line, _, _ := strings.Cut(strings.TrimPrefix(detail, "$ "), "\n")
+			if r := []rune(line); len(r) > 200 {
+				line = string(r[:200]) + "…"
+			}
+			title += " " + line
+		}
 		s.emit("tool", "text", title)
+		if kind == "files" { // sorulmadan yapılan değişiklik de sitede görülsün
+			s.emit("result", "text", detail)
+		}
 		return true, ""
 	}
 	id := newID()

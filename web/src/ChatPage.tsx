@@ -1,5 +1,5 @@
 import { memo, useEffect, useRef, useState, type DragEvent, type FormEvent, useMemo } from "react";
-import ColorPick from "./ColorPick";
+import RowMenu from "./RowMenu";
 import Resizer, { panelWidths } from "./Resizer";
 import Markdown from "react-markdown";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
@@ -9,18 +9,20 @@ import Composer from "./ComposerTools";
 import FileDialog from "./FileDialog";
 import Drawer, { type Tab } from "./Drawer";
 import SettingsDialog, { type Section } from "./SettingsDialog";
-import { Offline, Panel as CodePanel, remoteTexts, UpdateNote, useCode, View as CodeView, type Usage } from "./Remote";
+import { Offline, Panel as CodePanel, remoteTexts, UpdateNote, useCode, View as CodeView, type Item as CodeItem, type Mode, type Usage } from "./Remote";
 import { Segments } from "./UserMenu";
 import { Thinking } from "./Thinking";
 import UserMenu from "./UserMenu";
 import { api, chat, codeOf, download, follow, logout, lost, MEDIA_BLOCK, OFFICE, type ChatEvent, type Conf, type Queued, type FileInfo, type Msg, type Source, upload } from "./api";
 import { usePrefs, type Key } from "./i18n";
+import { Pre } from "./Code";
 import { Logo, useSession } from "./main";
 import Logo3D from "./Logo3D";
 
-type Conv = { id: string; title: string; at: string; live?: boolean; color?: string };
+type Conv = { id: string; title: string; at: string; live?: boolean; color?: string; pinned?: boolean; group?: string };
 const EMPTY: Conf = { title: "", instructions: "", length: "normal", creativity: "balanced", links: [] };
-const STARTERS: Key[] = ["start1", "start2", "start3", "start4"];
+const STARTERS: [Key, Key, string][] = [["pill1", "start1", "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"], ["pill2", "start2", "M3 8.5 12 4l9 4.5-9 4.5zM7 11v4.5c1.5 1.3 3.2 2 5 2s3.5-.7 5-2V11"], ["pill3", "start3", "M4 5h16v10H4zM12 15v4M8.5 19h7"], ["pill4", "start4", "M12 4v16M5 8h14M5 8l-2.5 6a3 3 0 0 0 5 0zM19 8l-2.5 6a3 3 0 0 0 5 0z"]];
+const greeting = (): Key => { const h = new Date().getHours(); return h >= 5 && h < 12 ? "hiMorning" : h >= 12 && h < 18 ? "hiDay" : "hiEvening"; };
 const read = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
 const keep = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* depolama kapalı */ } };
 /** Sohbetleri güne göre kümeler. */
@@ -47,7 +49,7 @@ const cite = (sources: Source[]) => () => (tree: Mark) => {
 const NONE: Source[] = [];
 const Answer = memo(({ text, sources = NONE }: { text: string; sources?: Source[] }) => <div className={"md" + (sources.length ? " cited" : "")}><Markdown remarkPlugins={sources.length ? [remarkGfm, cite(sources)] : [remarkGfm]} rehypePlugins={[[rehypeHighlight, { detect: false }]]} components={{
   img: ({ alt }) => <em>{alt}</em>, a: ({ href, title, children }) => <a href={href} title={title} className={title && /^\d+$/.test(String(children)) ? "cite" : undefined} target="_blank" rel="noopener noreferrer nofollow">{children}</a>,
-  table: ({ children }) => <div className="scroll"><table>{children}</table></div>,
+  table: ({ children }) => <div className="scroll"><table>{children}</table></div>, pre: Pre,
 }}>{text}</Markdown></div>);
 
 function OfficeCard({ name, body, closed, live, id, n }: { name: string; body: string; closed: boolean; live: boolean; id?: number; n: number }) {
@@ -97,6 +99,7 @@ function Steps({ m }: { m: Msg }) {
   const { t } = usePrefs();
   return <ul className="steps" aria-live="polite">{m.steps!.map((s, i) => <li key={i} className={s.step}><Icon d={s.step === "search" ? "M11 5a6 6 0 1 0 0 12 6 6 0 0 0 0-12M15.5 15.5 20 20" : s.step === "read" ? "M5 5h6l1 1 1-1h6v13h-6l-1 1-1-1H5zM12 6v13" : s.step === "repo" ? "M12 4v11M7.5 11l4.5 4.5 4.5-4.5M5 19.5h14" : "M12 7v6M12 16.5h.01M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17"} /><span>{t(`s_${s.step}`)}{!!s.items.length && ": " + s.items.join(", ")}</span></li>)}</ul>;
 }
+
 function Sources({ list }: { list: Source[] }) {
   const { t } = usePrefs(), host = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch { return u; } };
   return <details className="sources"><summary>{t("sources")} ({list.length})</summary><ol>{list.map(s => <li key={s.url}><a href={s.url} target="_blank" rel="noopener noreferrer nofollow">{s.title}</a> <small>{host(s.url)}</small></li>)}</ol></details>;
@@ -105,15 +108,15 @@ function Sources({ list }: { list: Source[] }) {
 /** Modelin düşüncesi: yanıttan ayrı stilde, tek tek açılıp kapanabilir. */
 function Thoughts({ m, live }: { m: Msg; live: boolean }) {
   const { t, lang } = usePrefs(); const [open, setOpen] = useState<boolean | null>(null), box = useRef<HTMLDivElement>(null);
-  const on = open ?? live; // düşünürken açık, yanıt başlayınca kendiliğinden kapanır; kullanıcının seçimi önceliklidir
+  const on = open ?? false; // varsayılan kapalı: tek satır; tıklanınca açılır
   useEffect(() => { if (live && box.current) box.current.scrollTop = box.current.scrollHeight; }, [m.reasoning, live]);
-  return <div className={"thoughts" + (live ? " live" : "")}><button aria-expanded={on} onClick={() => setOpen(!on)}>{live ? <Thinking label={t("thoughtLive")} /> : <><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M8.5 14.5a6 6 0 1 1 7 0V16h-7z" /></svg>{t("thoughtFor").replace("{n}", Math.max(1, Math.round(m.think_seconds ?? 0)).toLocaleString(lang))}</>}<svg className="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></button>
+  return <div className={"thoughts" + (live ? " live" : "")}><button aria-expanded={on} onClick={() => setOpen(!on)}>{live ? <Thinking label={t("thoughtLive")} /> : <><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M8.5 14.5a6 6 0 1 1 7 0V16h-7z" /></svg>{t("thoughtFor").replace("{n}", Math.max(1, Math.round(m.think_seconds ?? 0)).toLocaleString(lang))}</>}<svg className="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg></button>
     {on && <div ref={box}>{m.reasoning}</div>}</div>;
 }
 
 function Copy({ text }: { text: string }) {
   const { t } = usePrefs(); const [ok, setOk] = useState(false);
-  return <button className="text-btn" onClick={() => navigator.clipboard.writeText(text).then(() => { setOk(true); setTimeout(() => setOk(false), 1500); }, () => {})}>{t(ok ? "copied" : "copy")}</button>;
+  return <button type="button" className="act" aria-label={t(ok ? "copied" : "copy")} title={t(ok ? "copied" : "copy")} onClick={() => navigator.clipboard.writeText(text).then(() => { setOk(true); setTimeout(() => setOk(false), 2000); }, () => {})}><Icon d={ok ? "M5 12.5l4.5 4.5L19 7.5" : "M9 9h10v11H9zM5 15V4h10"} /></button>;
 }
 
 /** Rıza verilmeden site kullanılamaz; pencere kapatılamaz, yalnızca onaylanır ya da çıkılır. */
@@ -127,9 +130,9 @@ function Consent({ onYes, onAccount }: { onYes(): void; onAccount(): void }) {
 export default function ChatPage() {
   const { t, err, lang, think, search, thoughts, setThink, setSearch } = usePrefs(), { user, setUser } = useSession(), nav = useNavigate(), { id, sid } = useParams();
   // Kenar çubuğu iki sekmelidir: sohbetler ve bilgisayarda açılıp uzaktan kontrole alınan Code oturumları.
-  const [codeMode, setCodeMode] = useState<"ask" | "auto">();
+  const [codeMode, setCodeMode] = useState<Mode>(), [codeItems, setCodeItems] = useState<CodeItem[]>([]), [places, setPlaces] = useState<Record<string, { pinned: boolean; group: string }>>({}), [editing, setEditing] = useState<{ i: number; text: string } | null>(null);
   const [codeUsage, setCodeUsage] = useState<Usage[]>([]);
-  useEffect(() => { setCodeMode(undefined); setCodeUsage([]); }, [sid]);
+  useEffect(() => { setCodeMode(undefined); setCodeUsage([]); setCodeItems([]); }, [sid]);
   const canCode = !!user?.features.includes("code"), [sideTab, setSideTab] = useState<"chat" | "code">(sid || location.hash === "#code" ? "code" : "chat"), codeData = useCode(canCode && (sideTab === "code" || !!sid)), codes = codeData?.sessions, hosts = codeData?.hosts ?? [], code = codes?.find(s => s.id === sid);
   // Bağlı bilgisayarda oturum başlatma: klasör orada seçilir; yeni oturum listeye düşünce açılır.
   const [starting, setStarting] = useState<{ known: Set<string>; until: number }>(), ct = remoteTexts(lang);
@@ -171,7 +174,7 @@ export default function ChatPage() {
   useEffect(() => { api<Conv[]>("/conversations").then(setConvs, problem); return () => { abort.current?.abort(); void flush(); }; }, []);
   useEffect(() => {
     if (shown.current === id) return; // akış sırasında açılan yeni sohbet
-    void flush(); abort.current?.abort(); shown.current = id; putConf(EMPTY); setSaved(false); setMsgs([]); setQueue([]); setError(""); setBusy(false); stick.current = true; liveId.current = "";
+    void flush(); abort.current?.abort(); shown.current = id; putConf(EMPTY); setSaved(false); setEditing(null); setMsgs([]); setQueue([]); setError(""); setBusy(false); stick.current = true; liveId.current = "";
     if (id) { const ctl = new AbortController(); abort.current = ctl; api<Conf & { context: number }>(`/conversations/${id}/settings`).then(({ context, ...c }) => { if (!ctl.signal.aborted) { putConf(c); setContext(context); } }, () => {}); void openConv(id, ctl); return () => ctl.abort(); }
   }, [id]);
   useEffect(() => { if (stick.current && list.current) list.current.scrollTop = list.current.scrollHeight; }, [msgs]);
@@ -287,17 +290,20 @@ export default function ChatPage() {
     } catch (x) { setText(body); setPending(files.map(info => ({ key: ++seq, name: info.name, size: 0, sent: 1, stop: new AbortController(), info }))); problem(x); }
   }
   async function unqueue(q: Queued) { try { await api("/queue/" + q.id, "DELETE"); setQueue(x => x.filter(y => y.id !== q.id)); } catch (e) { problem(e); } }
-  async function send(e?: FormEvent, accept = false) {
+  /** over.regen: son yanıtı silip yeniden üretir. over.text: düzenlenen mesajı gönderir (yazı kutusuna dokunmaz). */
+  async function send(e?: FormEvent, accept = false, over?: { text?: string; regen?: boolean }) {
     e?.preventDefault();
-    const body = accept ? "" : text.trim(), files = accept ? [] : pending.flatMap(p => p.info ?? []);
-    if (!accept && (uploading || (!body && !files.length))) return;
-    if (busy) { const cid = liveId.current || id; if (!accept && cid) void enqueue(cid, body, files); return; }
+    const regen = !!over?.regen, again = accept || regen, typed = !again && over?.text === undefined;
+    const body = again ? "" : (over?.text ?? text).trim(), files = typed ? pending.flatMap(p => p.info ?? []) : [];
+    if (!again && ((typed && uploading) || (!body && !files.length))) return;
+    if (busy) { const cid = liveId.current || id; if (typed && cid) void enqueue(cid, body, files); return; }
     const ctl = new AbortController(); abort.current = ctl; stick.current = true; liveId.current = ""; halt.current = false;
-    setBusy(true); setError(""); if (!accept) { setText(""); setPending([]); }
-    setMsgs(m => [...(accept ? m.slice(0, -1) : [...m, { role: "user" as const, content: body, files }]), { role: "assistant", content: "", thinking: true }]);
+    setBusy(true); setError(""); if (typed) { setText(""); setPending([]); }
+    setMsgs(m => [...(accept ? m.slice(0, -1) : regen ? m.slice(0, m.map(x => x.role).lastIndexOf("user") + 1) : [...m, { role: "user" as const, content: body, files }]), { role: "assistant", content: "", thinking: true }]);
     let cid = ""; const first = confNow.current;
     const { last, on } = reader(ctl, ev => {
       cid = ev.conversation_id;
+      if (ev.asked) setMsgs(m => m.map((x, i) => (i === m.length - 2 && x.role === "user" && !x.id ? { ...x, id: ev.asked! } : x)));
       setConvs(c => [{ id: cid, title: ev.title ?? c.find(x => x.id === cid)?.title ?? "", at: new Date().toISOString(), live: true }, ...c.filter(x => x.id !== cid)]);
       if (!id) {
         const c = { ...confNow.current, title: ev.title ?? "" }; if (confNow.current !== first) { unsaved.current = { id: cid, conf: c }; void flush(); }
@@ -308,7 +314,7 @@ export default function ChatPage() {
       await flush();
       let again = false; more.current = false;
       try {
-        await chat({ conversation_id: id ?? null, text: body, file_ids: files.map(f => f.id), think, search, accept, ...(!id && { settings: { ...first, title: null } }) }, ctl.signal, on);
+        await chat({ conversation_id: id ?? null, text: body, file_ids: files.map(f => f.id), think, search, accept, regen, ...(!id && { settings: { ...first, title: null } }) }, ctl.signal, on);
         again = more.current;
       } catch (x) {
         // Sayfa arka plana alınınca bağlantı kopar; üretim sunucuda sürer, kaldığı yerden bağlanılır.
@@ -320,10 +326,18 @@ export default function ChatPage() {
       if (!ctl.signal.aborted) {
         if (cid) last(m => ({ ...m, thinking: false, error: codeOf(x) }));
         else if (accept) { last(m => ({ ...m, confirm: true })); problem(x); }
+        else if (regen) { problem(x); if (id) void api<Msg[]>("/conversations/" + id).then(m => { if (shown.current === id) setMsgs(m); }, () => {}); }
         else { setMsgs(m => m.slice(0, -2)); setText(body); setPending(files.map(info => ({ key: ++seq, name: info.name, size: 0, sent: 1, stop: new AbortController(), info }))); problem(x); }
       }
     } finally { if (cid) mark(cid, false); if (abort.current === ctl) { abort.current = null; liveId.current = ""; setBusy(false); } halt.current = false; last(m => ({ ...m, thinking: false })); }
   }
+  /** Düzenlenen mesajı ve sonrasını siler, yeni metni gönderir. */
+  async function saveEdit() {
+    const e = editing, m = e && msgs[e.i], body = e?.text.trim(); if (!e || !m?.id || !body || busy || !id) return;
+    try { await api(`/conversations/${id}/truncate?mid=${m.id}`, "POST"); } catch (x) { return problem(x); }
+    setEditing(null); setQueue([]); setMsgs(l => l.slice(0, e.i)); void send(undefined, false, { text: body });
+  }
+  function rate(m: Msg, value: number) { setMsgs(l => l.map(x => (x.id === m.id ? { ...x, rating: value } : x))); api(`/messages/${m.id}/rate`, "POST", { value }).catch(problem); }
   /** Üretimi sunucuda da durdurur. Sohbet numarası henüz gelmediyse gelince durdurulur. */
   function stop() {
     if (!liveId.current) { halt.current = true; return; }
@@ -346,42 +360,64 @@ export default function ChatPage() {
   const open = (to: string) => { setSide(false); nav(to); };
   const drop = (e: DragEvent) => { e.preventDefault(); setDrag(false); if (e.dataTransfer.files.length) void add([...e.dataTransfer.files]); };
 
-  const current = convs.find(c => c.id === id);
+  const [away, setAway] = useState(false);
+  // Sol liste: önce sabitlenenler, sonra kullanıcının grupları, kalanlar güne göre.
+  const place = (c: Conv, pinned: boolean, group: string) => { setConvs(l => l.map(x => (x.id === c.id ? { ...x, pinned, group } : x))); api(`/conversations/${c.id}/place`, "POST", { pinned, group }).catch(problem); };
+  const names = (l: { group?: string }[]) => [...new Set(l.map(x => x.group ?? "").filter(Boolean))].sort((a, b) => a.localeCompare(b, lang));
+  const convGroups = names(convs);
+  const convRow = (c: Conv) => <div key={c.id} className={"conv" + (c.id === id ? " on" : "") + (c.color ? " tint " + c.color : "")}><button onClick={() => open("/sohbet/" + c.id)} aria-current={c.id === id}>{c.live && <span className="live-dot" role="img" aria-label={t("answering")} title={t("answering")} />}{c.title}</button>
+    <RowMenu name={c.title} color={c.color ?? ""} pinned={!!c.pinned} group={c.group ?? ""} groups={convGroups} onColor={color => { setConvs(l => l.map(x => (x.id === c.id ? { ...x, color } : x))); api(`/conversations/${c.id}/color`, "POST", { color }).catch(problem); }} onPlace={(p, g) => place(c, p, g)} onDelete={() => void remove(c)} /></div>;
+  const codeList = (codes ?? []).map(s => ({ ...s, color: tints[s.id] ?? s.color ?? "", pinned: places[s.id]?.pinned ?? !!s.pinned, group: places[s.id]?.group ?? s.group ?? "" })), codeGroups = names(codeList.filter(s => !s.shared));
+  const codeRow = (s: typeof codeList[number]) => <div key={s.id} className={"conv code" + (s.id === sid ? " on" : "") + (s.color ? " tint " + s.color : "") + (s.wait ? " wait" : "")}><button onClick={() => open("/code/" + s.id)} aria-current={s.id === sid}>{s.online === false ? <Offline label={ct.offline} /> : s.wait ? <span className="live-dot ask" role="img" aria-label={ct.s_ask} title={ct.s_ask} /> : s.busy && <span className="live-dot" role="img" aria-label={t("answering")} title={t("answering")} />}<span className="code-title">{codeName(s)}</span><small>{s.shared ? s.shared.by + " · " + s.shared.team : s.name + " · " + s.cwd}</small></button>
+    {!s.shared && <RowMenu name={codeName(s)} color={s.color} pinned={s.pinned} group={s.group} groups={codeGroups} onColor={color => { setTints(x => ({ ...x, [s.id]: color })); api(`/code/remote/${s.id}/color`, "POST", { color }).catch(problem); }} onPlace={(pinned, group) => { setPlaces(x => ({ ...x, [s.id]: { pinned, group } })); api(`/code/remote/${s.id}/place`, "POST", { pinned, group }).catch(problem); }} />}</div>;
+  /** Sabitlenenler ve gruplar; kalanları çağıran dizer. */
+  const shelves = <T extends { pinned?: boolean; group?: string },>(l: T[], groups: string[], row: (x: T) => React.ReactNode) => <>
+    {l.some(x => x.pinned) && <section><h2>{t("pinned")}</h2>{l.filter(x => x.pinned).map(row)}</section>}
+    {groups.map(g => { const in_ = l.filter(x => !x.pinned && x.group === g); return !!in_.length && <details key={g} className="grp" open><summary>{g}<small>{in_.length}</small></summary>{in_.map(row)}</details>; })}</>;
+  const current = convs.find(c => c.id === id), fresh = !sid && !id && !msgs.length;
   return <div className={"chat" + (side ? " side-open" : "") + (wide ? "" : " no-side") + (panel && (!sid || code) ? " panel-open" : "")} style={widths} onDragOver={e => { e.preventDefault(); setDrag(true); }} onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDrag(false); }} onDrop={drop}><Resizer which="side" label={t("resizeSide")} /><Resizer which="panel" label={t("resizePanel")} />
     <aside aria-label={t("chats")}>
       <div className="side-top"><Logo /><button className="icon-btn" onClick={() => { if (side) setSide(false); else { setWide(false); keep("hz-side", "0"); } }} aria-label={t("hideSide")} title={t("hideSide")}><Icon d="M4 5h16v14H4zM9.5 5v14M16 9.5 13.5 12l2.5 2.5" /></button></div>
       {canCode && <div className="side-tabs"><Segments<"chat" | "code"> label={t("sideTabs")} value={sideTab} options={[["chat", t("tabChats")], ["code", "Code"]]} onChange={setSideTab} /></div>}
       {sideTab === "code" ? <>
-        <div className="convs">{starting && <p className="notice code-pick">{t("codePick")}</p>}{hosts.map(h => <p key={h.id} className="small code-host"><span className="live-dot still" />{t("codeHost").replace("{n}", h.name)}<UpdateNote h={h} /></p>)}{!codes ? null : !codes.length ? <p className="small">{t("codeNone")}</p> : <section><h2>{t("codeOpen")}</h2>{codes.map(s => ({ ...s, color: tints[s.id] ?? s.color ?? "" })).map(s => <div key={s.id} className={"conv code" + (s.id === sid ? " on" : "") + (s.color ? " tint " + s.color : "")}><button onClick={() => open("/code/" + s.id)} aria-current={s.id === sid}>{s.online === false ? <Offline label={ct.offline} /> : s.busy && <span className="live-dot" role="img" aria-label={t("answering")} title={t("answering")} />}<span className="code-title">{codeName(s)}</span><small>{s.shared ? s.shared.by + " · " + s.shared.team : s.name + " · " + s.cwd}</small></button>{!s.shared && <ColorPick value={s.color} name={codeName(s)} onPick={color => { setTints(x => ({ ...x, [s.id]: color })); api(`/code/remote/${s.id}/color`, "POST", { color }).catch(problem); }} />}</div>)}</section>}</div>
+        {hosts.length ? <button type="button" className="side-btn" onClick={() => startCode()} title={t("codeNew") + " · " + hosts[0].name}><span className="plus"><Icon d="M12 5v14M5 12h14" /></span>{t("codeNew")}</button> : <button type="button" className="side-btn" onClick={() => open("/code")}><span className="plus quiet"><Icon d="M8.5 8 4.5 12l4 4M15.5 8l4 4-4 4M13.5 5.5l-3 13" /></span>{t("codeSetup")}</button>}
+        <div className="convs">{starting && <p className="notice code-pick">{t("codePick")}</p>}{hosts.map(h => <p key={h.id} className="small code-host"><span className="live-dot still" />{t("codeHost").replace("{n}", h.name)}<UpdateNote h={h} /></p>)}{!codes ? null : !codes.length ? <p className="small">{t("codeNone")}</p> : <>{shelves(codeList, codeGroups, codeRow)}{codeList.some(s => !s.pinned && !s.group) && <section><h2>{t("codeOpen")}</h2>{codeList.filter(s => !s.pinned && !s.group).map(codeRow)}</section>}</>}</div>
       </> : <>
+      <button type="button" className="side-btn" onClick={() => { open("/sohbet"); box.current?.focus(); }}><span className="plus"><Icon d="M12 5v14M5 12h14" /></span>{t("newChat")}</button>
       {!!convs.length && <div className="find"><Icon d="M11 5a6 6 0 1 0 0 12 6 6 0 0 0 0-12M15.5 15.5 20 20" /><input type="search" value={find} onChange={e => setFind(e.target.value)} placeholder={t("findChat")} aria-label={t("findChat")} /></div>}
-      <div className="convs">{!convs.length ? <p className="small">{t("noChats")}</p> : hits ? (!hits.length ? <p className="small">{t("noMatch")}</p> : <ul className="hits" aria-live="polite">{hits.map(h => <li key={h.id + h.message}><button onClick={() => open(`/sohbet/${h.id}${h.message ? "?m=" + h.message : ""}`)}><strong>{h.title}</strong><small>{h.match ? <>{h.before}<mark>{h.match}</mark>{h.after}</> : h.file ?? new Date(h.at).toLocaleDateString(lang, { dateStyle: "medium" })}</small></button></li>)}</ul>) : grouped(convs).map(([k, g]) => <section key={k}><h2>{t(k)}</h2>{g.map(c => <div key={c.id} className={"conv" + (c.id === id ? " on" : "") + (c.color ? " tint " + c.color : "")}><button onClick={() => open("/sohbet/" + c.id)} aria-current={c.id === id}>{c.live && <span className="live-dot" role="img" aria-label={t("answering")} title={t("answering")} />}{c.title}</button><ColorPick value={c.color ?? ""} name={c.title} onPick={color => { setConvs(l => l.map(x => x.id === c.id ? { ...x, color } : x)); api(`/conversations/${c.id}/color`, "POST", { color }).catch(problem); }} /><button className="del" onClick={() => remove(c)} aria-label={t("deleteChat") + ": " + c.title}><Icon d="M5 7h14M10 7V4.5h4V7M7 7l.8 12.5h8.4L17 7" /></button></div>)}</section>)}</div>
+      <div className="convs">{!convs.length ? <p className="small">{t("noChats")}</p> : hits ? (!hits.length ? <p className="small">{t("noMatch")}</p> : <ul className="hits" aria-live="polite">{hits.map(h => <li key={h.id + h.message}><button onClick={() => open(`/sohbet/${h.id}${h.message ? "?m=" + h.message : ""}`)}><strong>{h.title}</strong><small>{h.match ? <>{h.before}<mark>{h.match}</mark>{h.after}</> : h.file ?? new Date(h.at).toLocaleDateString(lang, { dateStyle: "medium" })}</small></button></li>)}</ul>) : <>{shelves(convs, convGroups, convRow)}{grouped(convs.filter(c => !c.pinned && !c.group)).map(([k, g]) => <section key={k}><h2>{t(k)}</h2>{g.map(convRow)}</section>)}</>}</div>
       </>}
       <UserMenu onSettings={settings} />
     </aside>
     <div className="shade" onClick={() => setSide(false)} />
-    <main>
+    <main className={fresh ? "fresh" : undefined}>
       <header><button className="icon-btn show-side" onClick={() => { if (innerWidth <= 760) setSide(true); else { setWide(true); keep("hz-side", "1"); } }} aria-label={t("menu")} title={t("menu")}><Icon d="M4 5h16v14H4zM9.5 5v14" /></button>
         {sid ? code && <button className="title" onClick={() => showPanel(true)} title={t("tabConf")}>{codeName(code)}</button> : current && <button className="title" onClick={() => showPanel(true, "conf")} title={t("tabConf")}>{current.title}</button>}
+        <span className="grow" />
         {sid || sideTab === "code" ? (hosts.length ? <><button className="head-btn" onClick={() => startCode()} title={t("codeNew") + " · " + hosts[0].name}><Icon d="M12 5v14M5 12h14" /><span>{t("codeNew")}</span></button><button className="icon-btn head-more" onClick={() => open("/code")} aria-label={t("codeSetup")} title={t("codeSetup")}><Icon d="M8.5 8 4.5 12l4 4M15.5 8l4 4-4 4M13.5 5.5l-3 13" /></button></>
           : <button className="head-btn" onClick={() => open("/code")} title={t("codeSetup")}><Icon d="M8.5 8 4.5 12l4 4M15.5 8l4 4-4 4M13.5 5.5l-3 13" /><span>{t("codeSetup")}</span></button>)
           : <button className="head-btn" onClick={() => { open("/sohbet"); box.current?.focus(); }} title={t("newChat")}><Icon d="M12 5v14M5 12h14" /><span>{t("newChat")}</span></button>}
         {(!sid || code) && <button className={"icon-btn panel-btn" + (panel ? " on" : "")} aria-expanded={panel} onClick={() => showPanel(!panel)} aria-label={t("panel")} title={t("panel")}><Icon d="M4 5h16v14H4zM14.5 5v14" /></button>}</header>
-      {sid ? (code ? <CodeView key={code.id} s={code} c={ct} onMode={setCodeMode} onUsage={setCodeUsage} onResume={() => startCode(code.id)} /> : <div className="list">{codes && <div className="empty"><p>{t("codeGone")}</p></div>}</div>) : <>
-      <div className="list" ref={list} onScroll={e => { const l = e.currentTarget; stick.current = l.scrollHeight - l.scrollTop - l.clientHeight < 60; }}>
-        {!msgs.length && !id ? <div className="empty"><Logo3D big /><h1>{t("hello").replace("{name}", user?.name ?? "")}</h1><p>{t("emptyHint")}</p><div className="starters">{STARTERS.map(k => <button key={k} onClick={() => { setText(t(k) + " "); box.current?.focus(); }}>{t(k)}</button>)}</div></div>
+      {sid ? (code ? <CodeView key={code.id} s={code} c={ct} onMode={setCodeMode} onUsage={setCodeUsage} onItems={setCodeItems} onResume={() => startCode(code.id)} /> : <div className="list">{codes && <div className="empty"><p>{t("codeGone")}</p></div>}</div>) : <>
+      <div className="list" ref={list} onScroll={e => { const l = e.currentTarget, gap = l.scrollHeight - l.scrollTop - l.clientHeight; stick.current = gap < 60; setAway(gap > 240); }}>
+        {!msgs.length && !id ? <div className="empty"><Logo3D big /><h1>{t(greeting()).replace("{name}", (user?.name ?? "").trim().split(/\s+/)[0]).replace(/, $/, "")}</h1></div>
           : <div className="col" aria-live="polite" aria-busy={busy}>{msgs.map((m, i) => <article key={i} className={m.role}>
             {!!m.files?.length && <div className="files">{m.files.map(f => f.kind === "image" ? <img key={f.id} src={"/api/files/" + f.id} alt={f.name} /> : f.kind === "archive" || f.kind === "model" ? <button type="button" className={"chip open " + f.kind} key={f.id} onClick={() => setOpened(f)}>{f.kind === "model" && <img src={"/api/files/" + f.id} alt="" />}<span>{f.name}<small>{f.kind === "model" ? t("open3d") : t("openArchive").replace("{n}", String(f.meta.entries ?? 0))}</small></span></button> : <span className="chip" key={f.id}>{f.name}{f.truncated && ` (${t("fileCut")})`}</span>)}</div>}
-            {m.role === "user" ? m.content && <div className="bubble">{m.content}</div> : <>
+            {m.role === "user" ? m.content && (editing?.i === i ? <div className="edit-msg"><textarea autoFocus value={editing.text} maxLength={60000} aria-label={t("editMsg")} onChange={e => setEditing({ i, text: e.target.value })} onKeyDown={e => { if (e.key === "Escape") setEditing(null); else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) void saveEdit(); }} /><div><button type="button" className="btn" onClick={() => setEditing(null)}>{t("cancelEdit")}</button><button type="button" className="btn primary" disabled={!editing.text.trim() || busy} onClick={() => void saveEdit()}>{t("saveSend")}</button></div></div>
+              : <><div className="bubble">{m.content}</div><div className="acts-row"><Copy text={m.content} />{!!m.id && !m.files?.length && !busy && <button type="button" className="act" aria-label={t("editMsg")} title={t("editMsg")} onClick={() => setEditing({ i, text: m.content })}><Icon d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4" /></button>}</div></>) : <>
               {!!m.steps?.length && <Steps m={m} />}
               {m.reasoning && thoughts && <Thoughts m={m} live={!!m.thinking} />}
               {m.thinking && !(m.reasoning && thoughts) && <p className="wait"><Thinking label={t(m.reasoning ? "thoughtLive" : m.steps?.length && !m.sources && !m.content && m.steps[m.steps.length - 1].step !== "failed" ? (m.steps[m.steps.length - 1].step === "search" ? "searching" : m.steps[m.steps.length - 1].step === "repo" ? "gettingRepo" : "readingPages") : "thinking")} /></p>}
               {m.blocked ? <p className="notice">{t("blocked")}</p> : m.confirm ? <div className="notice consent"><strong>{t("confirmTitle")}</strong><p>{t("confirmBody")}</p>{i === msgs.length - 1 && <button type="button" className="btn primary" disabled={busy} onClick={() => void send(undefined, true)}>{t("confirmYes")}</button>}</div> : m.content && <Reply m={m} live={busy && i === msgs.length - 1} arc={msgs.slice(0, i).flatMap(x => x.files ?? []).filter(f => f.kind === "archive").pop()} />}
               {!!m.sources?.length && !!m.content && !m.blocked && <Sources list={m.sources} />}
               {m.error && <p className="error">{err(m.error)}</p>}{m.note && <p className="notice">{t("cut")}</p>}
-              {m.content && !(busy && i === msgs.length - 1) && <Copy text={m.content} />}</>}
+              {m.content && !(busy && i === msgs.length - 1) && <div className={"acts-row" + (i === msgs.length - 1 ? " last" : "")}><Copy text={m.content} />
+                {!!m.id && <><button type="button" className={"act" + (m.rating === 1 ? " on" : "")} aria-pressed={m.rating === 1} aria-label={t("like")} title={t("like")} onClick={() => rate(m, m.rating === 1 ? 0 : 1)}><Icon d="M7 11v9H4v-9zM7 11l4-7c1.500 0 2.500 1 2.500 2.500V10h5a1.500 1.500 0 0 1 1.500 1.800l-1.300 6.700A2 2 0 0 1 16.700 20H7" /></button>
+                <button type="button" className={"act" + (m.rating === -1 ? " on" : "")} aria-pressed={m.rating === -1} aria-label={t("dislike")} title={t("dislike")} onClick={() => rate(m, m.rating === -1 ? 0 : -1)}><Icon d="M17 13V4h3v9zM17 13l-4 7c-1.500 0-2.500-1-2.500-2.500V14h-5A1.500 1.500 0 0 1 4 12.200l1.300-6.700A2 2 0 0 1 7.300 4H17" /></button></>}
+                {i === msgs.length - 1 && !!id && !m.confirm && !m.blocked && <button type="button" className="act" aria-label={t("regen")} title={t("regen")} onClick={() => void send(undefined, false, { regen: true })}><Icon d="M19.500 12a7.500 7.500 0 1 1-2.200-5.300M19.500 4.500v4h-4" /></button>}</div>}</>}
           </article>)}</div>}
       </div>
+      {away && !fresh && <button type="button" className="to-bottom" aria-label={t("toBottom")} title={t("toBottom")} onClick={() => { stick.current = true; setAway(false); list.current?.scrollTo({ top: list.current.scrollHeight, behavior: "smooth" }); }}><Icon d="M12 5v14M6 13l6 6 6-6" /></button>}
       <form className={"composer" + (drag ? " drag" : "")} onSubmit={send}>
         {error && <p className="error" role="alert">{err(error)}</p>}
         {!!pending.length && <div className="files">{pending.map(p => <span className="chip" key={p.key}>{p.info?.kind === "image" && <img src={"/api/files/" + p.info.id} alt="" />}{p.info && (p.info.kind === "archive" || p.info.kind === "model") ? <button type="button" className="name" onClick={() => setOpened(p.info!)}>{p.name}</button> : p.info ? p.name + (p.info.truncated ? ` (${t("fileCut")})` : "") : <span className="load"><span>{p.name}</span><small>{status(p).text}</small><progress value={status(p).value} aria-label={`${p.name}: ${status(p).text}`} /></span>}{<button type="button" onClick={() => unpick(p)} aria-label={t("removeFile") + ": " + p.name}><Icon d="M7 7l10 10M17 7 7 17" /></button>}</span>)}</div>}
@@ -397,10 +433,11 @@ export default function ChatPage() {
           {(!busy || ((!!id || !!liveId.current) && (!!text.trim() || !!pending.length))) && <button className="send" disabled={uploading || (!text.trim() && !pending.length)} aria-label={t(busy ? "queueSend" : "send")} title={t(busy ? "queueSend" : "send")}><Icon d="M12 19V5M6 11l6-6 6 6" /></button>}
         </div>
       </form>
+      {fresh && <div className="starters">{STARTERS.map(([k, full, d]) => <button type="button" key={k} onClick={() => { setText(t(full) + " "); box.current?.focus(); }}><Icon d={d} />{t(k)}</button>)}</div>}
       <p className="disclaimer">{t("disclaimer")}{user?.tokens != null && <> <button onClick={() => showPanel(true, "tokens")}>{t("tokensShort").replace("{n}", user.tokens.toLocaleString(lang))}</button></>}</p>
       </>}
     </main>
-    {panel && sid && code && <><div className="shade-r" onClick={() => showPanel(false)} /><CodePanel s={code} c={ct} live={codeMode} usage={codeUsage} context={codeData?.context ?? 262144} onClose={() => showPanel(false)} onResume={() => startCode(code.id)} onDeleted={() => { showPanel(false); nav("/sohbet#code"); }} /></>}
+    {panel && sid && code && <><div className="shade-r" onClick={() => showPanel(false)} /><CodePanel s={code} c={ct} live={codeMode} usage={codeUsage} items={codeItems} context={codeData?.context ?? 262144} onClose={() => showPanel(false)} onResume={() => startCode(code.id)} onDeleted={() => { showPanel(false); nav("/sohbet#code"); }} /></>}
     {panel && !sid && <><div className="shade-r" onClick={() => showPanel(false)} /><Drawer msgs={msgs} busy={busy} conf={conf} others={convs.filter(c => c.id !== id)} context={context} isNew={!id} saved={saved} tab={tab} setTab={setTab} onConf={changeConf} onFlush={() => void flush()} onJump={jump} onClose={() => showPanel(false)} onDelete={() => current && void remove(current)} /></>}
     {user && !user.consent && !ayar && <Consent onAccount={() => settings("hesap")} onYes={() => api("/account/consent", "POST").then(() => setUser({ ...user, consent: true }), problem)} />}
     {opened && <FileDialog key={opened.id} f={opened} onAttach={(n, e) => attach(opened, n, e)} onClose={() => setOpened(null)} />}

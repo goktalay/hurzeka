@@ -192,6 +192,8 @@ func nativeWindow(next func() string) bool {
 	}
 	hwnd := uintptr(w.Window())
 	setIcon(hwnd)
+	themeTitle(hwnd)
+	restorePlace(hwnd)
 	mainHwnd = hwnd
 	trayStart(hwnd)
 	if startHidden && trayOn {
@@ -313,6 +315,9 @@ func trayStop() {
 
 // Pencerenin ileti işleyicisinin önüne geçer; ilgilenmediği her iletiyi özgün işleyiciye aktarır.
 func trayProc(hwnd, m, wp, lp uintptr) uintptr {
+	if m == wmClose || m == 0x0232 { // kapanırken ve taşıma ya da boyutlandırma bitince pencerenin yeri saklanır
+		savePlace(hwnd)
+	}
 	switch {
 	case m == wmClose && trayOn:
 		showWin.Call(hwnd, 0) // SW_HIDE
@@ -500,6 +505,74 @@ func setIcon(hwnd uintptr) {
 			sendMessage.Call(hwnd, 0x80, which, h)
 		}
 	}
+}
+
+// --- Başlık çubuğu ve pencerenin yeri -----------------------------------------
+
+var (
+	dwmSetAttr   = syscall.NewLazyDLL("dwmapi.dll").NewProc("DwmSetWindowAttribute")
+	getPlacement = user32.NewProc("GetWindowPlacement")
+	setPlacement = user32.NewProc("SetWindowPlacement")
+)
+
+// Başlık çubuğu sitenin kenar çubuğuyla aynı renkte çizilir; Windows koyu temadaysa koyu olur.
+// Renk ayarı Windows 11'de geçerlidir; eski sürümlerde yalnızca açık/koyu seçimi uygulanır ya da hiçbir şey değişmez.
+func themeTitle(hwnd uintptr) {
+	if dwmSetAttr.Find() != nil {
+		return
+	}
+	dark := uint32(0)
+	if k, err := registry.OpenKey(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`, registry.QUERY_VALUE); err == nil {
+		if v, _, err := k.GetIntegerValue("AppsUseLightTheme"); err == nil && v == 0 {
+			dark = 1
+		}
+		k.Close()
+	}
+	back, text := uint32(0x00EDF4F5), uint32(0x00131414) // 0x00BBGGRR: #f5f4ed, #141413
+	if dark == 1 {
+		back, text = 0x001D1E1F, 0x00F5F9FA // #1f1e1d, #faf9f5
+	}
+	for attr, v := range map[uintptr]*uint32{20: &dark, 35: &back, 36: &text} { // koyu başlık, başlık rengi, başlık yazısı
+		dwmSetAttr.Call(hwnd, attr, uintptr(unsafe.Pointer(v)), 4)
+	}
+}
+
+// WINDOWPLACEMENT: pencerenin olağan konumu, boyutu ve büyütülmüş olup olmadığı.
+type placement struct {
+	length, flags, showCmd uint32
+	min, max               [2]int32
+	normal                 [4]int32
+}
+
+func placePath() string { return filepath.Join(filepath.Dir(configPath()), "pencere.yer") }
+
+// Pencere kapatılıp açılınca bıraktığın yerde ve boyutta gelir.
+func savePlace(hwnd uintptr) {
+	var p placement
+	p.length = uint32(unsafe.Sizeof(p))
+	if r, _, _ := getPlacement.Call(hwnd, uintptr(unsafe.Pointer(&p))); r == 0 {
+		return
+	}
+	_ = os.WriteFile(placePath(), []byte(fmt.Sprintf("%d %d %d %d %d", p.showCmd, p.normal[0], p.normal[1], p.normal[2], p.normal[3])), 0o600)
+}
+
+func restorePlace(hwnd uintptr) {
+	b, err := os.ReadFile(placePath())
+	if err != nil {
+		return
+	}
+	var p placement
+	if n, _ := fmt.Sscanf(string(b), "%d %d %d %d %d", &p.showCmd, &p.normal[0], &p.normal[1], &p.normal[2], &p.normal[3]); n != 5 {
+		return
+	}
+	if p.normal[2]-p.normal[0] < 480 || p.normal[3]-p.normal[1] < 360 { // bozuk ya da kullanılamayacak kadar küçük kayıt
+		return
+	}
+	if p.showCmd != 3 { // yalnızca "büyütülmüş" korunur; simge durumunda ya da gizli açılmaz
+		p.showCmd = 1
+	}
+	p.length = uint32(unsafe.Sizeof(p))
+	setPlacement.Call(hwnd, uintptr(unsafe.Pointer(&p))) // ekran dışında kalan konumu Windows görünür alana çeker
 }
 
 // Yedek yol: Edge ya da Chrome adres çubuğu olmadan kendi profil klasörüyle açılır; ikisi de yoksa varsayılan tarayıcı kullanılır.
