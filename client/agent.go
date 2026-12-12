@@ -114,14 +114,29 @@ const maxBrowses = 20
 const notesFile = "HURZEKA.md"
 
 func (s *session) notes() string {
-	b, err := os.ReadFile(filepath.Join(s.root, notesFile))
-	if err != nil {
-		return ""
-	}
+	b, _ := os.ReadFile(filepath.Join(s.root, notesFile))
 	if len(b) > 24_000 {
 		b = b[:24_000]
 	}
-	return strings.ToValidUTF8(string(b), "")
+	out := strings.ToValidUTF8(string(b), "")
+	// Alt klasörlerdeki projeler: kendi HURZEKA.md dosyası olan klasörlerin adları da verilir, model gerekeni kendisi okur.
+	var subs []string
+	if list, err := os.ReadDir(s.root); err == nil {
+		for _, e := range list {
+			if len(subs) == 40 {
+				break
+			}
+			if e.IsDir() && !strings.HasPrefix(e.Name(), ".") {
+				if _, err := os.Stat(filepath.Join(s.root, e.Name(), notesFile)); err == nil {
+					subs = append(subs, e.Name()+"/")
+				}
+			}
+		}
+	}
+	if len(subs) > 0 {
+		out += "\n\nProjects in subfolders that have their own " + notesFile + ": " + strings.Join(subs, ", ")
+	}
+	return out
 }
 
 // Onay modunu değiştirir ve siteye bildirir.

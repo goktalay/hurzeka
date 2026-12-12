@@ -2153,7 +2153,7 @@ async def code_chat(b: CodeChat, u=Depends(code_user)):
     await limit(f"code:{uid}", 600, "1 hour")
     running[uid] = running.get(uid, 0) + 1
     clean = lambda v: "".join(c for c in v if c.isprintable())
-    system = SYSTEM + "\n\n" + codeagent.PROMPT.format(os=clean(b.env.os) or "?", shell=clean(b.env.shell) or "?", cwd=clean(b.env.cwd) or "?") + (codeagent.PLAN_NOTE if b.env.plan else "") + (codeagent.PLAN_MODE if b.env.mode == "plan" else "") + (codeagent.NOTES.format(notes=b.env.notes.replace("\x00", "")) if b.env.notes.strip() else codeagent.NO_NOTES) + (codeagent.MCP if extra else "")
+    system = SYSTEM + "\n\n" + codeagent.PROMPT.format(os=clean(b.env.os) or "?", shell=clean(b.env.shell) or "?", cwd=clean(b.env.cwd) or "?", today=(datetime.now(timezone.utc) + timedelta(hours=3)).strftime("%Y-%m-%d")) + (codeagent.PLAN_NOTE if b.env.plan else "") + (codeagent.PLAN_MODE if b.env.mode == "plan" else "") + (codeagent.NOTES.format(notes=b.env.notes.replace("\x00", "")) if b.env.notes.strip() else codeagent.NO_NOTES) + (codeagent.MCP if extra else "")
     # Denetim: son kullanıcı isteği ve ondan sonra gelen araç çıktıları.
     last_user = max(i for i, m in enumerate(msgs) if m["role"] == "user") if any(m["role"] == "user" for m in msgs) else 0
     asked = "\n\n".join(f'{m["role"]}: {m["content"][:6000]}' for m in msgs[last_user:])[-40_000:]
