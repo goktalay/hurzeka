@@ -21,6 +21,7 @@ if [ -z "$want" ] || [ "$want" != "$have" ]; then echo "İndirilen dosya doğrul
 chmod 755 "$tmp"
 mv "$tmp" "$dir/hurzeka"
 echo "Kuruldu: $dir/hurzeka"
+echo "Ekransız sunucuda hizmet olarak çalıştırmak için: $dir/hurzeka server install"
 # Pencereli uygulama: uygulama menüsüne "Hürzeka Code" kısayolu eklenir (hurzeka app). Eklenemezse terminal programı yine kurulmuş olur.
 data="${XDG_DATA_HOME:-$HOME/.local/share}"
 if mkdir -p "$data/applications" "$data/icons/hicolor/scalable/apps" 2>/dev/null; then

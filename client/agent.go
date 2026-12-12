@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -36,6 +37,7 @@ type event struct {
 }
 
 type session struct {
+	initing  bool // proje dosyası görevi sürüyor: yalnızca okuma ve HURZEKA.md
 	cfg      config
 	root     string
 	in       *bufio.Reader
@@ -46,22 +48,24 @@ type session struct {
 	cancel   context.CancelFunc
 	ctx      context.Context
 	remote   *remote
-	lines    chan input        // terminalden okunan satırlar; ekransız uzaktan oturumda nil
-	auto     atomic.Bool       // tamamen otomatik: dosya değişiklikleri ve komutlar onay sorulmadan yapılır
-	edits    atomic.Bool       // dosya değişiklikleri sorulmaz, komutlar sorulur
-	plan     atomic.Bool       // plan modu: yalnızca okur, hiçbir şeyi değiştirmez
-	browses  int               // bu istekte tarayıcı aracının kaç kez kullanıldığı
-	jobs     map[string]*job   // arka planda çalışan komutlar
-	jobSeq   int               // son verilen arka plan numarası
-	jobNotes []string          // biten arka plan komutlarının modele verilecek haberleri
-	jobWake  chan struct{}     // boştayken biten komut için döngüyü uyandırır
-	sub      *[]map[string]any // yardımcı araştırmacının yazışması; doluysa adımlar onunla ve sessizce yürür
-	resume   string            // sitedeki oturum kimliği: aynı klasörde sürdürülünce yazışma kaldığı yerden devam eder
-	done     chan struct{}     // ekransız oturum bununla biter
-	state    atomic.Value      // o an yapılan: "" boşta, think, write, call, run, ask; siteye olaylardan ayrı bildirilir
-	dirty    atomic.Bool       // durum değişti, henüz bildirilmedi
-	mcp      *mcpHub           // bağlı MCP sunucuları ve araçları
-	web      *browser          // tarayıcı aracının açtığı pencere
+	lines    chan input      // terminalden okunan satırlar; ekransız uzaktan oturumda nil
+	auto     atomic.Bool     // tamamen otomatik: dosya değişiklikleri ve komutlar onay sorulmadan yapılır
+	edits    atomic.Bool     // dosya değişiklikleri sorulmaz, komutlar sorulur
+	plan     atomic.Bool     // plan modu: yalnızca okur, hiçbir şeyi değiştirmez
+	browses  int             // bu istekte tarayıcı aracının kaç kez kullanıldığı
+	jobs     map[string]*job // arka planda çalışan komutlar
+	jobSeq   int             // son verilen arka plan numarası
+	jobNotes []string        // biten arka plan komutlarının modele verilecek haberleri
+	jobWake  chan struct{}   // boştayken biten komut için döngüyü uyandırır
+	undo     []checkpoint    // son isteklerin dosya değişikliklerinden önceki hâlleri
+	note     string          // sonraki isteğin başına eklenecek bilgi (geri alma gibi)
+	first    *answer         // oturum açılır açılmaz çalıştırılacak istek (zamanlanmış iş)
+	resume   string          // sitedeki oturum kimliği: aynı klasörde sürdürülünce yazışma kaldığı yerden devam eder
+	done     chan struct{}   // ekransız oturum bununla biter
+	state    atomic.Value    // o an yapılan: "" boşta, think, write, call, run, ask; siteye olaylardan ayrı bildirilir
+	dirty    atomic.Bool     // durum değişti, henüz bildirilmedi
+	mcp      *mcpHub         // bağlı MCP sunucuları ve araçları
+	web      *browser        // tarayıcı aracının açtığı pencere
 	once     sync.Once
 }
 
@@ -252,11 +256,18 @@ func (s *session) repl() {
 		if s.lines != nil {
 			fmt.Print(accent("› "))
 		}
-		var remote chan string
+		var remote chan answer
+		var first chan answer
+		if s.first != nil {
+			first = make(chan answer, 1)
+			first <- *s.first
+			s.first = nil
+		}
 		if s.remote != nil {
 			remote = s.remote.msgs
 		}
 		var text string
+		var images []string
 		woke := false
 		select {
 		case <-s.jobWake: // arka plandaki komut bitti: model sonucu görüp sürdürsün
@@ -288,8 +299,10 @@ func (s *session) repl() {
 			case "/yardim", "/yardım", "/help":
 				fmt.Println(msg("commands"))
 				continue
-			case "/init", "/proje": // proje dosyasını modele yazdırır
-				text = msg("initPrompt")
+			case "/geri", "/undo":
+				s.undoLast()
+				s.save()
+				continue
 			case "/temizle", "/clear":
 				s.msgs = nil
 				s.save()
@@ -320,9 +333,22 @@ func (s *session) repl() {
 				s.toggleRemote()
 				continue
 			}
+			text = s.expand(text)
 		case <-s.done:
 			return
-		case text = <-remote:
+		case it := <-first:
+			text = it.Text
+			fmt.Println(accent("› ") + text)
+		case it := <-remote:
+			if it.Type == "undo" {
+				s.undoLast()
+				s.save()
+				continue
+			}
+			text, images = s.expand(it.Text), it.Images
+			if isInit(text) {
+				images = nil
+			}
 			if s.lines != nil {
 				fmt.Print("\r")
 			}
@@ -331,12 +357,18 @@ func (s *session) repl() {
 		if woke {
 			line, _, _ := strings.Cut(text, "\n")
 			s.emit("notice", "text", strings.Trim(line, "[]"))
+		} else if len(images) > 0 {
+			s.emit("user", "text", text+"\n"+fmt.Sprintf(msg("withImages"), len(images)))
+		} else if isInit(text) { // proje dosyası görevi: taramayı program yapar, kullanıcıya kısa başlık gösterilir
+			s.emit("user", "text", msg("initShown"))
+			text, s.initing = s.initPrompt(), true
 		} else {
 			s.emit("user", "text", text)
 		}
 		s.emit("busy")
 		s.setState("think")
-		s.turn(text)
+		s.turn(text, images)
+		s.initing = false
 		s.save()
 		s.emit("idle")
 		s.setState("")
@@ -345,24 +377,55 @@ func (s *session) repl() {
 }
 
 // Bir kullanıcı isteği: model araç istemeyi bırakana kadar adım adım sürer.
-func (s *session) turn(text string) {
+func (s *session) turn(text string, images []string) {
+	s.dropImages()
 	start := len(s.msgs)
 	s.browses = 0
-	s.msgs = append(s.msgs, map[string]any{"role": "user", "content": text})
+	s.undo = append(s.undo, checkpoint{text: text, files: map[string]*string{}})
+	if len(s.undo) > 20 {
+		s.undo = s.undo[1:]
+	}
+	if s.note != "" {
+		text, s.note = s.note+"\n\n"+text, ""
+	}
+	if len(images) > 0 {
+		parts := []any{}
+		for _, u := range images {
+			parts = append(parts, map[string]any{"type": "image_url", "image_url": map[string]any{"url": u}})
+		}
+		s.msgs = append(s.msgs, map[string]any{"role": "user", "content": append(parts, map[string]any{"type": "text", "text": text})})
+	} else {
+		s.msgs = append(s.msgs, map[string]any{"role": "user", "content": text})
+	}
+	empty := 0
 	ctx, cancel := context.WithCancel(context.Background())
 	s.setCancel(cancel)
 	s.ctx = ctx
 	defer func() { s.setCancel(nil); cancel() }()
-	for step := 0; step < maxSteps; step++ {
+	limit := maxSteps
+	if s.initing {
+		limit = 16
+	}
+	for step := 0; step < limit; step++ {
 		if n := s.takeJobNotes(); n != "" { // bu sırada biten arka plan komutları
-			if last := s.msgs[len(s.msgs)-1]; last["role"] == "user" {
-				last["content"] = last["content"].(string) + "\n\n" + n
+			last := s.msgs[len(s.msgs)-1]
+			if c, ok := last["content"].(string); ok && last["role"] == "user" {
+				last["content"] = c + "\n\n" + n
 			} else {
 				s.msgs = append(s.msgs, map[string]any{"role": "user", "content": n})
 			}
 		}
 		s.compact(ctx)
-		content, calls, status := s.step(ctx)
+		content, calls, status := s.step(ctx, nil)
+		if status == "" && ctx.Err() == nil && strings.TrimSpace(content) == "" && len(calls) == 0 {
+			// Model hiçbir şey döndürmedi: bir kez yeniden denenir, yine boşsa kullanıcıya söylenir.
+			if empty++; empty < 2 {
+				continue
+			}
+			fmt.Println(yellow(msg("emptyAnswer")))
+			s.emit("notice", "text", msg("emptyAnswer"))
+			return
+		}
 		if ctx.Err() != nil {
 			fmt.Println("\n" + yellow(msg("stopped")))
 			s.emit("notice", "text", msg("stopped"))
@@ -426,6 +489,103 @@ func (s *session) settle(content string, _ []call) {
 	}
 }
 
+// Önceki isteklerdeki görselleri geçmişten çıkarır: görsel yalnızca eklendiği istekte modele gider.
+func (s *session) dropImages() {
+	for _, m := range s.msgs {
+		parts, ok := m["content"].([]any)
+		if !ok {
+			continue
+		}
+		text := ""
+		for _, p := range parts {
+			if q, ok := p.(map[string]any); ok && q["type"] == "text" {
+				t, _ := q["text"].(string)
+				text += t
+			}
+		}
+		m["content"] = text + "\n[an image was attached to this message; it is no longer available]"
+	}
+}
+
+// Geri alma noktası: bir istekte değişen dosyaların önceki hâlleri. nil: dosya yoktu.
+type checkpoint struct {
+	text  string
+	files map[string]*string
+}
+
+// Dosya değişmeden önce çağrılır; isteğin ilk dokunuşunda dosyanın o anki hâlini saklar.
+func (s *session) keep(p string) {
+	if len(s.undo) == 0 {
+		return
+	}
+	cp := s.undo[len(s.undo)-1]
+	if _, ok := cp.files[p]; ok {
+		return
+	}
+	if st, err := os.Stat(p); err != nil {
+		cp.files[p] = nil
+	} else if st.Size() <= 5<<20 {
+		if b, err := os.ReadFile(p); err == nil {
+			v := string(b)
+			cp.files[p] = &v
+		}
+	}
+}
+
+// Dosya değiştiren son isteği geri alır. Komutların yaptıkları geri alınmaz.
+func (s *session) undoLast() {
+	for len(s.undo) > 0 && len(s.undo[len(s.undo)-1].files) == 0 {
+		s.undo = s.undo[:len(s.undo)-1]
+	}
+	if len(s.undo) == 0 {
+		fmt.Println(dim(msg("undoNone")))
+		s.emit("notice", "text", msg("undoNone"))
+		return
+	}
+	cp := s.undo[len(s.undo)-1]
+	s.undo = s.undo[:len(s.undo)-1]
+	var names []string
+	for p, old := range cp.files {
+		if old == nil {
+			_ = os.Remove(p)
+		} else if safeWrite(p, *old) != nil {
+			continue
+		}
+		names = append(names, s.rel(p))
+	}
+	sort.Strings(names)
+	line, _, _ := strings.Cut(cp.text, "\n")
+	if r := []rune(line); len(r) > 80 {
+		line = string(r[:80]) + "…"
+	}
+	text := fmt.Sprintf(msg("undone"), len(names), line)
+	fmt.Println(dim(text))
+	s.emit("notice", "text", text)
+	s.emit("result", "text", strings.Join(names, "\n"))
+	s.emit("undone")
+	s.note = "[The user undid the file changes of the request \"" + line + "\". These files are back to how they were before it: " + strings.Join(names, ", ") + ". Commands that were run are not undone.]"
+}
+
+// Hazır komut: /ad yazınca proje klasöründeki .hurzeka/commands/ad.md dosyasının içeriği istek olur; ardından yazılanlar sona eklenir.
+func (s *session) expand(text string) string {
+	if !strings.HasPrefix(text, "/") {
+		return text
+	}
+	name, rest, _ := strings.Cut(strings.TrimPrefix(text, "/"), " ")
+	if name == "" || strings.ContainsAny(name, `/\.`) {
+		return text
+	}
+	b, err := os.ReadFile(filepath.Join(s.root, ".hurzeka", "commands", name+".md"))
+	if err != nil || len(b) > 20_000 {
+		return text
+	}
+	out := strings.TrimSpace(strings.ToValidUTF8(string(b), ""))
+	if rest = strings.TrimSpace(rest); rest != "" {
+		out += "\n\n" + rest
+	}
+	return out
+}
+
 // Geçmiş büyüyünce en eski araç çıktılarını kısaltır; son mesajlara dokunmaz.
 func (s *session) compact(ctx context.Context) {
 	size := func() int {
@@ -480,11 +640,13 @@ func (s *session) compact(ctx context.Context) {
 }
 
 // Bir model adımı: metni ekrana akıtır, araç çağrılarını döndürür.
-func (s *session) step(ctx context.Context) (string, []call, string) {
-	msgs, quiet := s.msgs, s.sub != nil
-	env := map[string]any{"os": osName(), "shell": shellName(), "cwd": s.root, "browser": browserPath() != "", "ssh": hasSSH(), "plan": true, "mode": s.mode(), "notes": s.notes(), "extra": true}
+// sub doluysa adım yardımcı araştırmacının yazışmasıyla ve sessizce yürür.
+func (s *session) step(ctx context.Context, sub []map[string]any) (string, []call, string) {
+	msgs, quiet := s.msgs, sub != nil
+	// Proje dosyası görevinde ek araçlar ve kalıcı hafıza verilmez: başka işlerden kalan notlar dosyaya karışmasın.
+	env := map[string]any{"os": osName(), "shell": shellName(), "cwd": s.root, "browser": browserPath() != "", "ssh": hasSSH(), "plan": true, "mode": s.mode(), "notes": s.notes(), "extra": !s.initing}
 	if quiet {
-		msgs = *s.sub
+		msgs = sub
 		env = map[string]any{"os": osName(), "shell": shellName(), "cwd": s.root, "sub": true, "extra": true}
 	}
 	ask := map[string]any{"messages": msgs, "env": env}

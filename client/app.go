@@ -37,6 +37,8 @@ type hostItem struct {
 	URL       string   `json:"url"`
 	Sha256    string   `json:"sha256"`
 	Args      []string `json:"args"`
+	Text      string   `json:"text"`
+	Mode      string   `json:"mode"`
 }
 
 // Her projede geçerli MCP dosyasındaki sunucu adları: sitedeki market hangilerinin kurulu olduğunu bundan bilir.
@@ -169,6 +171,25 @@ type host struct {
 	cfg  config
 	mu   sync.Mutex
 	live map[string]*session // klasör -> açık oturum
+	// Sunucu kipi (hurzeka server): pencere yok, klasör siteden yazılır.
+	headless bool
+	auto     bool   // oturumlar tamamen otomatik modda başlar
+	home     string // klasör verilmezse oturumun açılacağı yer
+	failed   string // siteye bildirilecek son hata (klasör yok gibi)
+}
+
+func (h *host) setErr(text string) {
+	h.mu.Lock()
+	h.failed = text
+	h.mu.Unlock()
+}
+
+func (h *host) takeErr() string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	t := h.failed
+	h.failed = ""
+	return t
 }
 
 func runApp() {
@@ -281,7 +302,7 @@ func (h *host) poll() {
 			ID    string     `json:"id"`
 			Items []hostItem `json:"items"`
 		}
-		body := map[string]any{"id": id, "name": name, "os": osName(), "version": version, "mcp": mcpNames(), "has": runners()}
+		body := map[string]any{"id": id, "name": name, "os": osName(), "version": version, "mcp": mcpNames(), "has": runners(), "headless": h.headless, "home": h.home, "auto": h.auto, "error": h.takeErr()}
 		if on, ok := autostartGet(); ok {
 			body["autostart"] = on
 		}
@@ -302,16 +323,28 @@ func (h *host) poll() {
 			case "start":
 				go func() {
 					defer crashed()
+					if h.headless {
+						h.start(h.home, "", nil, "")
+						return
+					}
 					if dir := pickFolder(msg("pickTitle")); dir != "" {
-						h.start(dir, "")
+						h.start(dir, "", nil, "")
 					}
 				}()
 			case "resume":
 				go func() {
 					defer crashed()
-					h.start(it.Cwd, it.Sid)
+					h.start(it.Cwd, it.Sid, nil, "")
+				}()
+			case "run": // zamanlanmış iş: klasörde oturum açar (açıksa onu kullanır) ve isteği çalıştırır
+				go func() {
+					defer crashed()
+					h.start(it.Cwd, "", &answer{Type: "message", Text: it.Text}, it.Mode)
 				}()
 			case "open":
+				if h.headless { // ekransız sunucuda açılacak pencere yok
+					break
+				}
 				go func() {
 					defer crashed()
 					openIn(it.Cwd, it.Name)
@@ -390,11 +423,17 @@ func openIn(dir, with string) {
 	go func() { _ = c.Wait() }()
 }
 
-func (h *host) start(root, sid string) {
+func (h *host) start(root, sid string, first *answer, mode string) {
+	if strings.HasPrefix(root, "~/") || root == "~" {
+		if home, err := os.UserHomeDir(); err == nil {
+			root = filepath.Join(home, strings.TrimPrefix(root, "~"))
+		}
+	}
 	if r, err := filepath.EvalSymlinks(root); err == nil {
 		root = r
 	}
 	if st, err := os.Stat(root); err != nil || !st.IsDir() {
+		h.setErr(fmt.Sprintf(msg("noFolder"), root))
 		notify(fmt.Sprintf(msg("noFolder"), root))
 		return
 	}
@@ -402,6 +441,12 @@ func (h *host) start(root, sid string) {
 	h.mu.Lock()
 	if old := h.live[root]; old != nil { // bu klasörde açık oturum var
 		h.mu.Unlock()
+		if first != nil && old.remote != nil {
+			select {
+			case old.remote.msgs <- *first:
+			default:
+			}
+		}
 		return
 	}
 	h.live[root] = s
@@ -417,6 +462,13 @@ func (h *host) start(root, sid string) {
 	}
 	if !s.openRemote() {
 		return
+	}
+	s.first = first
+	if mode == "" && h.auto {
+		mode = "auto"
+	}
+	if mode == "edits" || mode == "auto" || mode == "plan" {
+		s.setMode(mode)
 	}
 	s.repl()
 	s.closeBrowser()

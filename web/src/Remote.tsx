@@ -12,6 +12,8 @@ import { useSession } from "./main";
 const tr = {
   title: "Uzaktan kontrol", lead: "Bilgisayarındaki hurzeka oturumunda /remote yazarak (ya da hurzeka --remote ile başlatarak) açtığın oturumu buradan, telefonundan ya da başka bir bilgisayardan yönet. Dosyalar ve komutlar yine o bilgisayarda çalışır; onayları buradan verirsin.",
   t_list_dir: "Listelendi", t_read_file: "Okundu", t_search: "Arandı", t_write_file: "Yazıldı", t_edit_file: "Düzenlendi", t_run_command: "Çalıştırıldı", t_ssh: "SSH", t_browser: "Tarayıcı", t_output: "Çıktı", t_web_search: "İnternette arandı", t_web_fetch: "Sayfa okundu", t_memory: "Hafıza", t_command_output: "Arka plan çıktısı", t_delegate: "Yardımcıya verildi",
+  img_add: "Görsel ekle", img_remove: "Görseli kaldır", img_big: "Görsel okunamadı ya da çok büyük.", undo: "Son isteği geri al", undoAsk: "Son isteğin dosya değişiklikleri geri alınsın mı? Çalıştırılan komutlar geri alınmaz.", commit: "Commit'le", commitMsg: "Git durumuna bak (git status, git diff). Bu oturumdaki değişiklikleri kısa ve açıklayıcı bir mesajla commit'le. Gönderme (push) yapma. Depo yoksa ya da commit'lenecek değişiklik yoksa bunu söyle.",
+  sch_title: "Zamanlanmış işler", sch_note: "Her gün bu saatte, bu klasörde çalışır. İşin çalışması için o bilgisayarda uygulamanın açık olması gerekir; kapalıysa gün içinde açıldığında çalışır.", sch_text: "Ne yapılsın? Örnek: testleri çalıştır, sonucu docs/GUNLUK.md dosyasına yaz", sch_add: "Ekle", sch_del: "Sil", sch_none: "Bu klasör için zamanlanmış iş yok.", sch_time: "Saat", sch_mode: "Onay modu",
   mem_title: "Kalıcı hafıza", mem_note: "Hürzeka Code'un bütün oturumlarda ve bilgisayarlarda hatırladığı notlar. \"Bunu hatırla\" dediğinde buraya yazar; sen de düzenleyebilirsin. Parola ve anahtar yazma.", mem_save: "Kaydet", mem_saved: "Kaydedildi", mem_empty: "Örnek: Yanıtları kısa tut. Python'da tip ipuçları kullan.", planWait: "Onayını bekliyor", planStopped: "Durduruldu",
   none: "Oturum yok. Proje klasöründe hurzeka oturumunda /remote yaz ya da şunu çalıştır:", open: "Aç", back: "Oturumlar", working: "Çalışıyor", ready: "Hazır", s_write: "yazıyor…", s_call: "dosya ya da komut hazırlıyor…", s_run: "çalıştırıyor…", s_work: "çalışıyor…", s_ask: "Onayını bekliyor", q_mcp: "Bu MCP aracı çalıştırılsın mı?", q_mcpFile: "Projedeki .mcp.json dosyasında tanımlı MCP sunucuları o bilgisayarda başlatılsın mı?", since: "{d} tarihinde başladı",
   runsThere: "Dosyalar ve komutlar o bilgisayarda çalışır.", ph: "Ne yapılmasını istiyorsun?", send: "Gönder", stop: "Durdur", thinking: "düşünüyor…", yes: "Evet", no: "Hayır", always: "Bu oturumda hep evet", reason: "Hayır diyorsan yerine ne istediğini yazabilirsin", 
@@ -27,8 +29,9 @@ const tr = {
   p_auto: "Uygulamayla birlikte başlat", p_autoNote: "Hürzeka Code uygulaması açılınca bu oturum aynı klasörde kendiliğinden sürer ve uzaktan kullanıma hazır olur.",
   p_share: "Ekiple paylaş", p_shareNone: "Paylaşılmıyor", p_shareWrite: "Ekip üyeleri mesaj yazabilsin", p_shareNote: "Ekip üyeleri yazışmayı canlı izler. Yazma izni verirsen istek de gönderebilirler; istekler senin bilgisayarında, senin token'larınla çalışır. Onayları yine yalnızca sen verirsin; otomatik onay modunda yazılan istekler onaysız çalışır.", p_noTeam: "Paylaşmak için önce bir ekip kur.", p_teamLink: "Ekip sayfası",
   t_browserRun: "Tarayıcıda denendi", steps: "{n} adım",
+  sm_edit: "{n} dosya düzenlendi", sm_new: "{n} dosya oluşturuldu", sm_run: "{n} komut çalıştırıldı", sm_read: "{n} dosya okundu", sm_list: "{n} klasör listelendi", sm_search: "{n} arama yapıldı", sm_web: "{n} web işlemi", sm_browser: "{n} tarayıcı adımı", sm_other: "{n} başka adım", ch_title: "{n} dosya değiştirildi", ch_undo: "Geri al", ch_undone: "Geri alındı", ch_more: "{n} tane daha göster", ch_less: "Daha az göster", ch_total: "Toplam", ch_new: "yeni", ch_wait: "onay bekliyor", bg_run: "{n} arka plan komutu çalışıyor",
+  f_initOld: "Proje dosyası görevi için bu bilgisayardaki uygulamanın 0.16 ya da daha yeni olması gerekir. Sol alttaki \"Güncelle\" düğmesine bas, uygulama yeniden açılınca tekrar dene.",
   f_pick: "Çalışma klasörü", f_folder: "Dosya gezgininde aç", f_term: "Terminalde aç", f_editor: "VS Code'da aç", f_copy: "Yolu kopyala", f_here: "Bu klasörde yeni oturum", f_other: "Başka klasörde yeni oturum…", f_init: "Proje dosyasını oluştur ya da güncelle", f_note: "Her oturum tek klasörde çalışır; klasör oturum başlarken seçilir. Klasörün kökündeki HURZEKA.md proje dosyası her istekte okunur: proje kuralları, komutlar ve notlar orada durur.",
-  f_initMsg: "Bu projeyi incele ve klasörün köküne HURZEKA.md proje dosyasını yaz (varsa güncelle): projenin ne olduğu, klasör düzeni, derleme, çalıştırma ve test komutları, uyulacak kurallar. Kısa ve somut tut; emin olmadığın şeyi yazma.",
   m_edits: "Düzenlemeleri kabul et", m_plan: "Plan modu", d_ask: "Her dosya değişikliği ve komut için onay ister", d_edits: "Dosya değişiklikleri sorulmaz, komutlar sorulur", d_plan: "Yalnızca okur ve plan sunar, hiçbir şeyi değiştirmez", d_auto: "Hiçbir şey sorulmaz (dikkatli kullan)", modePick: "İzin modu",
   planReady: "Plan modundasın: hiçbir şey değiştirilmedi.", planGo: "Planı onayla ve başla", planGoMsg: "Planı onaylıyorum; uygulamaya başla.", tabChanges: "Değişiklikler", tabTerm: "Terminal", noChanges: "Bu oturumda henüz dosya değişikliği yok.", noCmds: "Bu oturumda henüz komut çalıştırılmadı.", termNote: "Programın o bilgisayarda çalıştırdığı komutlar ve çıktıları.", c_wait: "onay bekliyor", c_no: "reddedildi", oldClient: "Düzenleme ve plan modları programın 0.11 ve sonraki sürümlerinde çalışır.",
   q_files: "Dosya değişikliği onayı", q_run: "Komut onayı", q_browser: "Tarayıcı onayı", q_ssh: "Uzak bilgisayarda komut onayı", warn: "Onayladığın komut o bilgisayarda senin yetkinle çalışır. Tanımadığın komutu onaylama.",
@@ -36,6 +39,8 @@ const tr = {
 const en: typeof tr = {
   title: "Remote control", lead: "Drive a session you opened by typing /remote in hurzeka on your computer (or started with hurzeka --remote) from here, from your phone or another computer. Files and commands still run on that computer; you approve them here.",
   t_list_dir: "Listed", t_read_file: "Read", t_search: "Searched", t_write_file: "Wrote", t_edit_file: "Edited", t_run_command: "Ran", t_ssh: "SSH", t_browser: "Browser", t_output: "Output", t_web_search: "Searched the web", t_web_fetch: "Read page", t_memory: "Memory", t_command_output: "Background output", t_delegate: "Delegated",
+  img_add: "Add image", img_remove: "Remove image", img_big: "The image could not be read or is too large.", undo: "Undo last request", undoAsk: "Undo the file changes of the last request? Commands that ran are not undone.", commit: "Commit", commitMsg: "Look at the git state (git status, git diff). Commit this session's changes with a short, descriptive message. Do not push. If there is no repository or nothing to commit, say so.",
+  sch_title: "Scheduled jobs", sch_note: "Runs every day at this time, in this folder. The app must be open on that computer; if it is closed the job runs when it opens later that day.", sch_text: "What should be done? Example: run the tests and write the result to docs/LOG.md", sch_add: "Add", sch_del: "Delete", sch_none: "No scheduled job for this folder.", sch_time: "Time", sch_mode: "Approval mode",
   mem_title: "Lasting memory", mem_note: "Notes Hürzeka Code remembers in every session and on every computer. It writes here when you say \"remember this\"; you can edit them too. Do not put passwords or keys here.", mem_save: "Save", mem_saved: "Saved", mem_empty: "Example: Keep answers short. Use type hints in Python.", planWait: "Waiting for your approval", planStopped: "Stopped",
   none: "No sessions. Type /remote in a hurzeka session in your project folder, or run:", open: "Open", back: "Sessions", working: "Working", ready: "Ready", s_write: "writing…", s_call: "preparing a file or command…", s_run: "running…", s_work: "working…", s_ask: "Waiting for your approval", q_mcp: "Run this MCP tool?", q_mcpFile: "Start the MCP servers defined in the project's .mcp.json on that computer?", since: "Started {d}",
   runsThere: "Files and commands run on that computer.", ph: "What should be done?", send: "Send", stop: "Stop", thinking: "thinking…", yes: "Yes", no: "No", always: "Always in this session", reason: "If you say no, you can write what you want instead",
@@ -51,21 +56,37 @@ const en: typeof tr = {
   p_auto: "Start with the app", p_autoNote: "When the Hürzeka Code app opens, this session resumes in the same folder by itself and is ready for remote use.",
   p_share: "Share with a team", p_shareNone: "Not shared", p_shareWrite: "Team members can write messages", p_shareNote: "Team members watch the conversation live. If you allow writing they can also send requests; these run on your computer with your tokens. Only you can approve actions; in automatic approval mode their requests run without approval.", p_noTeam: "Create a team first to share.", p_teamLink: "Team page",
   t_browserRun: "Tested in the browser", steps: "{n} steps",
+  sm_edit: "Edited {n} files", sm_new: "Created {n} files", sm_run: "Ran {n} commands", sm_read: "Read {n} files", sm_list: "Listed {n} folders", sm_search: "{n} searches", sm_web: "{n} web steps", sm_browser: "{n} browser steps", sm_other: "{n} other steps", ch_title: "{n} files changed", ch_undo: "Undo", ch_undone: "Undone", ch_more: "Show {n} more", ch_less: "Show fewer", ch_total: "Total", ch_new: "new", ch_wait: "waiting for approval", bg_run: "{n} background commands running",
+  f_initOld: "The project file task needs version 0.16 or later of the app on this computer. Press \"Update\" at the bottom left and try again once the app has reopened.",
   f_pick: "Working folder", f_folder: "Open in file explorer", f_term: "Open in terminal", f_editor: "Open in VS Code", f_copy: "Copy path", f_here: "New session in this folder", f_other: "New session in another folder…", f_init: "Create or update the project file", f_note: "Each session works in one folder, chosen when the session starts. The HURZEKA.md project file in the folder root is read on every request: project rules, commands and notes live there.",
-  f_initMsg: "Explore this project and write the HURZEKA.md project file in the folder root (update it if it exists): what the project is, folder layout, build, run and test commands, rules to follow. Keep it short and concrete; do not write what you are not sure of.",
   m_edits: "Accept edits", m_plan: "Plan mode", d_ask: "Asks before every file change and command", d_edits: "File changes are not asked; commands are", d_plan: "Reads and proposes a plan, changes nothing", d_auto: "Nothing is asked (use with care)", modePick: "Permission mode",
   planReady: "You are in plan mode: nothing was changed.", planGo: "Approve the plan and start", planGoMsg: "I approve the plan; start working.", tabChanges: "Changes", tabTerm: "Terminal", noChanges: "No file changes in this session yet.", noCmds: "No commands have run in this session yet.", termNote: "Commands the program ran on that computer, with their output.", c_wait: "waiting for approval", c_no: "declined", oldClient: "Edit and plan modes need program version 0.11 or later.",
   q_files: "File change approval", q_run: "Command approval", q_browser: "Browser approval", q_ssh: "Remote command approval", warn: "A command you approve runs on that computer with your rights. Do not approve a command you do not recognise.",
 };
 export type Session = { id: string; name: string; cwd: string; os: string; since: number; busy: boolean; online?: boolean; seen?: number; host?: string | null; title?: string; color?: string; pinned?: boolean; group?: string; unread?: boolean; archived?: boolean; wait?: boolean; mode?: Mode; ip?: string; user?: string; version?: string; nets?: string[]; auto?: boolean; team?: string | null; write?: boolean; shared?: { by: string; team: string; tid: string; write: boolean } };
 /** Açık Code oturumları; görünür sayfada birkaç saniyede bir yenilenir. on: false iken sorulmaz. */
-export type Host = { id: string; name: string; os: string; version: string; autostart?: boolean | null; mcp?: string[]; has?: string[]; latest?: string; update?: boolean; self?: boolean };
+export type Host = { headless?: boolean; home?: string; auto?: boolean; error?: string; errn?: number; id: string; name: string; os: string; version: string; autostart?: boolean | null; mcp?: string[]; has?: string[]; latest?: string; update?: boolean; self?: boolean };
 /** Bilgisayardaki uygulamanın yeni sürümü çıktıysa haber verir; "Güncelle" uygulamaya indirip kurdurur. Eski sürümler kendini güncelleyemez: kurulum sayfasına yönlendirilir. */
 export function UpdateNote({ h }: { h: Host }) {
   const { lang, err } = usePrefs(), [sent, setSent] = useState(false);
   if (!h.update) return null;
   const T = lang === "tr" ? { text: "Yeni sürüm: {v}", go: "Güncelle", sent: "Güncelleniyor…", get: "Yeni sürümü indir" } : { text: "New version: {v}", go: "Update", sent: "Updating…", get: "Get the new version" };
   return <span className="update-note" role="status">{T.text.replace("{v}", h.latest ?? "")} {sent ? <em>{T.sent}</em> : h.self ? <button type="button" className="btn primary" onClick={() => { setSent(true); window.setTimeout(() => setSent(false), 60_000); api(`/code/host/${h.id}/update`, "POST").catch(e => { setSent(false); alert(err(codeOf(e))); }); }}>{T.go}</button> : <a className="btn" href="/code">{T.get}</a>}</span>;
+}
+/** Kenar çubuğunda, hesap bölümünün üstünde duran güncelleme düğmesi: bağlı bilgisayarlardan birinde uygulamanın yeni sürümü varsa görünür.
+ *  Code sekmesi kapalıyken liste elde yoktur; o zaman dakikada bir kendisi sorar. Güncelleme bitince uygulama yeni sürümle bağlanır ve düğme kaybolur. */
+export function UpdateBar({ hosts, on }: { hosts: Host[]; on: boolean }) {
+  const { lang, err } = usePrefs(), [own, setOwn] = useState<Host[]>([]), [sent, setSent] = useState<Record<string, number>>({}), have = hosts.length > 0;
+  useEffect(() => {
+    if (!on || have) return; let live = true, timer = 0;
+    const tick = async () => { if (!document.hidden) try { const r = await api<{ hosts: Host[] }>("/code/remote"); if (live) setOwn(r.hosts); } catch { /* sessiz */ } if (live) timer = window.setTimeout(tick, 60_000); };
+    void tick(); return () => { live = false; clearTimeout(timer); };
+  }, [on, have]);
+  const old = (have ? hosts : own).filter(h => h.update);
+  if (!on || !old.length) return null;
+  const T = lang === "tr" ? { text: "Yeni sürüm {v} hazır", go: "Güncelle", sent: "Güncelleniyor…", get: "İndir" } : { text: "Version {v} is ready", go: "Update", sent: "Updating…", get: "Download" };
+  return <div className="update-bar" role="status">{old.map(h => { const busy = (sent[h.id] ?? 0) > Date.now(); return <div key={h.id}><span><strong>{T.text.replace("{v}", h.latest ?? "")}</strong><small>{h.name} · {h.version}</small></span>
+    {h.self ? <button type="button" className="btn primary" disabled={busy} onClick={() => { setSent(x => ({ ...x, [h.id]: Date.now() + 90_000 })); window.setTimeout(() => setSent(x => ({ ...x })), 91_000); api(`/code/host/${h.id}/update`, "POST").catch(e => { setSent(x => ({ ...x, [h.id]: 0 })); alert(err(codeOf(e))); }); }}>{busy ? T.sent : T.go}</button> : <a className="btn" href="/code">{T.get}</a>}</div>; })}</div>;
 }
 /** Code oturumları (bağlı olsun olmasın) ve pencereli uygulaması açık bilgisayarlar; görünür sayfada birkaç saniyede bir yenilenir. on: false iken sorulmaz. */
 export function useCode(on: boolean) {
@@ -86,7 +107,7 @@ export type Mode = "ask" | "edits" | "plan" | "auto";
 const modern = (v?: string) => { const [a, b] = (v ?? "").split(".").map(Number); return a > 0 || b >= 11; };
 type Plan = { intro?: string; steps: { text: string; state: "todo" | "doing" | "done" }[] };
 type Ev = { n: number; type: string; in?: number; out?: number; text?: string; id?: string; kind?: string; title?: string; value?: string; always?: boolean; by?: string };
-export type Item = { by?: string; key: number; type: "user" | "text" | "tool" | "ask" | "result" | "notice" | "plan"; text: string; id?: string; kind?: string; title?: string; always?: boolean; value?: string; detail?: string; plan?: Plan };
+export type Item = { by?: string; key: number; type: "user" | "text" | "tool" | "ask" | "result" | "notice" | "plan" | "jobs" | "undone"; text: string; id?: string; kind?: string; title?: string; always?: boolean; value?: string; detail?: string; plan?: Plan };
 
 /** Olay akışını ekrandaki satırlara çevirir: art arda gelen metin parçaları tek yanıtta birleşir. */
 function fold(items: Item[], evs: Ev[]) {
@@ -99,6 +120,8 @@ function fold(items: Item[], evs: Ev[]) {
     else if (e.type === "result") { if (last?.type === "tool" && last.detail === undefined) out[out.length - 1] = { ...last, detail: e.text ?? "" }; else out.push({ key: e.n, type: "result", text: e.text ?? "" }); }
     // Görev listesi yazışmada satır değildir; yazı kutusunun üstündeki kutuda en son hâli gösterilir.
     else if (e.type === "plan") { try { const p = JSON.parse(e.text ?? "") as Plan; if (Array.isArray(p.steps)) out.push({ key: e.n, type: "plan", text: "", plan: p }); } catch { /* bozuk liste gösterilmez */ } }
+    // Çalışan arka plan komutlarının listesi ve geri alma işareti yazışmada satır değildir; kartlarda kullanılır.
+    else if (e.type === "jobs" || e.type === "undone") out.push({ key: e.n, type: e.type, text: e.text ?? "" });
     else if (e.type === "user" || e.type === "tool" || e.type === "notice") out.push({ key: e.n, type: e.type, text: e.text ?? "", by: e.by });
     else if (e.type === "ask") out.push({ key: e.n, type: "ask", text: e.text ?? "", id: e.id, kind: e.kind, title: e.title, always: e.always });
   }
@@ -118,6 +141,32 @@ function ToolRow({ text, detail, running, c }: { text: string; detail?: string; 
     {open && detail && (diff ? <Diff text={detail} /> : <pre className="tool-detail">{detail}</pre>)}</div>;
 }
 
+/** Programın sürümü en az verilen sürüm mü? Yeni özellikler eski programda gösterilmez. */
+export const atLeast = (v: string | undefined, major: number, minor: number) => { const [a, b] = (v ?? "").split(".").map(Number); return a > major || (a === major && b >= minor); };
+
+/** Görseli en çok 1600 piksele küçültüp JPEG veri adresine çevirir; model için yeterli, gönderim için küçük. */
+async function shrink(f: Blob): Promise<string> {
+  const img = await createImageBitmap(f), k = Math.min(1, 1600 / Math.max(img.width, img.height)), cv = document.createElement("canvas");
+  cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k);
+  const g = cv.getContext("2d")!; g.fillStyle = "#fff"; g.fillRect(0, 0, cv.width, cv.height); g.drawImage(img, 0, 0, cv.width, cv.height);
+  const url = cv.toDataURL("image/jpeg", 0.85); if (url.length > 2_900_000) throw new Error("big"); return url;
+}
+
+/** Zamanlanmış işler: bu oturumun klasöründe her gün belirlenen saatte çalışır. */
+type Job = { id: number; cwd: string; text: string; at: string; mode: string; last: string | null };
+function Schedules({ s, c }: { s: Session; c: typeof tr }) {
+  const [jobs, setJobs] = useState<Job[]>(), [at, setAt] = useState("09:00"), [text, setText] = useState(""), [mode, setMode] = useState("edits"), [error, setError] = useState(""), { err } = usePrefs();
+  const load = () => void api<Job[]>("/code/schedules").then(setJobs, () => setJobs([]));
+  useEffect(load, []);
+  if (!jobs) return null;
+  const here = jobs.filter(j => j.cwd === s.cwd);
+  return <div className="schedules"><h3>{c.sch_title}</h3>{here.length ? <ul>{here.map(j => <li key={j.id}><span><strong>{j.at}</strong> {j.text}<small>{c[("m_" + j.mode) as "m_auto"]}{j.last ? " · " + j.last : ""}</small></span><button type="button" className="btn" onClick={() => void api("/code/schedules/" + j.id, "DELETE").then(load)}>{c.sch_del}</button></li>)}</ul> : <p className="small">{c.sch_none}</p>}
+    <form onSubmit={e => { e.preventDefault(); setError(""); void api("/code/schedules", "POST", { sid: s.id, at, text, mode }).then(() => { setText(""); load(); }, x => setError(err(codeOf(x)))); }}>
+      <textarea rows={2} value={text} maxLength={4000} placeholder={c.sch_text} aria-label={c.sch_text} onChange={e => setText(e.target.value)} required />
+      <div className="cap"><input type="time" value={at} aria-label={c.sch_time} onChange={e => setAt(e.target.value)} required /><select value={mode} aria-label={c.sch_mode} onChange={e => setMode(e.target.value)}><option value="edits">{c.m_edits}</option><option value="auto">{c.m_auto}</option><option value="plan">{c.m_plan}</option></select><button className="btn" disabled={!text.trim()}>{c.sch_add}</button></div></form>
+    {error && <p className="error" role="alert">{error}</p>}<p className="small">{c.sch_note}</p></div>;
+}
+
 /** Kalıcı hafıza: modelin oturumlar arasında taşıdığı notlar; üye görür ve düzenler. */
 function Memory({ c }: { c: typeof tr }) {
   const [text, setText] = useState<string>(), [was, setWas] = useState(""), [max, setMax] = useState(6000), [note, setNote] = useState("");
@@ -127,22 +176,65 @@ function Memory({ c }: { c: typeof tr }) {
     <div className="cap"><p className="small">{note || c.mem_note}</p><button type="button" className="btn" disabled={text === was} onClick={() => void api("/code/memory", "PUT", { text }).then(() => { setWas(text); setNote(c.mem_saved); }, () => setNote("!"))}>{c.mem_save}</button></div></div>;
 }
 
-/** Art arda gelen aynı türden dört ve daha çok araç satırı tek satırda toplanır ("Tarayıcı eval × 17"); tıklayınca açılır. */
 const kind = (x: Item) => x.text.split(" ")[0];
-const unseen = (x: Item) => x.type === "plan" || (x.type === "notice" && /^[\d.,\s]+token$/.test(x.text));
+const unseen = (x: Item) => x.type === "plan" || x.type === "jobs" || x.type === "undone" || (x.type === "notice" && /^[\d.,\s]+token$/.test(x.text));
+const plus = (t: string) => t.split("\n").filter(l => l.startsWith("+ ")).length, minus = (t: string) => t.split("\n").filter(l => l.startsWith("- ")).length;
+/** Yanıttaki metinler arasında kalan araç adımları (iki ve daha çok) tek özet satırında toplanır; tıklayınca adımlar açılır. */
 function bundle(all: Item[]) {
   const parts = all.filter(x => !unseen(x)), out: (Item | Item[])[] = [];
   for (let i = 0; i < parts.length;) {
-    let j = i, n = 1; // j: grubun son satırı (araç ya da çıktısı), n: araç sayısı
-    if (parts[i].type === "tool") for (let k = i + 1; k < parts.length; k++) { const x = parts[k]; if (x.type === "result") j = k; else if (x.type === "tool" && kind(x) === kind(parts[i])) { j = k; n++; } else break; }
-    if (n >= 3) { out.push(parts.slice(i, j + 1)); i = j + 1; } else out.push(parts[i++]);
+    let j = i, n = 0;
+    while (j < parts.length && (parts[j].type === "tool" || (parts[j].type === "result" && j > i))) { if (parts[j].type === "tool") n++; j++; }
+    if (n >= 2) { out.push(parts.slice(i, j)); i = j; } else out.push(parts[i++]);
   }
   return out;
 }
+/** "4 dosya düzenlendi, 3 komut çalıştırıldı +106 −3": adımların türlerine göre sayımı ve eklenen/silinen satırlar. */
+function stepSummary(rows: Item[], c: typeof tr) {
+  const edited = new Set<string>(), made = new Set<string>(), n: Record<string, number> = {}; let inc = 0, dec = 0;
+  for (const x of rows) {
+    if (x.type !== "tool") continue;
+    const name = kind(x), rest = x.text.slice(name.length + 1).replace(/:\d+$/, "");
+    if (name === "edit_file" || name === "write_file") { const d = x.detail ?? ""; inc += plus(d); dec += minus(d); if (name === "write_file" && d.split("\n").every(l => l.startsWith("+ ")) && !edited.has(rest)) made.add(rest); else { edited.add(rest); made.delete(rest); } }
+    else { const k = name === "run_command" || name === "ssh" || name === "command_output" ? "run" : name === "read_file" ? "read" : name === "list_dir" ? "list" : name === "search" ? "search" : name === "web_search" || name === "web_fetch" ? "web" : name === "browser" ? "browser" : "other"; n[k] = (n[k] ?? 0) + 1; }
+  }
+  const say = (k: string, v: number) => v ? [(c as Record<string, string>)["sm_" + k].replace("{n}", String(v))] : [];
+  return { text: [...say("edit", edited.size), ...say("new", made.size), ...say("run", n.run ?? 0), ...say("read", n.read ?? 0), ...say("list", n.list ?? 0), ...say("search", n.search ?? 0), ...say("web", n.web ?? 0), ...say("browser", n.browser ?? 0), ...say("other", n.other ?? 0)].join(", "), inc, dec };
+}
 function ToolGroup({ rows, running, c }: { rows: Item[]; running: boolean; c: typeof tr }) {
-  const [open, setOpen] = useState(false), name = kind(rows[0]), rest: string[] = [], tools = rows.filter(x => x.type === "tool"), verb = (c as Record<string, string>)["t_" + name];
-  return <div className={"tool-row group" + (running ? " running" : "")}><button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>{running ? <span className="spinner" aria-hidden="true" /> : <span className="done-mark"><Tick /></span>}<span>{name === "browser" ? c.t_browserRun : verb ?? name}</span>{!!rest.length && <code>{rest.join(" ")}</code>}<span className="times">{c.steps.replace("{n}", String(tools.length))}</span><svg className="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg></button>
-    {open && <div className="tool-group">{rows.map(x => x.type === "result" ? <ToolRow key={x.key} text="output" detail={x.text} running={false} c={c} /> : <ToolRow key={x.key} text={x.text} detail={x.detail} running={false} c={c} />)}</div>}</div>;
+  const [open, setOpen] = useState(false), sum = stepSummary(rows, c), tools = rows.filter(x => x.type === "tool"), now = tools[tools.length - 1];
+  const row = (x: Item, live: boolean) => x.type === "result" ? <ToolRow key={x.key} text="output" detail={x.text} running={false} c={c} /> : <ToolRow key={x.key} text={x.text} detail={x.detail} running={live} c={c} />;
+  return <div className={"tool-row group" + (running ? " running" : "")}><button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>{running ? <span className="spinner" aria-hidden="true" /> : <span className="done-mark"><Tick /></span>}<span className="sum">{sum.text}</span>{(!!sum.inc || !!sum.dec) && <span className="counts"><b className="inc">+{sum.inc}</b>{!!sum.dec && <b className="dec">−{sum.dec}</b>}</span>}<svg className="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg></button>
+    {open ? <div className="tool-group">{rows.map(x => row(x, running && x === now))}</div> : running && now ? <div className="tool-group now">{row(now, true)}</div> : null}</div>;
+}
+
+type Change = { file: string; inc: number; dec: number; fresh: boolean; wait: boolean; text: string };
+/** Bir istekte değişen dosyalar: araç satırlarından ve onaylanan (ya da bekleyen) onay kartlarından derlenir. */
+function changesOf(parts: Item[]) {
+  const by = new Map<string, Change>();
+  for (const x of parts) {
+    const head = x.type === "ask" ? x.title ?? "" : x.type === "tool" ? x.text : "", name = head.split(" ")[0];
+    if (name !== "edit_file" && name !== "write_file") continue;
+    if (x.type === "ask" && x.value === "no") continue;
+    const text = x.type === "ask" ? x.text : x.detail ?? "", file = head.slice(name.length + 1).replace(/:\d+$/, ""), old = by.get(file);
+    if (!file) continue;
+    by.set(file, { file, inc: (old?.inc ?? 0) + plus(text), dec: (old?.dec ?? 0) + minus(text), fresh: old ? old.fresh : name === "write_file" && !!text && text.split("\n").every(l => l.startsWith("+ ")), wait: x.type === "ask" && !x.value, text: (old ? old.text + "\n" : "") + text });
+  }
+  return [...by.values()];
+}
+/** İsteğin sonunda duran kart: değişen dosyalar, dosya başına eklenen/silinen satır, toplam ve (son istekte) geri alma. */
+function ChangeCard({ files, undone, onUndo, c }: { files: Change[]; undone: boolean; onUndo?(): void; c: typeof tr }) {
+  const [all, setAll] = useState(false), [open, setOpen] = useState(""), shown = all ? files : files.slice(0, 3), inc = files.reduce((n, f) => n + f.inc, 0), dec = files.reduce((n, f) => n + f.dec, 0);
+  return <section className={"change-card" + (undone ? " undone" : "")} aria-label={c.ch_title.replace("{n}", String(files.length))}>
+    <header><strong>{c.ch_title.replace("{n}", String(files.length))}</strong>{undone ? <em>{c.ch_undone}</em> : onUndo && <button type="button" onClick={onUndo}>{c.ch_undo}</button>}</header>
+    <ul>{shown.map(f => <li key={f.file}><button type="button" aria-expanded={open === f.file} onClick={() => setOpen(open === f.file ? "" : f.file)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 8l-4 4 4 4M15 8l4 4-4 4" /></svg><code title={f.file}>{f.file.split(/[\\/]/).pop()}</code>{f.fresh && <em>{c.ch_new}</em>}{f.wait && <em>{c.ch_wait}</em>}<span className="counts"><b className="inc">+{f.inc}</b>{!!f.dec && <b className="dec">−{f.dec}</b>}</span></button>{open === f.file && <Diff text={f.text} />}</li>)}</ul>
+    {files.length > 3 && <button type="button" className="more" onClick={() => setAll(!all)}>{all ? c.ch_less : c.ch_more.replace("{n}", String(files.length - 3))}</button>}
+    <footer><span>{c.ch_total}</span><span className="counts"><b className="inc">+{inc}</b>{!!dec && <b className="dec">−{dec}</b>}</span></footer></section>;
+}
+/** Yazı kutusunun üstünde: çalışan arka plan komutları; tıklayınca komutlar görünür. */
+function Jobs({ list, c }: { list: { id: string; command: string }[]; c: typeof tr }) {
+  const [open, setOpen] = useState(false);
+  return <div className="bg-jobs" role="status"><button type="button" aria-expanded={open} onClick={() => setOpen(!open)}><span className="spinner" aria-hidden="true" />{c.bg_run.replace("{n}", String(list.length))}<svg className="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg></button>{open && <ul>{list.map(j => <li key={j.id}><code>$ {j.command}</code></li>)}</ul>}</div>;
 }
 
 /** Görev listesi: yazı kutusunun üstünde sabit durur; daraltılınca süren adım tek satırda görünür. */
@@ -200,12 +292,14 @@ export function View({ s, c, onBack, onMode, onResume, onUsage, onItems, onOpenW
   useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [items, thinking, phase, busy]);
   useEffect(() => { const b = box.current; if (b && !onBack) { b.style.height = "auto"; b.style.height = Math.min(b.scrollHeight, 220) + "px"; } }, [text]);
   const send = async (body: object) => { setError(""); try { await api(`/code/remote/${s.id}/send`, "POST", body); return true; } catch (e) { setError(err(codeOf(e))); return false; } };
-  async function submit(e: FormEvent) { e.preventDefault(); const t = text.trim(); if (!t) return; const waits = busy; if (await send({ type: "message", text: t })) { setText(""); if (waits) setQueue(q => [...q, { id: -Date.now(), text: t, by: "" }]); else { setBusy(true); setPhase("think"); } } }
+  const [pics, setPics] = useState<string[]>([]), pickPic = useRef<HTMLInputElement>(null);
+  const addPics = (files: Iterable<File>) => { for (const f of files) if (f.type.startsWith("image/")) void shrink(f).then(u => setPics(p => (p.length < 4 ? [...p, u] : p)), () => setError(c.img_big)); };
+  async function submit(e: FormEvent) { e.preventDefault(); const t = text.trim(); if (!t && !pics.length) return; const waits = busy; if (await send({ type: "message", text: t, images: pics })) { setText(""); setPics([]); if (waits) setQueue(q => [...q, { id: -Date.now(), text: t, by: "" }]); else { setBusy(true); setPhase("think"); } } }
   const queued = !!queue.length && <ul className="queue" aria-label={tt("queued")}>{queue.map(q => <li key={q.id}><span><small>{tt("queued")}{q.by && " · " + q.by}</small>{q.text}</span>{role !== "read" && q.id > 0 && <button type="button" onClick={() => { setQueue(l => l.filter(x => x.id !== q.id)); void api(`/code/remote/${s.id}/queue/${q.id}`, "DELETE").catch(e => setError(err(codeOf(e)))); }} aria-label={tt("unqueue") + ": " + q.text.slice(0, 60)} title={tt("unqueue")}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17" /></svg></button>}</li>)}</ul>;
   const answer = (ask: string, value: string) => { void send({ type: "answer", ask, value, text: value === "no" ? reason : "" }); setReason(""); };
   const pickMode = (m: Mode) => { if (m === mode || (m === "auto" && !confirm(c.autoAsk))) return; setMode(m); void send({ type: "mode", value: m }); };
   const enter = (e: React.KeyboardEvent<HTMLTextAreaElement>) => { if (e.key === "Tab" && e.shiftKey && mine && !closed && !onBack) { e.preventDefault(); const l: Mode[] = modern(s.version) ? ["ask", "edits", "plan"] : ["ask"]; pickMode(l[(l.indexOf(mode) + 1) % l.length]); } if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } };
-  const part = (x: Item) => x.type === "plan" ? null : x.type === "text" ? <div key={x.key} className="r-text md"><Markdown remarkPlugins={[remarkGfm]} rehypePlugins={[[rehypeHighlight, { detect: false }]]} components={{ pre: Pre }}>{x.text}</Markdown></div>
+  const part = (x: Item) => unseen(x) ? null : x.type === "text" ? <div key={x.key} className="r-text md"><Markdown remarkPlugins={[remarkGfm]} rehypePlugins={[[rehypeHighlight, { detect: false }]]} components={{ pre: Pre }}>{x.text}</Markdown></div>
     : x.type === "tool" ? <ToolRow key={x.key} text={x.text} detail={x.detail} running={busy && !closed && x === items[items.length - 1]} c={c} /> : x.type === "result" ? <ToolRow key={x.key} text="output" detail={x.text} running={false} c={c} /> : x.type === "notice" ? (/^[\d.,\s]+token$/.test(x.text) ? null : <p key={x.key} className="small">{x.text}</p>)
     : <div key={x.key} className={"r-ask" + (x.value ? " done" : "")}><strong>{x.kind === "run" ? c.q_run : x.kind === "browser" ? c.q_browser : x.kind?.startsWith("ssh") ? c.q_ssh : x.kind === "mcp-config" ? c.q_mcpFile : x.kind?.startsWith("mcp") ? c.q_mcp : c.q_files}</strong><code>{x.title}</code><Diff text={x.text} />
       {x.value ? <p className={"small " + (x.value === "no" ? "" : "ok-note")}>{c[("a_" + x.value) as "a_yes" | "a_no" | "a_always" | "a_auto"]}</p> : closed ? null : !mine ? <p className="small">{c.ownerAsks}</p> : <>{(x.kind === "run" || x.kind?.startsWith("ssh")) && <p className="small">{c.warn}</p>}<input value={reason} onChange={e => setReason(e.target.value)} placeholder={c.reason} aria-label={c.reason} />
@@ -220,20 +314,36 @@ export function View({ s, c, onBack, onMode, onResume, onUsage, onItems, onOpenW
     // Sohbetteki gibi: kullanıcının yazdığı balon, ardından gelen her şey tek yanıt bloğu.
     const turns: { key: number; user?: Item; parts: Item[] }[] = [];
     for (const x of items) { if (x.type === "user") turns.push({ key: x.key, user: x, parts: [] }); else if (turns.length && !turns[turns.length - 1].user) turns[turns.length - 1].parts.push(x); else turns.push({ key: x.key, parts: [x] }); }
+    // İstek başına değişiklik kartı; "undone" işareti kendinden önceki, geri alınmamış son kartı kapatır. Geri alma düğmesi yalnızca son açık kartta durur.
+    const lastSeen = [...items].reverse().find(x => !unseen(x)), cards: ({ files: Change[]; undone: boolean } | undefined)[] = turns.map(() => undefined);
+    turns.forEach((g, gi) => {
+      if (g.user) return; let seg: Item[] = [];
+      for (const x of g.parts) {
+        if (x.type !== "undone") { seg.push(x); continue; }
+        const files = changesOf(seg); seg = [];
+        if (files.length) cards[gi] = { files, undone: true };
+        else for (let k = gi - 1; k >= 0; k--) { const cd = cards[k]; if (cd && !cd.undone) { cd.undone = true; break; } }
+      }
+      const files = changesOf(seg); if (files.length && !cards[gi]) cards[gi] = { files, undone: false };
+    });
+    let undoAt = -1; cards.forEach((cd, k) => { if (cd && !cd.undone) undoAt = k; });
+    const jobsAt = items.map(x => x.type).lastIndexOf("jobs"); let jobs: { id: string; command: string }[] = [];
+    if (jobsAt >= 0 && !closed) try { const j = JSON.parse(items[jobsAt].text) as unknown; if (Array.isArray(j)) jobs = j as typeof jobs; } catch { /* bozuk liste gösterilmez */ }
     return <>
       <div className="list"><div className="col code-col" aria-live="polite" aria-busy={busy}>
         {!items.length && <p className="small">{closed ? c.noHistory : c.empty}</p>}
-        {turns.map(g => g.user ? <article key={g.key} id={"code-turn-" + g.key} className="user">{who(g.user)}<div className="bubble">{g.user.text}</div></article> : <article key={g.key} className="assistant">{bundle(g.parts).map(x => Array.isArray(x) ? <ToolGroup key={x[0].key} rows={x} running={busy && !closed && x[x.length - 1] === items[items.length - 1]} c={c} /> : part(x))}</article>)}
+        {turns.map((g, gi) => g.user ? <article key={g.key} id={"code-turn-" + g.key} className="user">{who(g.user)}<div className="bubble">{g.user.text}</div></article> : <article key={g.key} className="assistant">{bundle(g.parts).map(x => Array.isArray(x) ? <ToolGroup key={x[0].key} rows={x} running={busy && !closed && x[x.length - 1] === lastSeen} c={c} /> : part(x))}{cards[gi] && (gi < turns.length - 1 || !busy || closed) && <ChangeCard files={cards[gi].files} undone={cards[gi].undone} onUndo={gi === undoAt && mine && !closed && !busy && atLeast(s.version, 0, 14) ? () => { if (confirm(c.undoAsk)) void send({ type: "undo" }); } : undefined} c={c} />}</article>)}
         {live && <p className="wait"><Thinking key={doing} label={doing} /></p>}<div ref={end} /></div></div>
       <form className={"composer mode-" + mode} onSubmit={submit}>{error && <p className="error" role="alert">{error}</p>}
         {closed && <p className="code-off" role="status"><Offline label={c.offline} /><span>{gone ? c.deleted : s.host ? c.offHost : c.offNote}</span>{!gone && s.host && onResume && <button type="button" className="btn primary" onClick={onResume}>{c.resume}</button>}</p>}
         {s.shared && <p className="small" role="status">{c.sharedBy.replace("{n}", s.shared.by).replace("{t}", s.shared.team)}{role === "read" && " " + c.readOnly}</p>}
         {planOn && <PlanBox plan={plan} state={asking ? "ask" : busy && !closed ? "run" : "stop"} c={c} />}
         {mode === "plan" && mine && !busy && !closed && said?.type === "text" && <div className="plan-ok" role="status"><span>{c.planReady}</span><button type="button" className="btn primary" onClick={() => { setMode("ask"); void send({ type: "mode", value: "ask" }).then(ok => { if (ok) { setBusy(true); setPhase("think"); void send({ type: "message", text: c.planGoMsg }); } }); }}>{c.planGo}</button></div>}
-        {queued}<textarea ref={box} rows={1} value={text} maxLength={20000} onChange={e => setText(e.target.value)} placeholder={closed ? c.offline : role === "read" ? c.readOnly : c.ph} aria-label={c.ph} disabled={closed || role === "read"} onKeyDown={enter} />
-        <div className="tools">{!closed && role !== "read" && <ComposerTools micOnly onError={e => setError(err(codeOf(e)))} onText={x => { setText(v => (v.trim() ? v.trimEnd() + " " : "") + x); box.current?.focus(); }} />}{mine && !closed && <ModePick mode={mode} all={modern(s.version)} c={c} onPick={pickMode} />}<FolderPick s={s} c={c} onOpenWith={mine ? onOpenWith : undefined} onNewHere={mine ? onNewHere : undefined} onNew={mine ? onNew : undefined} onInit={mine && !closed ? () => { const waits = busy; void send({ type: "message", text: c.f_initMsg }).then(ok => { if (ok && !waits) { setBusy(true); setPhase("think"); } }); } : undefined} /><span className="grow" />
+        {!!jobs.length && <Jobs list={jobs} c={c} />}{queued}{!!pics.length && <div className="pics">{pics.map((u, i) => <span key={i}><img src={u} alt="" /><button type="button" aria-label={c.img_remove} title={c.img_remove} onClick={() => setPics(p => p.filter((_, k) => k !== i))}>×</button></span>)}</div>}
+        <textarea ref={box} rows={1} value={text} maxLength={20000} onPaste={e => { const f = [...e.clipboardData.files]; if (f.some(x => x.type.startsWith("image/")) && atLeast(s.version, 0, 14)) { e.preventDefault(); addPics(f); } }} onChange={e => setText(e.target.value)} placeholder={closed ? c.offline : role === "read" ? c.readOnly : c.ph} aria-label={c.ph} disabled={closed || role === "read"} onKeyDown={enter} />
+        <div className="tools">{!closed && role !== "read" && atLeast(s.version, 0, 14) && <><input ref={pickPic} type="file" accept="image/*" multiple hidden onChange={e => { addPics(e.target.files ?? []); e.target.value = ""; }} /><button type="button" className="toggle icon" aria-label={c.img_add} title={c.img_add} onClick={() => pickPic.current?.click()}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM4 16l4.500-4.500 4 4 2.500-2.500 5 5M15.500 9h.01" /></svg></button></>}{!closed && role !== "read" && <ComposerTools micOnly onError={e => setError(err(codeOf(e)))} onText={x => { setText(v => (v.trim() ? v.trimEnd() + " " : "") + x); box.current?.focus(); }} />}{mine && !closed && <ModePick mode={mode} all={modern(s.version)} c={c} onPick={pickMode} />}<FolderPick s={s} c={c} onOpenWith={mine ? onOpenWith : undefined} onNewHere={mine ? onNewHere : undefined} onNew={mine ? onNew : undefined} onInit={mine && !closed ? () => { if (!atLeast(s.version, 0, 16)) return alert(c.f_initOld); const waits = busy; void send({ type: "message", text: "/proje" }).then(ok => { if (ok && !waits) { setBusy(true); setPhase("think"); } }); } : undefined} /><span className="grow" />
           {busy && !closed && role !== "read" && <button type="button" className="send stop" onClick={() => void send({ type: "stop" })} aria-label={c.stop} title={c.stop}><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7.5" y="7.5" width="9" height="9" rx="1.5" fill="currentColor" /></svg></button>}
-          {busy && !closed && role !== "read" && !text.trim() ? null : <button className="send" disabled={closed || role === "read" || !text.trim()} aria-label={busy ? tt("queueSend") : c.send} title={busy ? tt("queueSend") : c.send}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" /></svg></button>}</div></form>
+          {busy && !closed && role !== "read" && !text.trim() && !pics.length ? null : <button className="send" disabled={closed || role === "read" || (!text.trim() && !pics.length)} aria-label={busy ? tt("queueSend") : c.send} title={busy ? tt("queueSend") : c.send}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" /></svg></button>}</div></form>
       <p className="disclaimer" role="status">{closed ? c.offline : busy ? (asking ? c.s_ask : c.working) : c.ready} · {c.runsThere}</p></>;
   }
   return <div className="remote">
@@ -287,7 +397,7 @@ export function Panel({ s, c, live, usage, items, context, onClose, onResume, on
   return <section className="drawer code-panel" aria-label={c.panel} onKeyDown={e => { if (e.key === "Escape") onClose(); }}>
     <header><div role="tablist">{([["changes", c.tabChanges], ["term", c.tabTerm], ["tokens", t("tabTokens")], ["conf", t("tabConf")]] as const).map(([k, label]) => <button key={k} role="tab" aria-selected={k === tab} aria-controls="drawer-body" onClick={() => setTab(k)}>{label}</button>)}</div>
       <button className="icon-btn" onClick={onClose} aria-label={c.close} title={c.close}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg></button></header>
-    <div id="drawer-body" role="tabpanel">{tab === "changes" ? <div className="changes">{!changes.length ? <p className="small">{c.noChanges}</p> : changes.map(x => <details key={x.key} className={x.state}><summary><code title={x.file}>{x.file}</code>{x.state !== "ok" && <em>{x.state === "wait" ? c.c_wait : c.c_no}</em>}<span className="counts"><b className="inc">+{count(x.text, "+")}</b>{!!count(x.text, "-") && <b className="dec">−{count(x.text, "-")}</b>}</span></summary><Diff text={x.text} /></details>)}</div>
+    <div id="drawer-body" role="tabpanel">{tab === "changes" ? <div className="changes">{!off && !guest && atLeast(s.version, 0, 14) && <div className="change-acts"><button type="button" className="btn" disabled={s.busy} onClick={() => { if (confirm(c.undoAsk)) void send({ type: "undo" }); }}>{c.undo}</button><button type="button" className="btn" disabled={!changes.length} onClick={() => void send({ type: "message", text: c.commitMsg })}>{c.commit}</button></div>}{!changes.length ? <p className="small">{c.noChanges}</p> : changes.map(x => <details key={x.key} className={x.state}><summary><code title={x.file}>{x.file}</code>{x.state !== "ok" && <em>{x.state === "wait" ? c.c_wait : c.c_no}</em>}<span className="counts"><b className="inc">+{count(x.text, "+")}</b>{!!count(x.text, "-") && <b className="dec">−{count(x.text, "-")}</b>}</span></summary><Diff text={x.text} /></details>)}</div>
       : tab === "term" ? <div className="term-log">{!cmds.length ? <p className="small">{c.noCmds}</p> : <><p className="small">{c.termNote}</p>{cmds.map(x => <pre key={x.key} className={x.state}><b>$ {x.cmd}</b>{x.state !== "ok" ? "\n[" + (x.state === "wait" ? c.c_wait : c.c_no) + "]" : x.out ? "\n" + x.out : ""}</pre>)}</>}</div>
       : tab === "tokens" ? <>
       <section><h3>{c.p_session}</h3><p className="big-num">{num(a + b)} <span>token</span></p>
@@ -305,6 +415,7 @@ export function Panel({ s, c, live, usage, items, context, onClose, onResume, on
         {share.team && <div className="cap"><span>{c.p_shareWrite}</span><button type="button" className="switch" role="switch" aria-checked={share.write} aria-label={c.p_shareWrite} onClick={() => putShare({ ...share, write: !share.write })}><i /></button></div>}
         <p className={"small" + (share.team && share.write ? " warn" : "")}>{c.p_shareNote}</p></>}</div>}
       {!off && !guest && <div><h3>{c.p_approvals}</h3><div className="mode-list" role="radiogroup" aria-label={c.p_approvals}>{(["ask", "edits", "plan", "auto"] as const).map(m => <button type="button" key={m} role="radio" aria-checked={m === mode} disabled={!modern(s.version) && (m === "edits" || m === "plan")} onClick={() => pick(m)}><strong>{c[("m_" + m) as "m_ask"]}</strong><small>{c[("d_" + m) as "d_ask"]}</small></button>)}</div><p className={"small" + (mode === "auto" ? " warn" : "")}>{mode === "auto" ? c.autoNote : mode === "ask" ? c.askNote : !modern(s.version) ? c.oldClient : ""}</p></div>}
+      {!guest && atLeast(s.version, 0, 14) && s.host && <Schedules s={s} c={c} />}
       {!guest && <Memory c={c} />}
       {!guest && <section><h3>{c.p_access}</h3><dl className="pairs tight"><Pair k={c.p_name} v={s.name} /><Pair k={c.p_user} v={s.user} /><Pair k={c.p_os} v={s.os} /><Pair k={c.p_ip} v={s.ip} />
         {(s.nets ?? []).map(net).map(n => <div key={n.name + n.ip} className="net"><dt title={c.p_local + " " + n.name}>{c.p_local} <small>{n.name}</small></dt><dd title={n.ip + "\n" + c.p_net + ": " + n.id}><span>{n.ip}</span><small>{c.p_net}: {n.id}</small></dd></div>)}

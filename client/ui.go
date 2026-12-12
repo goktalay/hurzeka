@@ -38,6 +38,7 @@ Kullanım:
   hurzeka app          Pencereli uygulama: oturumlar siteden, klasör seçilerek başlatılır
   hurzeka remote       Terminalsiz oturum: yalnızca siteden yönetilir
   hurzeka login        Bu bilgisayarı hesabına bağlar
+  hurzeka server       Ekransız sunucu kipi (Linux); hizmet olarak kurmak için: hurzeka server install
   hurzeka logout       Bağlantıyı kaldırır
   hurzeka --version    Sürümü yazar
 
@@ -64,13 +65,13 @@ File changes and commands need your approval; you can allow them for the session
 	"loginDone":          {"Bağlandı: %s", "Connected: %s"},
 	"logoutDone":         {"Bağlantı kaldırıldı.", "Disconnected."},
 	"banner":             {"Hürzeka Code %s  ·  %s\nKlasör: %s\n/yardim yazarak komutları görebilirsin. Çıkmak için /cikis.", "Hürzeka Code %s  ·  %s\nFolder: %s\nType /help for commands, /exit to quit."},
-	"commands":           {"/yardim  bu liste\n/temizle  konuşmayı sıfırlar\n/remote  oturumu sitedeki Code sekmesinde de gösterir, yeniden yazınca kapatır\n/otomatik  onay sormadan çalışır, yeniden yazınca yine sorar\n/duzenle  dosya değişikliklerini sormadan yapar, komutları sorar\n/plan  yalnızca okur ve plan sunar\n/init  projeyi inceleyip HURZEKA.md proje dosyasını yazar\n/mcp  bağlı MCP sunucularını gösterir\n/cikis  çıkar\nSatır sonuna \\ koyarsan alt satıra devam edersin.", "/help  this list\n/clear  reset the conversation\n/remote  also show this session in the Code tab on the site; type again to turn off\n/auto  work without asking for approval; type again to ask again\n/edits  make file changes without asking; commands are still asked\n/plan  read only and propose a plan\n/init  explore the project and write the HURZEKA.md project file\n/mcp  show connected MCP servers\n/exit  quit\nEnd a line with \\ to continue on the next line."},
+	"commands":           {"/yardim  bu liste\n/temizle  konuşmayı sıfırlar\n/remote  oturumu sitedeki Code sekmesinde de gösterir, yeniden yazınca kapatır\n/otomatik  onay sormadan çalışır, yeniden yazınca yine sorar\n/duzenle  dosya değişikliklerini sormadan yapar, komutları sorar\n/plan  yalnızca okur ve plan sunar\n/init  projeyi inceleyip HURZEKA.md proje dosyasını yazar\n/geri  son isteğin dosya değişikliklerini geri alır\n/<ad>  .hurzeka/commands/<ad>.md dosyasındaki hazır komutu çalıştırır\n/mcp  bağlı MCP sunucularını gösterir\n/cikis  çıkar\nSatır sonuna \\ koyarsan alt satıra devam edersin.", "/help  this list\n/clear  reset the conversation\n/remote  also show this session in the Code tab on the site; type again to turn off\n/auto  work without asking for approval; type again to ask again\n/edits  make file changes without asking; commands are still asked\n/plan  read only and propose a plan\n/init  explore the project and write the HURZEKA.md project file\n/undo  undo the file changes of the last request\n/<name>  run the ready-made command in .hurzeka/commands/<name>.md\n/mcp  show connected MCP servers\n/exit  quit\nEnd a line with \\ to continue on the next line."},
 	"remoteOn":           {"Uzaktan kontrol açık. Klasör: %s\nOturumu şuradan yönet: %s\nBu pencere açık kaldıkça oturum sürer. Kapatmak için Ctrl+C.", "Remote control is on. Folder: %s\nDrive the session from: %s\nThe session lasts while this window stays open. Press Ctrl+C to end it."},
 	"remoteAlso":         {"Uzaktan kontrol açık. Bu oturumu şuradan da yönetebilirsin: %s", "Remote control is on. You can also drive this session from: %s"},
 	"remoteOff":          {"Uzaktan kontrol kapandı.", "Remote control is off."},
 	"fromSite":           {"siteden", "from the site"},
 	"autoOn":             {"Tamamen otomatik: dosya değişiklikleri ve komutlar onay sorulmadan yapılacak. Kapatmak için /otomatik.", "Fully automatic: file changes and commands will run without asking. Type /auto to turn off."},
-	"initPrompt":         {"Bu projeyi incele ve klasörün köküne HURZEKA.md proje dosyasını yaz (varsa güncelle): projenin ne olduğu, klasör düzeni, derleme, çalıştırma ve test komutları, uyulacak kurallar. Kısa ve somut tut; emin olmadığın şeyi yazma.", "Explore this project and write the HURZEKA.md project file in the folder root (update it if it exists): what the project is, folder layout, build, run and test commands, rules to follow. Keep it short and concrete; do not write what you are not sure of."},
+	"initShown":          {"Proje dosyasını (HURZEKA.md) oluştur ya da güncelle", "Create or update the project file (HURZEKA.md)"},
 	"noEditor":           {"VS Code bulunamadı ('code' komutu PATH'te yok).", "VS Code was not found (the 'code' command is not on PATH)."},
 	"noTerminal":         {"Terminal programı bulunamadı.", "No terminal program was found."},
 	"editsOn":            {"Düzenlemeler otomatik: dosya değişiklikleri sorulmadan yapılacak, komutlar yine sorulacak. Kapatmak için /duzenle.", "Edits accepted: file changes will be made without asking; commands are still asked. Type /edits to turn off."},
@@ -113,6 +114,24 @@ File changes and commands need your approval; you can allow them for the session
 	"summarizing":        {"Yazışma uzadı; eski bölüm özetleniyor…", "The conversation grew long; summarising the earlier part…"},
 	"summarized":         {"Önceki yazışma özetlendi; oturum özetle sürüyor.", "The earlier conversation was summarised; the session continues from the summary."},
 	"bgStarted":          {"arka planda başlatıldı", "started in the background"},
+	"emptyAnswer":        {"Model boş yanıt verdi. İsteği yeniden gönder ya da biraz değiştirerek yaz.", "The model returned nothing. Send the request again or rephrase it."},
+	"undoNone":           {"Geri alınacak dosya değişikliği yok.", "There is no file change to undo."},
+	"undone":             {"Geri alındı: %d dosya eski hâline döndü (istek: %s). Çalıştırılan komutlar geri alınmaz.", "Undone: %d file(s) restored (request: %s). Commands that ran are not undone."},
+	"withImages":         {"[%d görsel eklendi]", "[%d image(s) attached]"},
+	"bgStopped":          {"Oturum kapanırken arka plandaki komutlar durduruldu:", "Background commands were stopped when the session closed:"},
+	"serverHelp":         {"Kullanım: hurzeka server [--auto] [--dir KLASÖR]   pencere açmadan çalışır, oturumlar siteden başlatılır\n          hurzeka server install [--auto] [--dir KLASÖR]   systemd hizmeti olarak kurar\n          hurzeka server status | uninstall\n--auto: oturumlar tamamen otomatik modda başlar (onay sorulmaz).", "Usage: hurzeka server [--auto] [--dir FOLDER]   runs without a window, sessions are started from the site\n       hurzeka server install [--auto] [--dir FOLDER]   installs it as a systemd service\n       hurzeka server status | uninstall\n--auto: sessions start in fully automatic mode (no approvals)."},
+	"serverUp":           {"Hürzeka Code sunucusu %s çalışıyor · %s\nVarsayılan klasör: %s · Onay: %s\nOturumları hurzeka.com > Code sekmesinden başlat. Durdurmak için Ctrl+C.", "Hürzeka Code server %s is running · %s\nDefault folder: %s · Approvals: %s\nStart sessions from hurzeka.com > Code tab. Press Ctrl+C to stop."},
+	"serverAsk":          {"sorulur", "asked"},
+	"serverAuto":         {"tamamen otomatik", "fully automatic"},
+	"serverNoLogin":      {"Bu bilgisayar hesaba bağlı değil. Önce 'hurzeka login' çalıştır, sonra hizmeti yeniden başlat.", "This computer is not connected to an account. Run 'hurzeka login' first, then restart the service."},
+	"serverNoSystemd":    {"systemd bulunamadı. Elle başlat: hurzeka server", "systemd was not found. Start it by hand: hurzeka server"},
+	"serverInstalled":    {"Hizmet kuruldu ve başlatıldı: %s\nBilgisayar açılınca kendiliğinden başlar. Durum: hurzeka server status", "The service is installed and started: %s\nIt starts when the computer boots. Status: hurzeka server status"},
+	"serverLogon":        {"Görev kuruldu ve başlatıldı: %s\nBu kullanıcı oturum açınca kendiliğinden başlar. Bilgisayar açılır açılmaz, oturum açmadan başlaması için bu komutu yönetici olarak açılmış bir terminalde çalıştır.", "The task is installed and started: %s\nIt starts when this user signs in. To start at boot, before anyone signs in, run this command from a terminal opened as administrator."},
+	"serverSystem":       {"Dikkat: görev sistem hesabıyla çalışır; program bu bilgisayarda yönetici yetkisinden fazlasına sahiptir.", "Note: the task runs as the system account; the program has more than administrator rights on this computer."},
+	"serverLinger":       {"Çıkış yaptığında da çalışması için bir kez şunu çalıştır: sudo loginctl enable-linger $USER", "To keep it running after you log out, run once: sudo loginctl enable-linger $USER"},
+	"serverAutoWarn":     {"Dikkat: --auto ile dosya değişiklikleri ve komutlar onay sorulmadan, bu hizmetin kullanıcısının yetkisiyle çalışır.", "Note: with --auto, file changes and commands run without approval, with the rights of this service's user."},
+	"serverRemoved":      {"Hizmet kaldırıldı.", "The service was removed."},
+	"serverLinuxOnly":    {"Hizmet kurulumu bu sistemde yok; elle başlat: hurzeka server", "Service install is not available on this system; start it by hand: hurzeka server"},
 	"trimmed":            {"Eski araç çıktıları kısaltıldı.", "Older tool output was shortened."},
 	"askWrite":           {"Bu dosya yazılsın mı?", "Write this file?"},
 	"askEdit":            {"Bu değişiklik yapılsın mı?", "Apply this change?"},

@@ -21,31 +21,32 @@ const outputCap = 30_000
 var skipDirs = map[string]bool{".git": true, "node_modules": true, ".venv": true, "venv": true, "__pycache__": true, "dist": true, "build": true, "target": true, ".next": true, ".cache": true}
 
 type args struct {
-	Path       string `json:"path"`
-	Offset     int    `json:"offset"`
-	Limit      int    `json:"limit"`
-	Pattern    string `json:"pattern"`
-	Content    string `json:"content"`
-	Old        string `json:"old"`
-	New        string `json:"new"`
-	Command    string `json:"command"`
-	Timeout    int    `json:"timeout"`
-	Action     string `json:"action"`
-	URL        string `json:"url"`
-	Expression string `json:"expression"`
-	Selector   string `json:"selector"`
-	Host       string `json:"host"`
-	User       string `json:"user"`
-	Port       int    `json:"port"`
-	Password   string `json:"password"`
-	Intro      string `json:"intro"`
-	Steps      []step `json:"steps"`
-	Query      string `json:"query"`
-	Text       string `json:"text"`
-	ID         string `json:"id"`
-	Kill       bool   `json:"kill"`
-	Task       string `json:"task"`
-	Background bool   `json:"background"`
+	Path       string   `json:"path"`
+	Offset     int      `json:"offset"`
+	Limit      int      `json:"limit"`
+	Pattern    string   `json:"pattern"`
+	Content    string   `json:"content"`
+	Old        string   `json:"old"`
+	New        string   `json:"new"`
+	Command    string   `json:"command"`
+	Timeout    int      `json:"timeout"`
+	Action     string   `json:"action"`
+	URL        string   `json:"url"`
+	Expression string   `json:"expression"`
+	Selector   string   `json:"selector"`
+	Host       string   `json:"host"`
+	User       string   `json:"user"`
+	Port       int      `json:"port"`
+	Password   string   `json:"password"`
+	Intro      string   `json:"intro"`
+	Steps      []step   `json:"steps"`
+	Query      string   `json:"query"`
+	Text       string   `json:"text"`
+	ID         string   `json:"id"`
+	Kill       bool     `json:"kill"`
+	Task       string   `json:"task"`
+	Background bool     `json:"background"`
+	Tasks      taskList `json:"tasks"`
 }
 
 // Görev listesinin bir adımı. state: todo, doing, done.
@@ -129,6 +130,9 @@ func clip(text string) string {
 }
 
 func (s *session) runTool(ctx context.Context, c call) string {
+	if strings.HasPrefix(c.Name, "mcp__") && s.initing {
+		return "Error: this tool is switched off during the project file task."
+	}
 	if strings.HasPrefix(c.Name, "mcp__") {
 		s.setState("run")
 		return s.runMCP(ctx, c)
@@ -140,6 +144,18 @@ func (s *session) runTool(ctx context.Context, c call) string {
 	var out string
 	var err error
 	s.setState("run")
+	if s.initing { // proje dosyası görevi: yalnızca okuma ve HURZEKA.md
+		switch c.Name {
+		case "list_dir", "read_file", "search", "update_plan":
+		case "write_file", "edit_file":
+			root, _ := s.resolve(".")
+			if p, err := s.resolve(a.Path); err != nil || p != filepath.Join(root, notesFile) {
+				return "Error: during the project file task only " + notesFile + " in the folder root can be written."
+			}
+		default:
+			return "Error: this tool is switched off during the project file task. Use read_file, list_dir or search, then write " + notesFile + "."
+		}
+	}
 	switch c.Name {
 	case "list_dir":
 		fmt.Println(dim("● list_dir " + orDot(a.Path)))
@@ -477,15 +493,23 @@ func (s *session) writeFile(a args) (string, error) {
 	}
 	n := strings.Count(a.Content, "\n") + 1
 	fmt.Println("\n" + accent("● write_file ") + bold(s.rel(p)))
+	// Var olan dosyanın üzerine yazılırken yalnızca değişen satırlar gösterilir: silinenler "- ", eklenenler "+ ".
+	change := prefixed("+ ", a.Content)
 	if old, err := readText(p); err == nil {
 		fmt.Println(dim("  " + fmt.Sprintf(msg("overwrite"), strings.Count(old, "\n")+1, n)))
+		if change = lineDiff(old, a.Content); change == "" {
+			change = "  (" + s.rel(p) + ")"
+		} else if !strings.Contains("\n"+change, "\n- ") { // yalnızca ekleme: dosyanın yeni olmadığı belli olsun
+			change = "  …\n" + change
+		}
 	} else {
 		fmt.Println(dim("  " + fmt.Sprintf(msg("newFile"), n)))
 	}
 	show("+ ", green, a.Content, 30)
-	if ok, reason := s.approve("files", msg("askWrite"), true, "write_file "+s.rel(p), prefixed("+ ", a.Content)); !ok {
+	if ok, reason := s.approve("files", msg("askWrite"), true, "write_file "+s.rel(p), change); !ok {
 		return declined(reason), nil
 	}
+	s.keep(p)
 	if err := safeWrite(p, a.Content); err != nil {
 		return "", err
 	}
@@ -521,6 +545,7 @@ func (s *session) editFile(a args) (string, error) {
 	if ok, reason := s.approve("files", msg("askEdit"), true, fmt.Sprintf("edit_file %s:%d", s.rel(p), line), prefixed("- ", old)+"\n"+prefixed("+ ", new)); !ok {
 		return declined(reason), nil
 	}
+	s.keep(p)
 	if err := safeWrite(p, strings.Replace(text, old, new, 1)); err != nil {
 		return "", err
 	}
@@ -597,4 +622,55 @@ func (s *session) runCommand(ctx context.Context, a args) (string, error) {
 		text = "(no output)"
 	}
 	return text + "\n[" + status + "]", nil
+}
+
+// İki metnin satır farkı: değişmeyen satırlar atılır, silinenler "- ", eklenenler "+ " ile yazılır.
+// Ortak baş ve son kırpılır; kalan kısım küçükse en uzun ortak alt dizi ile, büyükse toptan (önce silinenler, sonra eklenenler) verilir.
+func lineDiff(old, new string) string {
+	a, b := strings.Split(strings.TrimRight(old, "\n"), "\n"), strings.Split(strings.TrimRight(new, "\n"), "\n")
+	for len(a) > 0 && len(b) > 0 && a[0] == b[0] {
+		a, b = a[1:], b[1:]
+	}
+	for len(a) > 0 && len(b) > 0 && a[len(a)-1] == b[len(b)-1] {
+		a, b = a[:len(a)-1], b[:len(b)-1]
+	}
+	var out []string
+	if len(a)*len(b) > 4_000_000 {
+		for _, l := range a {
+			out = append(out, "- "+l)
+		}
+		for _, l := range b {
+			out = append(out, "+ "+l)
+		}
+		return strings.Join(out, "\n")
+	}
+	lcs := make([][]int32, len(a)+1)
+	for i := range lcs {
+		lcs[i] = make([]int32, len(b)+1)
+	}
+	for i := len(a) - 1; i >= 0; i-- {
+		for j := len(b) - 1; j >= 0; j-- {
+			if a[i] == b[j] {
+				lcs[i][j] = lcs[i+1][j+1] + 1
+			} else if lcs[i+1][j] >= lcs[i][j+1] {
+				lcs[i][j] = lcs[i+1][j]
+			} else {
+				lcs[i][j] = lcs[i][j+1]
+			}
+		}
+	}
+	i, j := 0, 0
+	for i < len(a) || j < len(b) {
+		switch {
+		case i < len(a) && j < len(b) && a[i] == b[j]:
+			i, j = i+1, j+1
+		case j < len(b) && (i == len(a) || lcs[i][j+1] > lcs[i+1][j]):
+			out = append(out, "+ "+b[j])
+			j++
+		default:
+			out = append(out, "- "+a[i])
+			i++
+		}
+	}
+	return strings.Join(out, "\n")
 }

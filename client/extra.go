@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"os/exec"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -169,6 +170,7 @@ func (s *session) runBackground(a args) (string, error) {
 		return "", err
 	}
 	go s.watch(j, cmd, ctx)
+	s.emitJobs()
 	fmt.Println(dim("  [" + j.id + "]"))
 	s.emit("result", "text", "["+j.id+": "+msg("bgStarted")+"]")
 	return "Started in the background as " + j.id + ". Read it with command_output; you will be told when it ends.", nil
@@ -192,6 +194,7 @@ func (s *session) watch(j *job, cmd *exec.Cmd, ctx context.Context) {
 	j.state = state
 	j.mu.Unlock()
 	j.cancel()
+	s.emitJobs()
 	if state == "stopped" {
 		return // modelin ya da oturumun durdurduğu komut için ayrıca haber verilmez
 	}
@@ -214,11 +217,42 @@ func (s *session) takeJobNotes() string {
 	return n
 }
 
+// Çalışan arka plan komutlarının listesini siteye bildirir (yazı kutusunun üstündeki "çalışıyor" satırı).
+func (s *session) emitJobs() {
+	type one struct {
+		ID      string `json:"id"`
+		Command string `json:"command"`
+	}
+	list := []one{}
+	s.mu.Lock()
+	for _, j := range s.jobs {
+		if _, st := j.tail(0); st == "" {
+			c := j.command
+			if r := []rune(c); len(r) > 200 {
+				c = string(r[:200]) + "…"
+			}
+			list = append(list, one{j.id, c})
+		}
+	}
+	s.mu.Unlock()
+	sort.Slice(list, func(a, b int) bool { return list[a].ID < list[b].ID })
+	b, _ := json.Marshal(list)
+	s.emit("jobs", "text", string(b))
+}
+
 func (s *session) stopJobs() {
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	var alive []string
 	for _, j := range s.jobs {
+		if _, st := j.tail(0); st == "" {
+			alive = append(alive, j.id+": "+j.command)
+		}
 		j.cancel()
+	}
+	s.mu.Unlock()
+	if len(alive) > 0 { // oturum kapanırken çalışan komutlar da durur; kullanıcı bunu görsün
+		s.emit("notice", "text", msg("bgStopped")+" "+strings.Join(alive, "; "))
+		s.emit("jobs", "text", "[]")
 	}
 }
 
@@ -251,40 +285,68 @@ func (s *session) commandOutput(a args) (string, error) {
 // Yardımcı araştırmacı: ayrı bir yazışmada, yalnızca okuma araçlarıyla çalışır ve raporunu döndürür.
 var helperTools = map[string]bool{"list_dir": true, "read_file": true, "search": true, "web_search": true, "web_fetch": true}
 
+// Bir ya da birkaç görevi yardımcılara verir; birden çok görev aynı anda yürür.
 func (s *session) delegate(ctx context.Context, a args) (string, error) {
-	task := strings.TrimSpace(a.Task)
-	if task == "" {
+	var tasks []string
+	for _, t := range append([]string{a.Task}, a.Tasks...) {
+		if t = strings.TrimSpace(t); t != "" && len(tasks) < 4 {
+			tasks = append(tasks, t)
+		}
+	}
+	if len(tasks) == 0 {
 		return "", errors.New("task is required")
 	}
-	if s.sub != nil {
-		return "", errors.New("a helper cannot delegate")
+	reports := make([]string, len(tasks))
+	var wg sync.WaitGroup
+	for i, t := range tasks {
+		line, _, _ := strings.Cut(t, "\n")
+		if r := []rune(line); len(r) > 120 {
+			line = string(r[:120]) + "…"
+		}
+		fmt.Println(dim("● delegate " + line))
+		s.emit("tool", "text", "delegate "+line)
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			defer crashed()
+			reports[i] = s.helper(ctx, t)
+		}()
 	}
-	line, _, _ := strings.Cut(task, "\n")
-	if r := []rune(line); len(r) > 120 {
-		line = string(r[:120]) + "…"
+	wg.Wait()
+	if ctx.Err() != nil {
+		return "", errors.New("stopped by the user")
 	}
-	fmt.Println(dim("● delegate " + line))
-	s.emit("tool", "text", "delegate "+line)
+	var b strings.Builder
+	for i, r := range reports {
+		if len(reports) > 1 {
+			fmt.Fprintf(&b, "=== Helper report %d of %d ===\n", i+1, len(reports))
+		} else {
+			b.WriteString("Helper report:\n")
+		}
+		b.WriteString(r + "\n\n")
+	}
+	s.emit("result", "text", b.String())
+	return b.String(), nil
+}
+
+func (s *session) helper(ctx context.Context, task string) string {
 	msgs := []map[string]any{{"role": "user", "content": task}}
-	s.sub = &msgs
-	defer func() { s.sub = nil }()
 	last := ""
 	for i := 0; i < 30; i++ {
-		content, calls, status := s.step(ctx)
+		content, calls, status := s.step(ctx, msgs)
 		if ctx.Err() != nil {
-			return "", errors.New("stopped by the user")
+			return "(stopped)"
 		}
 		if status != "" {
-			return "", errors.New("the helper could not finish (" + status + ")")
+			return "The helper could not finish (" + status + "). What it had so far:\n" + last
 		}
 		if strings.TrimSpace(content) != "" {
 			last = content
 		}
-		one := map[string]any{"role": "assistant", "content": content}
 		if len(calls) == 0 {
-			s.emit("result", "text", content)
-			return "Helper report:\n" + content, nil
+			return content
 		}
+		one := map[string]any{"role": "assistant", "content": content}
 		list := []map[string]any{}
 		for _, c := range calls {
 			list = append(list, map[string]any{"id": c.ID, "type": "function", "function": map[string]string{"name": c.Name, "arguments": c.Arguments}})
@@ -299,7 +361,7 @@ func (s *session) delegate(ctx context.Context, a args) (string, error) {
 			msgs = append(msgs, map[string]any{"role": "tool", "tool_call_id": c.ID, "content": out})
 		}
 	}
-	return "The helper reached its step limit. What it had so far:\n" + last, nil
+	return "The helper reached its step limit. What it had so far:\n" + last
 }
 
 // Geçmiş bütçeyi aşınca eski bölüm sunucuda özetlenir ve tek bir mesajla değiştirilir; son mesajlar aynen kalır.
@@ -328,6 +390,7 @@ func (s *session) summarize(ctx context.Context) bool {
 	}
 	var out struct {
 		Summary string `json:"summary"`
+		Tokens  int64  `json:"tokens"`
 	}
 	fmt.Println(dim(msg("summarizing")))
 	if st, _ := s.api(ctx, "/api/code/summary", map[string]any{"messages": old}, &out, 6*time.Minute); st != 200 || strings.TrimSpace(out.Summary) == "" {
@@ -348,7 +411,37 @@ func (s *session) summarize(ctx context.Context) bool {
 	} else {
 		s.msgs = append([]map[string]any{{"role": "user", "content": text}}, rest...)
 	}
+	s.emitEvent(map[string]any{"type": "usage", "in": out.Tokens, "out": 0})
 	s.emit("notice", "text", msg("summarized"))
 	fmt.Println(dim(msg("summarized")))
 	return true
+}
+
+// Model görev listesini düz metin dizisi olarak da, {"task": "..."} nesneleri olarak da gönderebilir; ikisi de kabul edilir.
+type taskList []string
+
+func (t *taskList) UnmarshalJSON(b []byte) error {
+	var raw []json.RawMessage
+	if err := json.Unmarshal(b, &raw); err != nil {
+		var one string
+		if json.Unmarshal(b, &one) == nil {
+			*t = taskList{one}
+		}
+		return nil
+	}
+	for _, r := range raw {
+		var s string
+		var o map[string]any
+		if json.Unmarshal(r, &s) == nil {
+			*t = append(*t, s)
+		} else if json.Unmarshal(r, &o) == nil {
+			for _, k := range []string{"task", "text", "description", "prompt"} {
+				if v, ok := o[k].(string); ok {
+					*t = append(*t, v)
+					break
+				}
+			}
+		}
+	}
+	return nil
 }

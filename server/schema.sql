@@ -350,3 +350,16 @@ CREATE TABLE IF NOT EXISTS code_memory (
   text       text NOT NULL DEFAULT '',
   updated_at timestamptz NOT NULL DEFAULT now()
 );
+
+-- Zamanlanmış Code işleri: her gün belirlenen saatte, bağlı bilgisayarda o klasörde çalıştırılır
+CREATE TABLE IF NOT EXISTS code_schedules (
+  id         bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  user_id    uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  key_id     uuid REFERENCES code_tokens ON DELETE CASCADE,
+  cwd        text NOT NULL,
+  text       text NOT NULL,
+  minute     smallint NOT NULL,  -- gün içindeki dakika (İstanbul saati)
+  mode       text NOT NULL DEFAULT 'edits',
+  last_run   date,
+  created_at timestamptz NOT NULL DEFAULT now()
+);

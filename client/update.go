@@ -176,8 +176,20 @@ func selfUpdate(stop func()) {
 		if gui == "" {
 			args = append(args, "app")
 		}
-		c := exec.Command(exe, append(args, "--updated")...)
+		args = append(args, "--updated")
+		if theHost != nil && theHost.headless {
+			// Sunucu kipi: hizmet olarak çalışıyorsa systemd yeni dosyayla yeniden başlatır; elle başlatıldıysa aynı seçeneklerle yeniden açılır.
+			if os.Getenv("INVOCATION_ID") != "" {
+				fmt.Println("güncellendi, hizmet yeniden başlıyor")
+				os.Exit(0)
+			}
+			args = os.Args[1:]
+		}
+		c := exec.Command(exe, args...)
 		c.Env = os.Environ()
+		if theHost != nil && theHost.headless {
+			c.Stdout, c.Stderr = os.Stdout, os.Stderr
+		}
 		if err := c.Start(); err != nil {
 			return err
 		}

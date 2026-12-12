@@ -17,7 +17,7 @@ import (
 	"time"
 )
 
-var version = "0.13.0"
+var version = "0.16.0"
 
 type config struct {
 	Server string `json:"server"`
@@ -33,6 +33,10 @@ func serverURL() string {
 }
 
 func configPath() string {
+	// Sistem hesabıyla çalışan hizmet, kurulumu yapan kullanıcının ayarını okur (--config KLASÖR).
+	if d := os.Getenv("HURZEKA_CONFIG_DIR"); d != "" {
+		return filepath.Join(d, "config.json")
+	}
 	dir, err := os.UserConfigDir()
 	if err != nil {
 		dir = "."
@@ -122,8 +126,21 @@ func main() {
 		return
 	}
 	args := os.Args[1:]
+	for i, a := range args { // --config KLASÖR: ayar dosyasının klasörü; her şeyden önce okunur
+		if a == "--config" && i+1 < len(args) {
+			os.Setenv("HURZEKA_CONFIG_DIR", args[i+1])
+			args = append(append([]string{}, args[:i]...), args[i+2:]...)
+			break
+		}
+	}
 	if os.Getenv("HURZEKA_GUI") != "" { // masaüstü kısayolundan açılış: terminal yok, iletiler pencereyle gösterilir
 		gui = "1"
+	}
+	if gui != "" && len(args) > 0 && (args[0] == "server" || args[0] == "sunucu") {
+		// Konsolsuz programla sunucu kipi (Windows'ta açılış görevi bunu kullanır): pencere açılmaz, iletiler günlüğe yazılır.
+		logTo(filepath.Join(filepath.Dir(configPath()), "sunucu.log"))
+		serverCommand(args[1:])
+		return
 	}
 	if gui != "" || (len(args) > 0 && (args[0] == "app" || args[0] == "uygulama")) {
 		runApp()
@@ -139,6 +156,9 @@ func main() {
 			return
 		case "mcp":
 			mcpCommand(args[1:])
+			return
+		case "server", "sunucu":
+			serverCommand(args[1:])
 			return
 		case "login":
 			if _, err := login(); err != nil {
@@ -203,7 +223,7 @@ parsed:
 		s.lines = make(chan input, 1)
 		go s.readInput()
 		s.startMCP()
-		s.turn(strings.Join(args[1:], " "))
+		s.turn(strings.Join(args[1:], " "), nil)
 		s.closeMCP()
 		return
 	}

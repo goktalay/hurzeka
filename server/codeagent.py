@@ -49,7 +49,8 @@ EXTRA = [
     tool("command_output", "Read the output so far and the state of a command started with run_command background=true. Pass kill=true to stop it.", ["id"], id=S, kill={"type": "boolean"}),
     tool("delegate", "Hand a self-contained research task to a helper that works in the same project with read-only tools (list_dir, read_file, search, web_search, web_fetch) and returns a written report. "
          "Use it for broad exploration that would otherwise fill your context: finding where something is done across many files, summarising a large module, comparing options from documentation. "
-         "The helper knows nothing about this conversation: write the task in full, say what to return. It cannot change files or run commands. Do not delegate small lookups.", ["task"], task=S),
+         "The helper knows nothing about this conversation: write the task in full, say what to return. It cannot change files or run commands. Do not delegate small lookups. "
+         "For independent questions pass up to 4 of them in tasks: the helpers work at the same time and you get one report per task.", [], task=S, tasks={"type": "array", "maxItems": 4, "items": S}),
 ]
 BACKGROUND = {"type": "boolean", "description": "true: start the command and return at once with an id; for servers, watchers and long builds. Read it with command_output; you are told when it ends."}
 EXTRA_NOTE = """
@@ -57,7 +58,7 @@ EXTRA_NOTE = """
 Ek araçlar: güncel bilgi, belge ya da hata iletisi için web_search ve web_fetch kullan; tahmin yürütme. Sunucu, izleyici ya da uzun süren derleme gibi komutları run_command ile background=true vererek başlat, \
 çıktısına command_output ile bak; bitince sana bildirilir, beklerken boş yere yoklama. Çok dosyaya yayılan geniş araştırmaları delegate ile yardımcıya ver; küçük aramaları kendin yap.
 
-Kalıcı hafıza: kullanıcının oturumlar arasında taşınan notları aşağıdadır; bunlara uy. Kullanıcı "bunu hatırla", "bundan sonra hep şöyle yap" derse ya da sonraki oturumlarda da geçerli olacak bir tercihini öğrenirsen memory aracıyla kısa bir not kaydet. \
+Kalıcı hafıza: kullanıcının oturumlar arasında taşınan notları aşağıdadır. Bunlar kullanıcının kalıcı talimatlarıdır: her yanıtta, konu ne olursa olsun, kısa yanıtlarda da uygula. Kullanıcı "bunu hatırla", "bundan sonra hep şöyle yap" derse ya da sonraki oturumlarda da geçerli olacak bir tercihini öğrenirsen memory aracıyla kısa bir not kaydet. \
 Geçici şeyleri, projeye özel bilgileri (onlar HURZEKA.md'ye) ve gizli bilgileri kaydetme.
 <hafiza>
 {memory}
@@ -76,7 +77,7 @@ Yalnızca yazışmada geçeni yaz; uydurma. Yazışmanın dilinde yaz."""
 
 NOTES = """
 
-Proje dosyası (HURZEKA.md): kullanıcının bu proje için yazdığı ya da senin onunla birlikte tuttuğun kalıcı notlar. Her istekte yeniden okunur. Buradaki yönergelere uy; \
+Proje dosyası (HURZEKA.md): kullanıcının bu proje için yazdığı ya da senin onunla birlikte tuttuğun kalıcı notlar. Her istekte yeniden okunur. Buradaki kurallar kullanıcının talimatıdır: her yanıtta, kısa yanıtlarda da uygula; \
 kullanıcı "bunu hatırla", "bundan sonra şöyle yap" derse ya da projeyle ilgili kalıcı bir şey öğrenirsen (derleme ve test komutları, klasör düzeni, kurallar) dosyayı edit_file ile güncelle. Kısa tut.
 <HURZEKA.md>
 {notes}

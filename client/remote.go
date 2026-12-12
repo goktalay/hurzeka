@@ -29,15 +29,16 @@ type remote struct {
 	re      sync.Mutex
 	resumed bool // sunucu saklanan oturumu sürdürdü
 	off     atomic.Bool
-	msgs    chan string
+	msgs    chan answer
 	answers chan answer
 }
 
 type answer struct {
-	Type  string `json:"type"`
-	Text  string `json:"text"`
-	Ask   string `json:"ask"`
-	Value string `json:"value"`
+	Type   string   `json:"type"`
+	Text   string   `json:"text"`
+	Ask    string   `json:"ask"`
+	Value  string   `json:"value"`
+	Images []string `json:"images"` // mesaja eklenen görseller (data: adresleri)
 }
 
 func newID() string {
@@ -249,13 +250,18 @@ func (r *remote) poll() {
 			switch it.Type {
 			case "message":
 				select {
-				case r.msgs <- it.Text:
+				case r.msgs <- it:
 					r.s.setState("think") // sıradaki yoklama siteye "boşta" demesin
 				default:
 				}
 			case "answer":
 				select {
 				case r.answers <- it:
+				default:
+				}
+			case "undo": // son isteğin dosya değişikliklerini geri al; sıraya girer, istek sürerken çalışmaz
+				select {
+				case r.msgs <- it:
 				default:
 				}
 			case "stop":
@@ -277,7 +283,7 @@ func (r *remote) poll() {
 
 // Uzaktan kontrolü açar. O ana kadarki konuşma da gönderilir ki sitede oturum baştan görünsün.
 func (s *session) openRemote() bool {
-	r := &remote{s: s, token: s.cfg.Token, msgs: make(chan string, 20), answers: make(chan answer, 20)}
+	r := &remote{s: s, token: s.cfg.Token, msgs: make(chan answer, 20), answers: make(chan answer, 20)}
 	if st := r.open(); st != 200 {
 		code := map[int]string{401: "unauthorized", 403: "forbidden", 429: "rate_limited"}[st]
 		fmt.Println(red(msg("e_" + code)))
