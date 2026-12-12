@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -35,28 +36,33 @@ type event struct {
 }
 
 type session struct {
-	cfg     config
-	root    string
-	in      *bufio.Reader
-	always  map[string]bool
-	oneShot bool
-	msgs    []map[string]any
-	mu      sync.Mutex
-	cancel  context.CancelFunc
-	ctx     context.Context
-	remote  *remote
-	lines   chan input    // terminalden okunan satırlar; ekransız uzaktan oturumda nil
-	auto    atomic.Bool   // tamamen otomatik: dosya değişiklikleri ve komutlar onay sorulmadan yapılır
-	edits   atomic.Bool   // dosya değişiklikleri sorulmaz, komutlar sorulur
-	plan    atomic.Bool   // plan modu: yalnızca okur, hiçbir şeyi değiştirmez
-	browses int           // bu istekte tarayıcı aracının kaç kez kullanıldığı
-	resume  string        // sitedeki oturum kimliği: aynı klasörde sürdürülünce yazışma kaldığı yerden devam eder
-	done    chan struct{} // ekransız oturum bununla biter
-	state   atomic.Value  // o an yapılan: "" boşta, think, write, call, run, ask; siteye olaylardan ayrı bildirilir
-	dirty   atomic.Bool   // durum değişti, henüz bildirilmedi
-	mcp     *mcpHub       // bağlı MCP sunucuları ve araçları
-	web     *browser      // tarayıcı aracının açtığı pencere
-	once    sync.Once
+	cfg      config
+	root     string
+	in       *bufio.Reader
+	always   map[string]bool
+	oneShot  bool
+	msgs     []map[string]any
+	mu       sync.Mutex
+	cancel   context.CancelFunc
+	ctx      context.Context
+	remote   *remote
+	lines    chan input        // terminalden okunan satırlar; ekransız uzaktan oturumda nil
+	auto     atomic.Bool       // tamamen otomatik: dosya değişiklikleri ve komutlar onay sorulmadan yapılır
+	edits    atomic.Bool       // dosya değişiklikleri sorulmaz, komutlar sorulur
+	plan     atomic.Bool       // plan modu: yalnızca okur, hiçbir şeyi değiştirmez
+	browses  int               // bu istekte tarayıcı aracının kaç kez kullanıldığı
+	jobs     map[string]*job   // arka planda çalışan komutlar
+	jobSeq   int               // son verilen arka plan numarası
+	jobNotes []string          // biten arka plan komutlarının modele verilecek haberleri
+	jobWake  chan struct{}     // boştayken biten komut için döngüyü uyandırır
+	sub      *[]map[string]any // yardımcı araştırmacının yazışması; doluysa adımlar onunla ve sessizce yürür
+	resume   string            // sitedeki oturum kimliği: aynı klasörde sürdürülünce yazışma kaldığı yerden devam eder
+	done     chan struct{}     // ekransız oturum bununla biter
+	state    atomic.Value      // o an yapılan: "" boşta, think, write, call, run, ask; siteye olaylardan ayrı bildirilir
+	dirty    atomic.Bool       // durum değişti, henüz bildirilmedi
+	mcp      *mcpHub           // bağlı MCP sunucuları ve araçları
+	web      *browser          // tarayıcı aracının açtığı pencere
+	once     sync.Once
 }
 
 // Ekransız oturumu bitirir: uzaktan kontrol kapandıysa bekleyecek bir şey kalmaz.
@@ -197,7 +203,14 @@ func (s *session) readInput() {
 }
 
 const maxSteps = 60
-const historyBudget = 180_000 // karakter; modelin okuyabildiğinin altında kalır
+
+// Geçmiş bütçesi, karakter; modelin okuyabildiğinin altında kalır. HURZEKA_BUDGET ile denemelerde küçültülebilir.
+var historyBudget = func() int {
+	if n, err := strconv.Atoi(os.Getenv("HURZEKA_BUDGET")); err == nil && n >= 2000 {
+		return n
+	}
+	return 180_000
+}()
 
 func (s *session) setCancel(f context.CancelFunc) {
 	s.mu.Lock()
@@ -231,6 +244,7 @@ func (s *session) readLine() (string, error) {
 func (s *session) repl() {
 	s.startMCP()
 	defer s.closeMCP()
+	defer s.stopJobs()
 	if s.lines != nil {
 		fmt.Printf("%s\n\n", fmt.Sprintf(msg("banner"), version, s.cfg.Name, s.root))
 	}
@@ -243,7 +257,14 @@ func (s *session) repl() {
 			remote = s.remote.msgs
 		}
 		var text string
+		woke := false
 		select {
+		case <-s.jobWake: // arka plandaki komut bitti: model sonucu görüp sürdürsün
+			if text = s.takeJobNotes(); text == "" {
+				continue
+			}
+			woke = true
+			fmt.Println("\r" + dim(text))
 		case l := <-s.lines:
 			if l.err != nil {
 				fmt.Println()
@@ -307,7 +328,12 @@ func (s *session) repl() {
 			}
 			fmt.Println(accent("› ") + text)
 		}
-		s.emit("user", "text", text)
+		if woke {
+			line, _, _ := strings.Cut(text, "\n")
+			s.emit("notice", "text", strings.Trim(line, "[]"))
+		} else {
+			s.emit("user", "text", text)
+		}
 		s.emit("busy")
 		s.setState("think")
 		s.turn(text)
@@ -328,7 +354,14 @@ func (s *session) turn(text string) {
 	s.ctx = ctx
 	defer func() { s.setCancel(nil); cancel() }()
 	for step := 0; step < maxSteps; step++ {
-		s.compact()
+		if n := s.takeJobNotes(); n != "" { // bu sırada biten arka plan komutları
+			if last := s.msgs[len(s.msgs)-1]; last["role"] == "user" {
+				last["content"] = last["content"].(string) + "\n\n" + n
+			} else {
+				s.msgs = append(s.msgs, map[string]any{"role": "user", "content": n})
+			}
+		}
+		s.compact(ctx)
 		content, calls, status := s.step(ctx)
 		if ctx.Err() != nil {
 			fmt.Println("\n" + yellow(msg("stopped")))
@@ -394,7 +427,7 @@ func (s *session) settle(content string, _ []call) {
 }
 
 // Geçmiş büyüyünce en eski araç çıktılarını kısaltır; son mesajlara dokunmaz.
-func (s *session) compact() {
+func (s *session) compact(ctx context.Context) {
 	size := func() int {
 		n := 0
 		for _, m := range s.msgs {
@@ -409,6 +442,9 @@ func (s *session) compact() {
 		return n
 	}
 	total, cut := size(), false
+	if total > historyBudget && s.summarize(ctx) {
+		total = size()
+	}
 	for i := 0; i < len(s.msgs)-6 && total > historyBudget; i++ {
 		m := s.msgs[i]
 		c, _ := m["content"].(string)
@@ -445,8 +481,14 @@ func (s *session) compact() {
 
 // Bir model adımı: metni ekrana akıtır, araç çağrılarını döndürür.
 func (s *session) step(ctx context.Context) (string, []call, string) {
-	ask := map[string]any{"messages": s.msgs, "env": map[string]any{"os": osName(), "shell": shellName(), "cwd": s.root, "browser": browserPath() != "", "ssh": hasSSH(), "plan": true, "mode": s.mode(), "notes": s.notes()}}
-	if s.mcp != nil && len(s.mcp.defs) > 0 {
+	msgs, quiet := s.msgs, s.sub != nil
+	env := map[string]any{"os": osName(), "shell": shellName(), "cwd": s.root, "browser": browserPath() != "", "ssh": hasSSH(), "plan": true, "mode": s.mode(), "notes": s.notes(), "extra": true}
+	if quiet {
+		msgs = *s.sub
+		env = map[string]any{"os": osName(), "shell": shellName(), "cwd": s.root, "sub": true, "extra": true}
+	}
+	ask := map[string]any{"messages": msgs, "env": env}
+	if !quiet && s.mcp != nil && len(s.mcp.defs) > 0 {
 		ask["tools"] = s.mcp.defs
 	}
 	body, _ := json.Marshal(ask)
@@ -496,7 +538,7 @@ func (s *session) step(ctx context.Context) (string, []call, string) {
 			s.setState("call")
 		case "think":
 			s.setState("think")
-			if !thinking && !wrote {
+			if !thinking && !wrote && !quiet {
 				fmt.Print(dim(msg("thinking")))
 				s.emit("think")
 				thinking = true
@@ -514,8 +556,10 @@ func (s *session) step(ctx context.Context) (string, []call, string) {
 				s.setState("write")
 				wrote = true
 				content.WriteString(text)
-				fmt.Print(text)
-				s.emit("delta", "text", text)
+				if !quiet {
+					fmt.Print(text)
+					s.emit("delta", "text", text)
+				}
 			}
 		case "tool_calls":
 			calls = e.Calls
@@ -529,6 +573,10 @@ func (s *session) step(ctx context.Context) (string, []call, string) {
 			defer fmt.Println(red(msg("e_" + e.Code)))
 			s.emit("notice", "text", msg("e_"+e.Code))
 		case "usage":
+			if quiet {
+				s.emitEvent(map[string]any{"type": "usage", "in": e.TokensIn, "out": e.TokensOut})
+				break
+			}
 			if s.oneShot {
 				break
 			}
@@ -544,7 +592,7 @@ func (s *session) step(ctx context.Context) (string, []call, string) {
 	if thinking {
 		clearLine()
 	}
-	if wrote {
+	if wrote && !quiet {
 		fmt.Println()
 	}
 	if status == "" && sc.Err() != nil && ctx.Err() == nil {

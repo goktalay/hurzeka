@@ -398,7 +398,7 @@ func (h *host) start(root, sid string) {
 		notify(fmt.Sprintf(msg("noFolder"), root))
 		return
 	}
-	s := &session{cfg: h.cfg, root: root, always: map[string]bool{}, done: make(chan struct{})}
+	s := &session{cfg: h.cfg, root: root, always: map[string]bool{}, done: make(chan struct{}), jobWake: make(chan struct{}, 1)}
 	h.mu.Lock()
 	if old := h.live[root]; old != nil { // bu klasörde açık oturum var
 		h.mu.Unlock()

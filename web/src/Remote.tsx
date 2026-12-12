@@ -11,7 +11,8 @@ import { useSession } from "./main";
 
 const tr = {
   title: "Uzaktan kontrol", lead: "Bilgisayarındaki hurzeka oturumunda /remote yazarak (ya da hurzeka --remote ile başlatarak) açtığın oturumu buradan, telefonundan ya da başka bir bilgisayardan yönet. Dosyalar ve komutlar yine o bilgisayarda çalışır; onayları buradan verirsin.",
-  t_list_dir: "Listelendi", t_read_file: "Okundu", t_search: "Arandı", t_write_file: "Yazıldı", t_edit_file: "Düzenlendi", t_run_command: "Çalıştırıldı", t_ssh: "SSH", t_browser: "Tarayıcı", t_output: "Çıktı", planWait: "Onayını bekliyor", planStopped: "Durduruldu",
+  t_list_dir: "Listelendi", t_read_file: "Okundu", t_search: "Arandı", t_write_file: "Yazıldı", t_edit_file: "Düzenlendi", t_run_command: "Çalıştırıldı", t_ssh: "SSH", t_browser: "Tarayıcı", t_output: "Çıktı", t_web_search: "İnternette arandı", t_web_fetch: "Sayfa okundu", t_memory: "Hafıza", t_command_output: "Arka plan çıktısı", t_delegate: "Yardımcıya verildi",
+  mem_title: "Kalıcı hafıza", mem_note: "Hürzeka Code'un bütün oturumlarda ve bilgisayarlarda hatırladığı notlar. \"Bunu hatırla\" dediğinde buraya yazar; sen de düzenleyebilirsin. Parola ve anahtar yazma.", mem_save: "Kaydet", mem_saved: "Kaydedildi", mem_empty: "Örnek: Yanıtları kısa tut. Python'da tip ipuçları kullan.", planWait: "Onayını bekliyor", planStopped: "Durduruldu",
   none: "Oturum yok. Proje klasöründe hurzeka oturumunda /remote yaz ya da şunu çalıştır:", open: "Aç", back: "Oturumlar", working: "Çalışıyor", ready: "Hazır", s_write: "yazıyor…", s_call: "dosya ya da komut hazırlıyor…", s_run: "çalıştırıyor…", s_work: "çalışıyor…", s_ask: "Onayını bekliyor", q_mcp: "Bu MCP aracı çalıştırılsın mı?", q_mcpFile: "Projedeki .mcp.json dosyasında tanımlı MCP sunucuları o bilgisayarda başlatılsın mı?", since: "{d} tarihinde başladı",
   runsThere: "Dosyalar ve komutlar o bilgisayarda çalışır.", ph: "Ne yapılmasını istiyorsun?", send: "Gönder", stop: "Durdur", thinking: "düşünüyor…", yes: "Evet", no: "Hayır", always: "Bu oturumda hep evet", reason: "Hayır diyorsan yerine ne istediğini yazabilirsin", 
   a_yes: "Onaylandı", a_no: "Reddedildi", a_always: "Bu oturumda hep onaylı", a_auto: "Onaylandı, tamamen otomatiğe geçildi",
@@ -34,7 +35,8 @@ const tr = {
 };
 const en: typeof tr = {
   title: "Remote control", lead: "Drive a session you opened by typing /remote in hurzeka on your computer (or started with hurzeka --remote) from here, from your phone or another computer. Files and commands still run on that computer; you approve them here.",
-  t_list_dir: "Listed", t_read_file: "Read", t_search: "Searched", t_write_file: "Wrote", t_edit_file: "Edited", t_run_command: "Ran", t_ssh: "SSH", t_browser: "Browser", t_output: "Output", planWait: "Waiting for your approval", planStopped: "Stopped",
+  t_list_dir: "Listed", t_read_file: "Read", t_search: "Searched", t_write_file: "Wrote", t_edit_file: "Edited", t_run_command: "Ran", t_ssh: "SSH", t_browser: "Browser", t_output: "Output", t_web_search: "Searched the web", t_web_fetch: "Read page", t_memory: "Memory", t_command_output: "Background output", t_delegate: "Delegated",
+  mem_title: "Lasting memory", mem_note: "Notes Hürzeka Code remembers in every session and on every computer. It writes here when you say \"remember this\"; you can edit them too. Do not put passwords or keys here.", mem_save: "Save", mem_saved: "Saved", mem_empty: "Example: Keep answers short. Use type hints in Python.", planWait: "Waiting for your approval", planStopped: "Stopped",
   none: "No sessions. Type /remote in a hurzeka session in your project folder, or run:", open: "Open", back: "Sessions", working: "Working", ready: "Ready", s_write: "writing…", s_call: "preparing a file or command…", s_run: "running…", s_work: "working…", s_ask: "Waiting for your approval", q_mcp: "Run this MCP tool?", q_mcpFile: "Start the MCP servers defined in the project's .mcp.json on that computer?", since: "Started {d}",
   runsThere: "Files and commands run on that computer.", ph: "What should be done?", send: "Send", stop: "Stop", thinking: "thinking…", yes: "Yes", no: "No", always: "Always in this session", reason: "If you say no, you can write what you want instead",
   a_yes: "Approved", a_no: "Declined", a_always: "Always approved in this session", a_auto: "Approved, switched to fully automatic",
@@ -114,6 +116,15 @@ function ToolRow({ text, detail, running, c }: { text: string; detail?: string; 
   return <div className={"tool-row" + (running ? " running" : "")}><button type="button" disabled={!detail} aria-expanded={detail ? open : undefined} onClick={() => setOpen(!open)}>
     {running ? <span className="spinner" aria-hidden="true" /> : <span className="done-mark"><Tick /></span>}{verb ? <><span>{verb}</span>{rest && <code>{rest}</code>}</> : <code>{text}</code>}{diff && <span className="counts"><b className="inc">+{lines.filter(l => l.startsWith("+ ")).length}</b>{lines.some(l => l.startsWith("- ")) && <b className="dec">−{lines.filter(l => l.startsWith("- ")).length}</b>}</span>}{detail && <svg className="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>}</button>
     {open && detail && (diff ? <Diff text={detail} /> : <pre className="tool-detail">{detail}</pre>)}</div>;
+}
+
+/** Kalıcı hafıza: modelin oturumlar arasında taşıdığı notlar; üye görür ve düzenler. */
+function Memory({ c }: { c: typeof tr }) {
+  const [text, setText] = useState<string>(), [was, setWas] = useState(""), [max, setMax] = useState(6000), [note, setNote] = useState("");
+  useEffect(() => { void api<{ text: string; max: number }>("/code/memory").then(r => { setText(r.text); setWas(r.text); setMax(r.max); }, () => setText("")); }, []);
+  if (text === undefined) return null;
+  return <div className="memory"><h3>{c.mem_title}</h3><textarea value={text} rows={6} maxLength={max} placeholder={c.mem_empty} aria-label={c.mem_title} onChange={e => { setText(e.target.value); setNote(""); }} />
+    <div className="cap"><p className="small">{note || c.mem_note}</p><button type="button" className="btn" disabled={text === was} onClick={() => void api("/code/memory", "PUT", { text }).then(() => { setWas(text); setNote(c.mem_saved); }, () => setNote("!"))}>{c.mem_save}</button></div></div>;
 }
 
 /** Art arda gelen aynı türden dört ve daha çok araç satırı tek satırda toplanır ("Tarayıcı eval × 17"); tıklayınca açılır. */
@@ -294,6 +305,7 @@ export function Panel({ s, c, live, usage, items, context, onClose, onResume, on
         {share.team && <div className="cap"><span>{c.p_shareWrite}</span><button type="button" className="switch" role="switch" aria-checked={share.write} aria-label={c.p_shareWrite} onClick={() => putShare({ ...share, write: !share.write })}><i /></button></div>}
         <p className={"small" + (share.team && share.write ? " warn" : "")}>{c.p_shareNote}</p></>}</div>}
       {!off && !guest && <div><h3>{c.p_approvals}</h3><div className="mode-list" role="radiogroup" aria-label={c.p_approvals}>{(["ask", "edits", "plan", "auto"] as const).map(m => <button type="button" key={m} role="radio" aria-checked={m === mode} disabled={!modern(s.version) && (m === "edits" || m === "plan")} onClick={() => pick(m)}><strong>{c[("m_" + m) as "m_ask"]}</strong><small>{c[("d_" + m) as "d_ask"]}</small></button>)}</div><p className={"small" + (mode === "auto" ? " warn" : "")}>{mode === "auto" ? c.autoNote : mode === "ask" ? c.askNote : !modern(s.version) ? c.oldClient : ""}</p></div>}
+      {!guest && <Memory c={c} />}
       {!guest && <section><h3>{c.p_access}</h3><dl className="pairs tight"><Pair k={c.p_name} v={s.name} /><Pair k={c.p_user} v={s.user} /><Pair k={c.p_os} v={s.os} /><Pair k={c.p_ip} v={s.ip} />
         {(s.nets ?? []).map(net).map(n => <div key={n.name + n.ip} className="net"><dt title={c.p_local + " " + n.name}>{c.p_local} <small>{n.name}</small></dt><dd title={n.ip + "\n" + c.p_net + ": " + n.id}><span>{n.ip}</span><small>{c.p_net}: {n.id}</small></dd></div>)}
         <Pair k={c.p_version} v={s.version} /></dl></section>}

@@ -193,7 +193,7 @@ async def security(request: Request, call_next):
         query = f"?{request.url.query}" if request.url.query else ""
         return RedirectResponse(f"https://hurzeka.com{request.url.path}{query}", 301)
     # Masaüstü programı tarayıcı değildir: Origin göndermez ve çerez kullanmaz. Origin'li istekler burada da denetlenir.
-    program = (request.url.path in PROGRAM_PATHS or request.url.path.startswith("/api/code/agent/")) and "origin" not in request.headers
+    program = (request.url.path in PROGRAM_PATHS or request.url.path.startswith(("/api/code/agent/", "/api/code/tool/")) or request.url.path == "/api/code/summary") and "origin" not in request.headers
     # Mobil ve masaüstü uygulaması da tarayıcı değildir. Tarayıcı başka siteden bu başlığı ekleyemez, Origin'i de silemez.
     program = program or ("x-hurzeka-app" in request.headers and "origin" not in request.headers)
     if request.method not in ("GET", "HEAD") and not program and request.headers.get("origin") not in cfg.origins.split(","):
@@ -2087,6 +2087,8 @@ class CodeEnv(BaseModel):
     plan: bool = False
     mode: Literal["ask", "edits", "plan", "auto"] = "ask"
     notes: str = Field(default="", max_length=40_000)  # proje klasöründeki HURZEKA.md
+    extra: bool = False  # program arama, hafıza, arka plan komutu ve yardımcı araçlarını biliyor
+    sub: bool = False  # yardımcı araştırmacının adımı: yalnızca okuma araçları
 
 
 class CodeChat(BaseModel):
@@ -2140,6 +2142,118 @@ def code_messages(raw):
     return out
 
 
+class ToolQuery(BaseModel):
+    query: str = Field(default="", max_length=300)
+    url: str = Field(default="", max_length=2000)
+
+
+@app.post("/api/code/tool/search")
+async def code_tool_search(b: ToolQuery, u=Depends(code_user)):
+    """Code'un internette araması: sohbetteki arama servisini kullanır."""
+    if not b.query.strip():
+        raise fail(422, "invalid")
+    await limit(f"codesearch:{u['id']}", 120, "1 hour")
+    if not app.state.search or not await spend_search(1):
+        raise fail(503, "search_unavailable")
+    r = await app.state.llm.post(cfg.search_url + "/search", json={"q": b.query, "lang": "tr"}, timeout=25)
+    if r.status_code != 200:
+        raise fail(502, "search_unavailable")
+    return {"results": r.json()[:8]}
+
+
+@app.post("/api/code/tool/read")
+async def code_tool_read(b: ToolQuery, u=Depends(code_user)):
+    if not b.url.startswith(("http://", "https://")):
+        raise fail(422, "invalid")
+    await limit(f"coderead:{u['id']}", 240, "1 hour")
+    r = await app.state.llm.post(cfg.search_url + "/read", json={"url": b.url}, timeout=40)
+    if r.status_code != 200:
+        raise fail(502, "search_unavailable")
+    return r.json()
+
+
+MEMORY_MAX = 6000
+
+
+class MemoryEdit(BaseModel):
+    action: Literal["save", "delete"]
+    text: str = Field(min_length=1, max_length=600)
+
+
+async def memory_set(uid, text: str):
+    await app.state.db.execute("INSERT INTO code_memory(user_id,text) VALUES($1,$2) ON CONFLICT (user_id) DO UPDATE SET text=$2, updated_at=now()", uid, text)
+
+
+@app.post("/api/code/tool/memory")
+async def code_tool_memory(b: MemoryEdit, u=Depends(code_user)):
+    """Modelin memory aracı: bir not ekler ya da verilen metni içeren notları siler."""
+    await limit(f"codemem:{u['id']}", 60, "1 hour")
+    lines = [l for l in (await app.state.db.fetchval("SELECT text FROM code_memory WHERE user_id=$1", u["id"]) or "").split("\n") if l.strip()]
+    note = " ".join("".join(c for c in b.text if c.isprintable() or c == " ").split())
+    if b.action == "save":
+        if not any(note.lower() == l.lstrip("- ").lower() for l in lines):
+            lines.append("- " + note)
+        if len("\n".join(lines)) > MEMORY_MAX:
+            raise fail(413, "memory_full")
+        n = 1
+    else:
+        keep = [l for l in lines if note.lower() not in l.lower()]
+        n, lines = len(lines) - len(keep), keep
+    await memory_set(u["id"], "\n".join(lines))
+    return {"changed": n, "notes": len(lines)}
+
+
+class MemoryText(BaseModel):
+    text: str = Field(default="", max_length=MEMORY_MAX)
+
+
+@app.get("/api/code/memory")
+async def code_memory_get(u=Depends(current_user)):
+    return {"text": await app.state.db.fetchval("SELECT text FROM code_memory WHERE user_id=$1", u["id"]) or "", "max": MEMORY_MAX}
+
+
+@app.put("/api/code/memory")
+async def code_memory_put(b: MemoryText, u=Depends(current_user)):
+    await memory_set(u["id"], b.text.replace("\x00", "").strip())
+    return {}
+
+
+class CodeSummary(BaseModel):
+    messages: list[dict] = Field(min_length=1, max_length=400)
+
+
+@app.post("/api/code/summary")
+async def code_summary(b: CodeSummary, u=Depends(code_user)):
+    """Uzayan oturumun eski bölümünü özetler; program geçmişin o bölümünü bu özetle değiştirir."""
+    uid, db = u["id"], app.state.db
+    if not unlimited(u) and u["token_balance"] <= 0:
+        raise fail(402, "no_tokens")
+    await limit(f"codesum:{uid}", 30, "1 hour")
+    parts = []
+    for m in b.messages:
+        c = m.get("content") if isinstance(m.get("content"), str) else ""
+        if m.get("role") == "tool":
+            parts.append("tool output: " + c[:1500])
+        elif m.get("role") in ("user", "assistant"):
+            calls = "".join(f"\n[tool call {(x.get('function') or {}).get('name')}: {str((x.get('function') or {}).get('arguments'))[:600]}]" for x in (m.get("tool_calls") or [])[:20] if isinstance(x, dict))
+            parts.append(f"{m['role']}: {c[:6000]}{calls}")
+    text = "\n\n".join(parts)
+    if len(text) > 160_000:
+        text = text[:40_000] + "\n\n[…]\n\n" + text[-120_000:]
+    if not await guard.allowed(app.state.llm, text[-40_000:]):
+        raise fail(400, "blocked")
+    began = time.monotonic()
+    r = await app.state.llm.post("/chat/completions", timeout=300, json={"model": cfg.llm_model, "temperature": 0.2, "max_tokens": 2500, "chat_template_kwargs": {"enable_thinking": False},
+                                 "messages": [{"role": "system", "content": codeagent.SUMMARY_PROMPT}, {"role": "user", "content": text}]})
+    if r.status_code != 200:
+        raise fail(502, "llm_unavailable")
+    d = r.json()
+    used = [(d.get("usage") or {}).get(k) or 0 for k in ("prompt_tokens", "completion_tokens")]
+    await db.execute("INSERT INTO usage(user_id,prompt_tokens,completion_tokens,seconds,code) SELECT id,$2,$3,$4,true FROM users WHERE id=$1", uid, *used, time.monotonic() - began)
+    await db.execute("UPDATE users SET token_balance=greatest(token_balance-$2,0) WHERE id=$1 AND NOT is_admin AND plan IS NOT NULL", uid, sum(used))
+    return {"summary": (d["choices"][0]["message"].get("content") or "").strip(), "tokens": sum(used)}
+
+
 @app.post("/api/code/chat")
 async def code_chat(b: CodeChat, u=Depends(code_user)):
     """Bir model adımı: metin ve araç çağrıları akar. Araçları program kendi bilgisayarında çalıştırır."""
@@ -2153,7 +2267,13 @@ async def code_chat(b: CodeChat, u=Depends(code_user)):
     await limit(f"code:{uid}", 600, "1 hour")
     running[uid] = running.get(uid, 0) + 1
     clean = lambda v: "".join(c for c in v if c.isprintable())
-    system = SYSTEM + "\n\n" + codeagent.PROMPT.format(os=clean(b.env.os) or "?", shell=clean(b.env.shell) or "?", cwd=clean(b.env.cwd) or "?", today=(datetime.now(timezone.utc) + timedelta(hours=3)).strftime("%Y-%m-%d")) + (codeagent.PLAN_NOTE if b.env.plan else "") + (codeagent.PLAN_MODE if b.env.mode == "plan" else "") + (codeagent.NOTES.format(notes=b.env.notes.replace("\x00", "")) if b.env.notes.strip() else codeagent.NO_NOTES) + (codeagent.MCP if extra else "")
+    today = (datetime.now(timezone.utc) + timedelta(hours=3)).strftime("%Y-%m-%d")
+    memory = (await db.fetchval("SELECT text FROM code_memory WHERE user_id=$1", uid) or "") if b.env.extra and not b.env.sub else ""
+    system = SYSTEM + "\n\n" + codeagent.PROMPT.format(os=clean(b.env.os) or "?", shell=clean(b.env.shell) or "?", cwd=clean(b.env.cwd) or "?", today=today) + (codeagent.PLAN_NOTE if b.env.plan else "") + (codeagent.PLAN_MODE if b.env.mode == "plan" else "") + (codeagent.NOTES.format(notes=b.env.notes.replace("\x00", "")) if b.env.notes.strip() else codeagent.NO_NOTES) + (codeagent.MCP if extra else "")
+    if b.env.extra and not b.env.sub:
+        system += codeagent.EXTRA_NOTE.format(memory=memory or "(henüz not yok)")
+    if b.env.sub:
+        system = SYSTEM + "\n\n" + codeagent.SUB_PROMPT.format(os=clean(b.env.os) or "?", cwd=clean(b.env.cwd) or "?", today=today)
     # Denetim: son kullanıcı isteği ve ondan sonra gelen araç çıktıları.
     last_user = max(i for i, m in enumerate(msgs) if m["role"] == "user") if any(m["role"] == "user" for m in msgs) else 0
     asked = "\n\n".join(f'{m["role"]}: {m["content"][:6000]}' for m in msgs[last_user:])[-40_000:]
@@ -2165,7 +2285,8 @@ async def code_chat(b: CodeChat, u=Depends(code_user)):
         if not await guard.allowed(llm, asked):
             st["blocked"] = True
             return
-        body = {"model": cfg.llm_model, "messages": [{"role": "system", "content": system}, *msgs], "tools": codeagent.TOOLS + ([codeagent.PLAN] if b.env.plan else []) + ([codeagent.BROWSER] if b.env.browser else []) + ([codeagent.SSH] if b.env.ssh else []) + extra, "stream": True,
+        tools = codeagent.READ_ONLY if b.env.sub else (codeagent.with_background(codeagent.TOOLS) + codeagent.EXTRA if b.env.extra else codeagent.TOOLS) + ([codeagent.PLAN] if b.env.plan else []) + ([codeagent.BROWSER] if b.env.browser else []) + ([codeagent.SSH] if b.env.ssh else []) + extra
+        body = {"model": cfg.llm_model, "messages": [{"role": "system", "content": system}, *msgs], "tools": tools, "stream": True,
                 **({"max_tokens": cfg.max_tokens} if cfg.max_tokens else {}), "temperature": 0.4, "top_p": 0.9, "stream_options": {"include_usage": True, "continuous_usage_stats": True},
                 "chat_template_kwargs": {"enable_thinking": b.think}}
         async with llm.stream("POST", "/chat/completions", json=body) as r:

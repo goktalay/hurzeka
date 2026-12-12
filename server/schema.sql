@@ -343,3 +343,10 @@ ALTER TABLE conversations ADD COLUMN IF NOT EXISTS unread boolean NOT NULL DEFAU
 ALTER TABLE conversations ADD COLUMN IF NOT EXISTS archived boolean NOT NULL DEFAULT false;
 ALTER TABLE code_sessions ADD COLUMN IF NOT EXISTS unread boolean NOT NULL DEFAULT false;
 ALTER TABLE code_sessions ADD COLUMN IF NOT EXISTS archived boolean NOT NULL DEFAULT false;
+
+-- Hürzeka Code'un üyeye özel kalıcı hafızası: oturumlar ve bilgisayarlar arasında taşınan kısa notlar
+CREATE TABLE IF NOT EXISTS code_memory (
+  user_id    uuid PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  text       text NOT NULL DEFAULT '',
+  updated_at timestamptz NOT NULL DEFAULT now()
+);

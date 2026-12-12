@@ -40,6 +40,12 @@ type args struct {
 	Password   string `json:"password"`
 	Intro      string `json:"intro"`
 	Steps      []step `json:"steps"`
+	Query      string `json:"query"`
+	Text       string `json:"text"`
+	ID         string `json:"id"`
+	Kill       bool   `json:"kill"`
+	Task       string `json:"task"`
+	Background bool   `json:"background"`
 }
 
 // Görev listesinin bir adımı. state: todo, doing, done.
@@ -157,6 +163,16 @@ func (s *session) runTool(ctx context.Context, c call) string {
 		out, err = s.runCommand(ctx, a)
 	case "ssh":
 		out, err = s.ssh(ctx, a)
+	case "web_search":
+		out, err = s.webSearch(ctx, a)
+	case "web_fetch":
+		out, err = s.webFetch(ctx, a)
+	case "memory":
+		out, err = s.memory(ctx, a)
+	case "command_output":
+		out, err = s.commandOutput(a)
+	case "delegate":
+		out, err = s.delegate(ctx, a)
 	case "browser":
 		// Bir istekte tarayıcı sınırlı sayıda kullanılır: model sayfayı durmadan denemeye dalmasın.
 		if s.browses++; s.browses > maxBrowses && a.Action != "close" {
@@ -535,6 +551,9 @@ func (s *session) runCommand(ctx context.Context, a args) (string, error) {
 	// Komutlarda "hep evet" yoktur: her komut ayrı onaylanır.
 	if ok, reason := s.approve("run", msg("askRun"), true, "run_command", "$ "+a.Command); !ok {
 		return declined(reason), nil
+	}
+	if a.Background {
+		return s.runBackground(a)
 	}
 	seconds := a.Timeout
 	if seconds <= 0 {

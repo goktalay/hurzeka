@@ -17,7 +17,7 @@ import (
 	"time"
 )
 
-var version = "0.12.1"
+var version = "0.13.0"
 
 type config struct {
 	Server string `json:"server"`
@@ -186,7 +186,7 @@ parsed:
 	if r, err := filepath.EvalSymlinks(root); err == nil {
 		root = r
 	}
-	s := &session{cfg: c, root: root, in: bufio.NewReader(os.Stdin), always: map[string]bool{}}
+	s := &session{cfg: c, root: root, in: bufio.NewReader(os.Stdin), always: map[string]bool{}, jobWake: make(chan struct{}, 1)}
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, os.Interrupt)
 	go func() {
