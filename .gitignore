@@ -7,3 +7,4 @@ __pycache__/
 *.log
 uploads/
 models/
+server/backups/
