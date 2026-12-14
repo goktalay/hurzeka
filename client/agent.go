@@ -214,8 +214,11 @@ func (s *session) readInput() {
 }
 
 // Bir istekte adım sınırı yoktur: iş bitene, kullanıcı durdurana ya da token bitene kadar sürer.
-// Yalnızca aynı araç çağrısı art arda bu kadar yinelenirse döngü sayılıp durdurulur.
+// Aynı araç çağrısı ya da aynı sonuç art arda yinelenirse döngü sayılır: önce model uyarılır, düzelmezse durur.
 const maxRepeats = 8
+const stuckNudge = 3 // aynı sonucun kaçıncı tekrarında modele "takıldın" uyarısı enjekte edilir
+const stuckStop = 6  // kaçıncı tekrarında iş durdurulup kullanıcıya bırakılır
+const loopNudge = "[Otomatik denetim] Son adımlar aynı sonucu verdi; görünüşe göre takıldın. Aynı komutu ya da aynı yaklaşımı tekrar deneme. Kök nedeni tek cümleyle yaz; tekrar denemek bunu çözmeyecekse dur ve kullanıcıya nerede takıldığını, hangi hatanın döndüğünü söyle. Varyasyonlarını denemeye devam etme."
 
 // Yazışma bağlam penceresinin bu oranını geçince eski bölüm özetlenir.
 const fullAt = 0.6
@@ -421,6 +424,7 @@ func (s *session) turn(text string, images []string) {
 		limit = 16
 	}
 	lastSig, repeats, mended := "", 0, false
+	outcomes, nudged := map[string]int{}, map[string]bool{}
 	for step := 0; limit == 0 || step < limit; step++ {
 		if n := s.takeJobNotes(); n != "" { // bu sırada biten arka plan komutları
 			last := s.msgs[len(s.msgs)-1]
@@ -485,6 +489,7 @@ func (s *session) turn(text string, images []string) {
 		if len(calls) == 0 {
 			return
 		}
+		stepOut := ""
 		for i, c := range calls {
 			if ctx.Err() != nil {
 				for _, rest := range calls[i:] {
@@ -494,7 +499,9 @@ func (s *session) turn(text string, images []string) {
 				s.emit("notice", "text", msg("stopped"))
 				return
 			}
-			s.msgs = append(s.msgs, map[string]any{"role": "tool", "tool_call_id": c.ID, "content": s.runTool(ctx, c)})
+			out := s.runTool(ctx, c)
+			s.msgs = append(s.msgs, map[string]any{"role": "tool", "tool_call_id": c.ID, "content": out})
+			stepOut += c.Name + "\n" + out + "\n"
 		}
 		if ctx.Err() != nil {
 			fmt.Println(yellow(msg("stopped")))
@@ -513,6 +520,20 @@ func (s *session) turn(text string, images []string) {
 			}
 		} else {
 			lastSig, repeats = sig, 0
+		}
+		// Sonuç tekrarı: aynı adım farklı komutlarla da olsa aynı sonucu veriyorsa ilerleme yok demektir.
+		// Sayılar ve boşluklar yok sayılır, böylece yalnızca zaman damgası/pid değişen çıktılar da eşleşir.
+		if osig := loopSig(stepOut); osig != "" {
+			outcomes[osig]++
+			switch n := outcomes[osig]; {
+			case n == stuckNudge && !nudged[osig]:
+				nudged[osig] = true // modele bir kez "takıldın" de; çoğu zaman döngüyü bu kırar
+				s.msgs = append(s.msgs, map[string]any{"role": "user", "content": loopNudge})
+			case n >= stuckStop:
+				fmt.Println(yellow(msg("stuck")))
+				s.emit("notice", "text", msg("stuck"))
+				return
+			}
 		}
 	}
 	fmt.Println(yellow(msg("steps")))
@@ -621,6 +642,32 @@ func (s *session) expand(text string) string {
 	out := strings.TrimSpace(strings.ToValidUTF8(string(b), ""))
 	if rest = strings.TrimSpace(rest); rest != "" {
 		out += "\n\n" + rest
+	}
+	return out
+}
+
+// Bir adımın sonucunu karşılaştırılabilir bir imzaya indirger: küçük harf, sayılar atılır,
+// boşluklar tek boşluğa iner, baş taraftan 300 karakter. Zaman damgası ve pid gibi değişen kısımlar elenir.
+func loopSig(s string) string {
+	var b strings.Builder
+	sp := false
+	for _, r := range strings.ToLower(s) {
+		switch {
+		case r >= '0' && r <= '9':
+			// sayıları at
+		case r == ' ' || r == '\t' || r == '\n' || r == '\r':
+			if !sp {
+				b.WriteByte(' ')
+				sp = true
+			}
+		default:
+			b.WriteRune(r)
+			sp = false
+		}
+	}
+	out := strings.TrimSpace(b.String())
+	if len(out) > 300 {
+		out = out[:300]
 	}
 	return out
 }
