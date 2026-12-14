@@ -66,6 +66,7 @@ type session struct {
 	dirty    atomic.Bool     // durum değişti, henüz bildirilmedi
 	mcp      *mcpHub         // bağlı MCP sunucuları ve araçları
 	web      *browser        // tarayıcı aracının açtığı pencere
+	term     *term           // sitedeki yan panelin terminali
 	once     sync.Once
 }
 
@@ -73,6 +74,7 @@ type session struct {
 func (s *session) quit() {
 	s.once.Do(func() {
 		s.closeBrowser()
+		s.stopTerm()
 		if s.done != nil {
 			close(s.done)
 		}
@@ -206,7 +208,7 @@ func (s *session) readInput() {
 	}
 }
 
-const maxSteps = 60
+const maxSteps = 200
 
 // Geçmiş bütçesi, karakter; modelin okuyabildiğinin altında kalır. HURZEKA_BUDGET ile denemelerde küçültülebilir.
 var historyBudget = func() int {
@@ -602,7 +604,8 @@ func (s *session) compact(ctx context.Context) {
 		return n
 	}
 	total, cut := size(), false
-	if total > historyBudget && s.summarize(ctx) {
+	// Mesaj sayısı da sınırlı: kısaltma sayıyı azaltmaz, uzun oturumda özet şart.
+	if (total > historyBudget || len(s.msgs) > 300) && s.summarize(ctx) {
 		total = size()
 	}
 	for i := 0; i < len(s.msgs)-6 && total > historyBudget; i++ {
@@ -677,8 +680,12 @@ func (s *session) step(ctx context.Context, sub []map[string]any) (string, []cal
 		}
 		_ = json.Unmarshal(raw, &e)
 		code, _ := e.Detail.(string)
-		fmt.Println(red(msg("e_" + code)))
-		s.emit("notice", "text", msg("e_"+code))
+		text := msg("e_" + code)
+		if code == "" { // tanınmayan yanıt: durum kodu görünsün
+			text += fmt.Sprintf(" (HTTP %d)", r.StatusCode)
+		}
+		fmt.Println(red(text))
+		s.emit("notice", "text", text)
 		return "", nil, "error"
 	}
 	var content strings.Builder

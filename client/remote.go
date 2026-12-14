@@ -264,6 +264,8 @@ func (r *remote) poll() {
 				case r.msgs <- it:
 				default:
 				}
+			case "rpc": // yan panelin isteği: modelin işinden bağımsız yanıtlanır
+				go r.rpc(it)
 			case "stop":
 				r.s.interrupt()
 			case "mode":

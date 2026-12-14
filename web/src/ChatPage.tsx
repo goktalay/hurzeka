@@ -1,6 +1,7 @@
 import { memo, useEffect, useRef, useState, type DragEvent, type FormEvent, useMemo } from "react";
 import RowMenu, { type MenuAt, type Place } from "./RowMenu";
 import Resizer, { panelWidths } from "./Resizer";
+import { toolOfKey } from "./Tools";
 import Markdown from "react-markdown";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import rehypeHighlight from "rehype-highlight";
@@ -182,6 +183,8 @@ export default function ChatPage() {
     clearTimeout(timer.current); if (now) void flush(); else timer.current = window.setTimeout(flush, 800);
   }
   const showPanel = (on: boolean, to?: Tab) => { if (to) setTab(to); setPanel(on); keep("hz-panel", on ? "1" : "0"); if (on) setSide(false); };
+  // Code oturumunda yan panel araçlarının kısayolları (Ctrl+Shift+D/B/F, Ctrl+", Ctrl+Ş).
+  useEffect(() => { if (!sid) return; const on = (e: KeyboardEvent) => { const k = toolOfKey(e); if (!k) return; e.preventDefault(); keep("hz-code-tab", k); setPanel(true); keep("hz-panel", "1"); window.dispatchEvent(new CustomEvent("hz-code-tab", { detail: k })); }; window.addEventListener("keydown", on); return () => window.removeEventListener("keydown", on); }, [sid]);
   function jump(i: number) {
     stick.current = false; if (innerWidth < 1100) showPanel(false);
     const a = list.current?.querySelectorAll("article")[i]; a?.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });

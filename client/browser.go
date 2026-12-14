@@ -78,6 +78,21 @@ func browserPath() string {
 	return ""
 }
 
+// Profil klasörünü çalışan bir tarayıcı kullanıyor mu: Linux ve macOS'ta kilit bağlantısı durur, Windows'ta kilit dosyası açılamaz.
+func profileBusy(dir string) bool {
+	if _, err := os.Lstat(filepath.Join(dir, "SingletonLock")); err == nil {
+		return true
+	}
+	if runtime.GOOS == "windows" {
+		f, err := os.OpenFile(filepath.Join(dir, "lockfile"), os.O_RDWR, 0)
+		if err == nil {
+			f.Close()
+		}
+		return err != nil && !os.IsNotExist(err)
+	}
+	return false
+}
+
 func (s *session) browserStart(ctx context.Context) (*browser, error) {
 	if b := s.web; b != nil {
 		select {
@@ -94,7 +109,11 @@ func (s *session) browserStart(ctx context.Context) (*browser, error) {
 	if err != nil {
 		cache = os.TempDir()
 	}
+	// Aynı bilgisayarda başka bir oturumun tarayıcısı açıksa profil kilitlidir: yedek profil kullanılır.
 	dir := filepath.Join(cache, "hurzeka", "browser")
+	for i := 2; i <= 6 && profileBusy(dir); i++ {
+		dir = filepath.Join(cache, "hurzeka", "browser-"+strconv.Itoa(i))
+	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}

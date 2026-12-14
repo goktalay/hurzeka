@@ -2099,7 +2099,7 @@ class CodeEnv(BaseModel):
 
 
 class CodeChat(BaseModel):
-    messages: list[dict] = Field(min_length=1, max_length=400)
+    messages: list[dict] = Field(min_length=1, max_length=4000)  # asıl sınır toplam boyut: code_messages 600 bin karakterde keser
     env: CodeEnv = CodeEnv()
     think: bool = True
     tools: list[dict] = Field(default=[], max_length=40)  # üyenin bağladığı MCP sunucularının araçları
@@ -2920,6 +2920,51 @@ async def remote_send(sid: str, b: RemoteSend, u=Depends(current_user)):
         s["inbox"].put_nowait(b.model_dump())
     except asyncio.QueueFull:
         raise fail(429, "rate_limited")
+    return {}
+
+
+class RemoteRpc(BaseModel):
+    """Yan panelin isteği: dosyalar, git değişiklikleri, terminal, arka plan komutları, tarayıcı görüntüsü."""
+    method: Literal["ls", "read", "changes", "diff", "term", "jobs", "shot"]
+    args: dict = {}
+
+
+@app.post("/api/code/remote/{sid}/rpc")
+async def remote_rpc(sid: str, b: RemoteRpc, u=Depends(current_user)):
+    """İsteği programa iletir ve yanıtını bekler. Yalnızca oturumun sahibi: terminal ve dosyalar ekip üyelerine açılmaz."""
+    remote_user(u)
+    row, role = await remote_access(sid, u)
+    if role != "owner":
+        raise fail(403, "forbidden")
+    s = remote_of(sid, row["user_id"])
+    raw = json.dumps(b.args, ensure_ascii=False)
+    waiting = s.setdefault("rpc", {})
+    if len(raw) > 20_000 or len(waiting) >= 8:
+        raise fail(429, "rate_limited")
+    rid = secrets.token_urlsafe(8)
+    fut = waiting[rid] = asyncio.get_running_loop().create_future()
+    try:
+        s["inbox"].put_nowait({"type": "rpc", "ask": rid, "text": b.method, "value": raw, "images": []})
+        return {"data": await asyncio.wait_for(fut, 35)}
+    except asyncio.QueueFull:
+        raise fail(429, "rate_limited")
+    except asyncio.TimeoutError:
+        raise fail(504, "timeout")
+    finally:
+        waiting.pop(rid, None)
+
+
+class RpcReply(BaseModel):
+    id: str = Field(max_length=40)
+    data: dict
+
+
+@app.post("/api/code/agent/{sid}/reply")
+async def agent_reply(sid: str, b: RpcReply, u=Depends(code_user)):
+    s = await agent_session(sid, u)
+    fut = s.get("rpc", {}).get(b.id)
+    if fut and not fut.done():
+        fut.set_result(b.data)
     return {}
 
 
