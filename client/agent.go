@@ -216,9 +216,13 @@ func (s *session) readInput() {
 // Bir istekte adım sınırı yoktur: iş bitene, kullanıcı durdurana ya da token bitene kadar sürer.
 // Aynı araç çağrısı ya da aynı sonuç art arda yinelenirse döngü sayılır: önce model uyarılır, düzelmezse durur.
 const maxRepeats = 8
-const stuckNudge = 3 // aynı sonucun kaçıncı tekrarında modele "takıldın" uyarısı enjekte edilir
-const stuckStop = 6  // kaçıncı tekrarında iş durdurulup kullanıcıya bırakılır
-const loopNudge = "[Otomatik denetim] Son adımlar aynı sonucu verdi; görünüşe göre takıldın. Aynı komutu ya da aynı yaklaşımı tekrar deneme. Kök nedeni tek cümleyle yaz; tekrar denemek bunu çözmeyecekse dur ve kullanıcıya nerede takıldığını, hangi hatanın döndüğünü söyle. Varyasyonlarını denemeye devam etme."
+const stuckNudge = 3  // aynı sonucun kaçıncı tekrarında "takıldın, farklı dene" dürtüsü enjekte edilir
+const stuckStop = 6   // aynı sonuç bu kadar yinelenirse (dürtüye rağmen) iş durur
+const maxClusters = 3 // kaç ayrı çıkmaza (farklı yol deneyip yine takılma) girildikten sonra özete geçilir
+// Çıkmaza girince modele enjekte edilen düşünce kalıpları; durmak yerine önce farklı yollar denettirir.
+const loopThink1 = "[Otomatik denetim] Son adımlar aynı sonucu verdi; bir çıkmazdasın. Aynı komutu/yaklaşımı yineleme. Bir an dur ve düşün: (1) hatayı ya da sonucu tekrar oku, hangi varsayımın yanlış olabilir? (2) Bu işi yapmanın denemediğin 2-3 FARKLI yolu ne olabilir? (3) En umut veren farklı yolu şimdi dene. Zaten başarısız olanı tekrarlama."
+const loopThink2 = "[Otomatik denetim] Birden çok yol denedin ama hepsi aynı duvara çarpıyor. Şimdi varsayımı kökten sorgula: bu hedefe bu araçlarla ulaşmak gerçekten mümkün mü? Tümüyle farklı bir strateji varsa (başka bir kaynak, başka bir arayüz, sorunu yeniden çerçeveleme) onu dene. Yoksa 'bu yolla mümkün görünmüyor' de ve nedenini somut kanıtla açıkla."
+const loopWrap = "[Otomatik denetim] Birkaç farklı yaklaşım denedin ve hepsi aynı yere tıkandı. Artık denemeyi bırak ve kullanıcıya net bir özet yaz: neyi denedin, her biri neden başarısız oldu, hedef bu yolla ulaşılabilir mi, kullanıcının vermesi gereken karar ya da seçenekler neler. Kullanıcı yanıtlayana kadar yeni komut çalıştırma."
 
 // Yazışma bağlam penceresinin bu oranını geçince eski bölüm özetlenir.
 const fullAt = 0.6
@@ -425,6 +429,7 @@ func (s *session) turn(text string, images []string) {
 	}
 	lastSig, repeats, mended := "", 0, false
 	outcomes, nudged := map[string]int{}, map[string]bool{}
+	clusters, wrapped := 0, false
 	for step := 0; limit == 0 || step < limit; step++ {
 		if n := s.takeJobNotes(); n != "" { // bu sırada biten arka plan komutları
 			last := s.msgs[len(s.msgs)-1]
@@ -525,14 +530,29 @@ func (s *session) turn(text string, images []string) {
 		// Sayılar ve boşluklar yok sayılır, böylece yalnızca zaman damgası/pid değişen çıktılar da eşleşir.
 		if osig := loopSig(stepOut); osig != "" {
 			outcomes[osig]++
-			switch n := outcomes[osig]; {
-			case n == stuckNudge && !nudged[osig]:
-				nudged[osig] = true // modele bir kez "takıldın" de; çoğu zaman döngüyü bu kırar
-				s.msgs = append(s.msgs, map[string]any{"role": "user", "content": loopNudge})
+			n := outcomes[osig]
+			switch {
 			case n >= stuckStop:
+				// Aynı sonucu dürtüye rağmen ısrarla yineliyor: artık dinlemiyor, durdur.
 				fmt.Println(yellow(msg("stuck")))
 				s.emit("notice", "text", msg("stuck"))
 				return
+			case n == stuckNudge && !nudged[osig]:
+				// Yeni bir çıkmaz. Durmak yerine önce düşünmesini ve farklı yol denemesini iste; kademeli.
+				nudged[osig] = true
+				clusters++
+				note := loopThink1
+				if wrapped {
+					// Son özeti de verdikten sonra yine tıkandı: artık durdur.
+					fmt.Println(yellow(msg("stuck")))
+					s.emit("notice", "text", msg("stuck"))
+					return
+				} else if clusters >= maxClusters {
+					note, wrapped = loopWrap, true // yeterince farklı yol denendi: özetle ve kullanıcıya bırak
+				} else if clusters >= 2 {
+					note = loopThink2
+				}
+				s.msgs = append(s.msgs, map[string]any{"role": "user", "content": note})
 			}
 		}
 	}
