@@ -383,10 +383,10 @@ func (s *session) summarize(ctx context.Context) bool {
 			break
 		}
 	}
-	// Sunucu en çok 400 mesaj alır; fazlası baştan atılır.
+	// Sunucu en çok 4000 mesaj alır; fazlası baştan atılır.
 	old := s.msgs[:k]
-	if len(old) > 400 {
-		old = old[len(old)-400:]
+	if len(old) > 4000 {
+		old = old[len(old)-4000:]
 	}
 	var out struct {
 		Summary string `json:"summary"`

@@ -2165,8 +2165,9 @@ def code_messages(raw):
                 calls.append({"id": str(c.get("id", ""))[:80], "type": "function", "function": {"name": f["name"], "arguments": f["arguments"]}})
             one["tool_calls"] = calls
         out.append(one)
-    if out[-1]["role"] not in ("user", "tool") or size > 600_000:
-        raise fail(413 if size > 600_000 else 400, "context_full" if size > 600_000 else "invalid")
+    cap = cfg.context_tokens * 4  # karakter; asıl sınır modelin bağlam penceresidir, bu yalnızca saçma büyük istekleri keser
+    if out[-1]["role"] not in ("user", "tool") or size > cap:
+        raise fail(413 if size > cap else 400, "context_full" if size > cap else "invalid")
     return out
 
 
@@ -2312,7 +2313,7 @@ async def code_memory_put(b: MemoryText, u=Depends(current_user)):
 
 
 class CodeSummary(BaseModel):
-    messages: list[dict] = Field(min_length=1, max_length=400)
+    messages: list[dict] = Field(min_length=1, max_length=4000)
 
 
 @app.post("/api/code/summary")
@@ -2331,12 +2332,13 @@ async def code_summary(b: CodeSummary, u=Depends(code_user)):
             calls = "".join(f"\n[tool call {(x.get('function') or {}).get('name')}: {str((x.get('function') or {}).get('arguments'))[:600]}]" for x in (m.get("tool_calls") or [])[:20] if isinstance(x, dict))
             parts.append(f"{m['role']}: {c[:6000]}{calls}")
     text = "\n\n".join(parts)
-    if len(text) > 160_000:
-        text = text[:40_000] + "\n\n[…]\n\n" + text[-120_000:]
+    room = max(160_000, cfg.context_tokens * 2)  # karakter; özetlenecek bölüm pencereye sığmalı
+    if len(text) > room:
+        text = text[:room // 4] + "\n\n[…]\n\n" + text[-room * 3 // 4:]
     if not await guard.allowed(app.state.llm, text[-40_000:]):
         raise fail(400, "blocked")
     began = time.monotonic()
-    r = await app.state.llm.post("/chat/completions", timeout=300, json={"model": cfg.llm_model, "temperature": 0.2, "max_tokens": 2500, "chat_template_kwargs": {"enable_thinking": False},
+    r = await app.state.llm.post("/chat/completions", timeout=300, json={"model": cfg.llm_model, "temperature": 0.2, "max_tokens": 4000, "chat_template_kwargs": {"enable_thinking": False},
                                  "messages": [{"role": "system", "content": codeagent.SUMMARY_PROMPT}, {"role": "user", "content": text}]})
     if r.status_code != 200:
         raise fail(502, "llm_unavailable")
@@ -2470,7 +2472,7 @@ async def code_chat(b: CodeChat, u=Depends(code_user)):
         if st["blocked"]:
             yield sse({"type": "blocked"})
         if used:
-            yield sse({"type": "usage", "tokens_in": used[0], "tokens_out": used[1], "balance": left})
+            yield sse({"type": "usage", "tokens_in": used[0], "tokens_out": used[1], "balance": left, "context": cfg.context_tokens})
         yield sse({"type": "done"})
     # no-transform: aradaki vekil akışı sıkıştırıp biriktirmesin.
     return StreamingResponse(stream(), media_type="text/event-stream", headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"})
@@ -2966,6 +2968,153 @@ async def agent_reply(sid: str, b: RpcReply, u=Depends(code_user)):
     if fut and not fut.done():
         fut.set_result(b.data)
     return {}
+
+
+def status_script(events: list[dict]) -> str:
+    """Olay akışından okunur bir yazışma: metin parçaları birleşir, araç çıktıları kısalır, görev listesinin son hâli sona eklenir."""
+    out, plan = [], None
+    for e in events:
+        t, text = e.get("type"), str(e.get("text") or "")
+        if t == "delta":
+            if out and out[-1][0] == "assistant":
+                out[-1][1] += text
+            else:
+                out.append(["assistant", text])
+        elif t == "user":
+            out.append(["user", text[:6000]])
+        elif t == "tool":
+            out.append(["tool", text[:300]])
+        elif t == "result":
+            out.append(["output", text if len(text) <= 800 else text[:400] + " […] " + text[-300:]])
+        elif t == "ask":
+            out.append(["asks the user", (str(e.get("title") or "") + " " + text)[:600]])
+        elif t == "answered":
+            out.append(["user answered", str(e.get("value") or "")[:300]])
+        elif t == "notice" and not re.fullmatch(r"[\d.,\s]+token.*", text):
+            out.append(["notice", text[:300]])
+        elif t == "plan":
+            plan = text
+    text = "\n\n".join(f"{k}: {v[:8000]}" for k, v in out if v.strip())
+    if len(text) > 150_000:
+        text = text[:20_000] + "\n\n[…]\n\n" + text[-130_000:]
+    if plan:
+        try:
+            text += "\n\ntask list (latest):\n" + "\n".join(f"- [{x.get('state')}] {str(x.get('text'))[:200]}" for x in json.loads(plan).get("steps", [])[:40] if isinstance(x, dict))
+        except (ValueError, AttributeError):
+            pass
+    return text
+
+
+async def status_view(sid: str, row) -> dict:
+    return {"text": row["status"], "at": row["status_at"].isoformat() if row["status_at"] else None, "n": row["status_n"],
+            "latest": await app.state.db.fetchval("SELECT coalesce(max(n),0) FROM code_events WHERE session_id=$1", sid)}
+
+
+@app.get("/api/code/remote/{sid}/status")
+async def remote_status(sid: str, u=Depends(current_user)):
+    """Oturumun kayıtlı durum raporu; latest n'den büyükse rapordan sonra yeni adımlar olmuştur."""
+    remote_user(u)
+    row, _ = await remote_access(sid, u)
+    return await status_view(sid, row)
+
+
+@app.post("/api/code/remote/{sid}/status")
+async def remote_status_make(sid: str, u=Depends(current_user)):
+    """Yazışmadan durum raporu çıkarır: proje, şu anki aşama, bitenler, kalanlar, sıradaki adımlar. Program kapalıyken de çalışır."""
+    remote_user(u)
+    row, _ = await remote_access(sid, u)
+    uid, db = u["id"], app.state.db
+    if not unlimited(u) and u["token_balance"] <= 0:
+        raise fail(402, "no_tokens")
+    await limit(f"codestatus:{uid}", 30, "1 hour")
+    rows = await db.fetch("SELECT event FROM (SELECT n,event FROM code_events WHERE session_id=$1 ORDER BY n DESC LIMIT 3000) x ORDER BY n", sid)
+    events = [json.loads(r["event"]) for r in rows]
+    text = status_script(events)
+    if not text.strip():
+        raise fail(409, "empty")
+    if not await guard.allowed(app.state.llm, text[-40_000:]):
+        raise fail(400, "blocked")
+    if row["status"]:
+        text = "[Önceki durum raporu]\n" + row["status"][:6000] + "\n\n[Yazışma]\n" + text
+    began = time.monotonic()
+    r = await app.state.llm.post("/chat/completions", timeout=300, json={"model": cfg.llm_model, "temperature": 0.2, "max_tokens": 1500, "chat_template_kwargs": {"enable_thinking": False},
+                                 "messages": [{"role": "system", "content": codeagent.STATUS_PROMPT}, {"role": "user", "content": text}]})
+    if r.status_code != 200:
+        log.error("code status %s: %s", r.status_code, r.text[:300])
+        raise fail(502, "llm_unavailable")
+    d = r.json()
+    used = [(d.get("usage") or {}).get(k) or 0 for k in ("prompt_tokens", "completion_tokens")]
+    await db.execute("INSERT INTO usage(user_id,prompt_tokens,completion_tokens,seconds,code) SELECT id,$2,$3,$4,true FROM users WHERE id=$1", uid, *used, time.monotonic() - began)
+    await db.execute("UPDATE users SET token_balance=greatest(token_balance-$2,0) WHERE id=$1 AND NOT is_admin AND plan IS NOT NULL", uid, sum(used))
+    report = (d["choices"][0]["message"].get("content") or "").strip()
+    if not report:
+        raise fail(502, "llm_unavailable")
+    row = await db.fetchrow("UPDATE code_sessions SET status=$2,status_at=now(),status_n=$3 WHERE id=$1 RETURNING *", sid, report, events[-1]["n"])
+    return await status_view(sid, row)
+
+
+def as_download(name: str, text: str) -> Response:
+    """Markdown dosyası olarak indirilir; dosya adı başlıktan gelir, başlıkta yalnızca ASCII kalır."""
+    safe = re.sub(r"[^A-Za-z0-9._-]+", "-", name.translate(str.maketrans("çğıöşüÇĞİÖŞÜ", "cgiosuCGIOSU"))).strip("-")[:60] or "hurzeka"
+    return Response(text, media_type="text/markdown; charset=utf-8", headers={"Content-Disposition": f'attachment; filename="{safe}.md"'})
+
+
+@app.get("/api/conversations/{cid}/export")
+async def conversation_export(cid: UUID, u=Depends(current_user)):
+    """Sohbetin tamamı, okunur bir Markdown dosyası olarak."""
+    db = app.state.db
+    c = await db.fetchrow("SELECT title,updated_at FROM conversations WHERE id=$1 AND user_id=$2", cid, u["id"])
+    if not c:
+        raise fail(404, "not_found")
+    await limit(f"convexport:{u['id']}", 60, "1 hour")
+    rows = await db.fetch("SELECT role,content,created_at FROM messages WHERE conversation_id=$1 AND NOT blocked ORDER BY id", cid)
+    parts = [f"# {c['title'] or 'Sohbet'}", f"Hürzeka sohbeti · {c['updated_at']:%Y-%m-%d} · {len(rows)} mesaj"]
+    parts += [f"## {'Kullanıcı' if r['role'] == 'user' else 'Hürzeka'} · {r['created_at']:%Y-%m-%d %H:%M}\n\n{r['content']}" for r in rows]
+    return as_download(c["title"] or "sohbet", "\n\n".join(parts) + "\n")
+
+
+@app.get("/api/code/remote/{sid}/export")
+async def remote_export(sid: str, u=Depends(current_user)):
+    """Code oturumunun yazışması Markdown dosyası olarak: istekler, yanıtlar, araç adımları ve kısaltılmış çıktıları; varsa durum raporu en başta."""
+    remote_user(u)
+    row, _ = await remote_access(sid, u)
+    await limit(f"convexport:{u['id']}", 60, "1 hour")
+    rows = await app.state.db.fetch("SELECT event FROM (SELECT n,event FROM code_events WHERE session_id=$1 ORDER BY n DESC LIMIT 3000) x ORDER BY n", sid)
+    out, plan, said = [], None, False
+    fence = lambda v: "```\n" + v.replace("```", "ʼʼʼ") + "\n```"
+    for e in (json.loads(r["event"]) for r in rows):
+        t, text = e.get("type"), str(e.get("text") or "")
+        if t == "delta":
+            if said:
+                out[-1] += text
+            else:
+                out.append("## Hürzeka\n\n" + text)
+        elif t == "user":
+            out.append("## Kullanıcı\n\n" + text)
+        elif t == "tool":
+            out.append("- **Araç:** " + text[:500].replace("\n", " "))
+        elif t == "result" and text.strip():
+            out.append(fence(text if len(text) <= 3000 else text[:1500] + "\n[… kısaltıldı …]\n" + text[-1200:]))
+        elif t == "ask":
+            out.append("> **Onay istendi:** " + (str(e.get("title") or "") + " " + text)[:600].replace("\n", " "))
+        elif t == "answered":
+            out.append("> **Yanıt:** " + str(e.get("value") or "")[:300])
+        elif t == "notice" and not re.fullmatch(r"[\d.,\s]+token.*", text):
+            out.append("> " + text[:500].replace("\n", " "))
+        elif t == "plan":
+            plan = text
+        said = t == "delta"
+    head = [f"# {row['title'] or row['name']}", f"Hürzeka Code oturumu · {row['name']} · `{row['cwd']}` · {row['created_at']:%Y-%m-%d}"]
+    if rows and json.loads(rows[0]["event"]).get("n", 1) > 1:
+        head.append("> Oturum çok uzun: yazışmanın baş tarafı sunucuda tutulmuyor; dosya en son 3000 adımı içerir.")
+    if row["status"]:
+        head.append(f"## Durum raporu ({row['status_at']:%Y-%m-%d %H:%M})\n\n" + re.sub(r"(?m)^###", "####", row["status"]))
+    if plan:
+        try:
+            head.append("## Görev listesi (son hâli)\n\n" + "\n".join(f"- [{'x' if x.get('state') == 'done' else ' '}] {str(x.get('text'))[:200]}" + (" *(sürüyor)*" if x.get("state") == "doing" else "") for x in json.loads(plan).get("steps", []) if isinstance(x, dict)))
+        except (ValueError, AttributeError):
+            pass
+    return as_download(row["title"] or row["name"], "\n\n".join(head + ["---"] + out) + "\n")
 
 
 @app.delete("/api/code/remote/{sid}")

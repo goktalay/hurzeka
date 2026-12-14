@@ -363,3 +363,8 @@ CREATE TABLE IF NOT EXISTS code_schedules (
   last_run   date,
   created_at timestamptz NOT NULL DEFAULT now()
 );
+
+-- Code oturumunun durum raporu: "neredeyiz" sorusunun yanıtı; yan paneldeki Durum sekmesinde gösterilir.
+ALTER TABLE code_sessions ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT '';
+ALTER TABLE code_sessions ADD COLUMN IF NOT EXISTS status_at timestamptz;
+ALTER TABLE code_sessions ADD COLUMN IF NOT EXISTS status_n integer NOT NULL DEFAULT 0;

@@ -7,6 +7,7 @@ import { usePrefs } from "./i18n";
 /** Code oturumunun yan panelindeki araçlar: git değişiklikleri, tarayıcı, dosyalar, terminal, yan sohbet, arka plan görevleri.
  *  İstekler sunucu üzerinden o bilgisayardaki uygulamaya gider (0.17 ve sonrası); yalnızca oturumun sahibi kullanır. */
 const tr = {
+  status: "Durum", st_note: "Yazışmadan çıkarılan özet: proje ne aşamada, ne bitti, ne kaldı. Oturum kapalıyken de çalışır; her çıkarışta token harcar.", st_make: "Durumu çıkar", st_again: "Güncelle", st_working: "Yazışma okunuyor, durum çıkarılıyor…", st_new: "Bu rapordan sonra yeni adımlar oldu.", st_at: "Çıkarıldı:", st_empty: "Bu oturumda henüz yazışma yok.", st_blocked: "Bu yazışma için durum çıkarılamadı.", st_export: "Yazışmayı indir (.md)",
   changes: "Değişiklikler", browser: "Tarayıcı", files: "Dosyalar", term: "Terminal", side: "Yan sohbet", jobs: "Arka plan görevleri", add: "Araç seç",
   e_timeout: "Bilgisayar yanıt vermedi. Uygulama açık mı, sürümü 0.17 ya da daha yeni mi?", e_off: "Oturum bağlı değil.", e_owner: "Bunu yalnızca oturumun sahibi kullanabilir.", e_fail: "İstek tamamlanamadı.",
   needOnline: "Bu araç için oturumun bağlı olması gerekir.", needOwner: "Bu araç yalnızca oturumun sahibine açıktır.", needNew: "Bu araç için o bilgisayardaki uygulamanın 0.17 ya da daha yeni olması gerekir. Sol alttaki \"Güncelle\" düğmesine bas.",
@@ -21,6 +22,7 @@ const tr = {
   s_note: "Buradaki sorular oturumu durdurmaz ve yazışmasına karışmaz. Yanıt genel sohbetten gelir: proje dosyalarını görmez. Konuşma sohbet listene kaydedilir.", s_ph: "Kısa bir soru sor", s_send: "Gönder", s_open: "Sohbette aç", s_new: "Yeni yan sohbet", s_blocked: "Bu soru burada yanıtlanamadı; ana sohbette sor.",
 };
 const en: typeof tr = {
+  status: "Status", st_note: "A summary drawn from the conversation: where the project stands, what is done, what is left. Works while the session is closed too; each run spends tokens.", st_make: "Get status", st_again: "Update", st_working: "Reading the conversation…", st_new: "There are new steps since this report.", st_at: "Made:", st_empty: "No conversation in this session yet.", st_blocked: "A status could not be drawn for this conversation.", st_export: "Download conversation (.md)",
   changes: "Changes", browser: "Browser", files: "Files", term: "Terminal", side: "Side chat", jobs: "Background tasks", add: "Pick a tool",
   e_timeout: "The computer did not answer. Is the app open and at version 0.17 or newer?", e_off: "The session is not connected.", e_owner: "Only the session owner can use this.", e_fail: "The request could not be completed.",
   needOnline: "This tool needs a connected session.", needOwner: "This tool is open to the session owner only.", needNew: "This tool needs version 0.17 or newer of the app on that computer. Press \"Update\" at the bottom left.",
@@ -36,10 +38,11 @@ const en: typeof tr = {
 type Texts = typeof tr;
 export const useToolTexts = () => (usePrefs().lang === "tr" ? tr : en);
 
-export const TOOL_TABS = ["changes", "browser", "files", "term", "side", "jobs"] as const;
+export const TOOL_TABS = ["status", "changes", "browser", "files", "term", "side", "jobs"] as const;
 export type ToolTab = (typeof TOOL_TABS)[number];
-export const TOOL_KEYS: Record<ToolTab, string> = { changes: "Ctrl+Shift+D", browser: "Ctrl+Shift+B", files: "Ctrl+Shift+F", term: 'Ctrl+"', side: "Ctrl+Ş", jobs: "" };
+export const TOOL_KEYS: Record<ToolTab, string> = { status: "", changes: "Ctrl+Shift+D", browser: "Ctrl+Shift+B", files: "Ctrl+Shift+F", term: 'Ctrl+"', side: "Ctrl+Ş", jobs: "" };
 const ICONS: Record<ToolTab, string> = {
+  status: "M9 6h11M9 12h11M9 18h11M4 6l1 1 2-2M4 12l1 1 2-2M4.500 18h1.500",
   changes: "M4 4h16v16H4zM12 7v5M9.5 9.5h5M9.5 16h5", browser: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18",
   files: "M3 6.5h6l2 2.5h10v10.500H3z", term: "M4 7l5 5-5 5M12 17h8", side: "M4 5h16v11H9l-5 4zM14.500 13.500l3.500 3.500M13 11a2.500 2.500 0 1 0 5 0 2.500 2.500 0 0 0-5 0", jobs: "M12 3l9 9-9 9-9-9zM8 12l4-4 4 4",
 };
@@ -112,7 +115,7 @@ const plain = (t: string) => t.replace(/\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07]*\x0
 /** O bilgisayarda komut çalıştıran terminal. Çıktı uygulamada tutulur: panel kapanıp açılınca kaldığı yerden görünür. */
 export function Term({ sid }: { sid: string }) {
   const c = useToolTexts(), [text, setText] = useState(""), [running, setRunning] = useState(false), [cwd, setCwd] = useState(""), [cmd, setCmd] = useState(""), [error, setError] = useState("");
-  const next = useRef(termSkip.get(sid) ?? 0), flying = useRef(false), box = useRef<HTMLPreElement>(null), input = useRef<HTMLInputElement>(null), at = useRef(-1), hist = termHist.get(sid) ?? [];
+  const next = useRef(termSkip.get(sid) ?? 0), flying = useRef(false), box = useRef<HTMLDivElement>(null), input = useRef<HTMLInputElement>(null), at = useRef(-1), hist = termHist.get(sid) ?? [];
   const take = (r: TermOut) => {
     const add = plain(r.text).replace(/^\[stopped\]$/gm, `[${c.t_stopped}]`).replace(/^\[exit (\d+)\]$/gm, `[${c.t_exit} $1]`);
     next.current = r.next;
@@ -122,7 +125,8 @@ export function Term({ sid }: { sid: string }) {
   const call = (args: object) => { if (flying.current) return Promise.resolve(); flying.current = true; return rpc<TermOut>(sid, "term", { from: next.current, ...args }).then(take, e => setError(why(e, c))).finally(() => { flying.current = false; }); };
   useEffect(() => { setText(""); next.current = termSkip.get(sid) ?? 0; void call({ op: "read" }); }, [sid]);
   useEffect(() => { if (!running) return; const t = window.setInterval(() => void call({ op: "read" }), 600); return () => clearInterval(t); }, [running, sid]);
-  useEffect(() => { const el = box.current; if (el) el.scrollTop = el.scrollHeight; }, [text]);
+  useEffect(() => { const el = box.current; if (el) el.scrollTop = el.scrollHeight; }, [text, running, cmd]);
+  useEffect(() => { input.current?.focus({ preventScroll: true }); }, [sid]);
   const clear = () => { termSkip.set(sid, next.current); setText(""); };
   function run(e: FormEvent) {
     e.preventDefault(); const v = cmd.trim(); if (!v || running) return;
@@ -138,13 +142,16 @@ export function Term({ sid }: { sid: string }) {
     } else if (e.ctrlKey && e.key.toLowerCase() === "c" && running && !window.getSelection()?.toString()) { e.preventDefault(); flying.current = false; void call({ op: "stop" }); }
     else if (e.ctrlKey && e.key.toLowerCase() === "l") { e.preventDefault(); clear(); }
   }
+  // Windows klasöründe PowerShell istemi, ötekilerde kabuk istemi; komut istemin yanına, çıktının içine yazılır.
+  const win = /^[A-Za-z]:[\\/]/.test(cwd), prompt = win ? `PS ${cwd}>` : `${cwd.split("/").filter(Boolean).pop() ?? "/"} $`, stop = () => { flying.current = false; void call({ op: "stop" }); };
   return <div className="shell" onClick={() => { if (!window.getSelection()?.toString()) input.current?.focus(); }}>
-    <pre ref={box} className="term-out" aria-live="off">{text}</pre>
+    <div ref={box} className="term-out">
+      {!text && !running && <p className="term-note">{c.t_note}</p>}
+      <pre aria-live="off">{win ? text.replace(/^\$ /gm, "PS> ") : text}</pre>
+      <form onSubmit={run} className={running ? "busy" : undefined}>{!running && <span title={cwd}>{prompt}</span>}<input ref={input} value={cmd} onChange={e => setCmd(e.target.value)} onKeyDown={key} aria-label={c.t_ph} autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} maxLength={4000} /></form>
+    </div>
     {error && <p className="error" role="alert">{error}</p>}
-    <form onSubmit={run}><label title={cwd}><span>{(cwd.split(/[\\/]/).filter(Boolean).pop() ?? "") + " $"}</span><input ref={input} value={cmd} onChange={e => setCmd(e.target.value)} onKeyDown={key} placeholder={c.t_ph} aria-label={c.term} autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} maxLength={4000} /></label>
-      {running ? <button type="button" className="btn" onClick={() => { flying.current = false; void call({ op: "stop" }); }}>{c.t_stop}</button> : <button type="submit" className="btn" disabled={!cmd.trim()}>{c.t_run}</button>}
-      <button type="button" className="btn" onClick={clear}>{c.t_clear}</button></form>
-    <p className="small">{c.t_note}</p></div>;
+    {running && <button type="button" className="btn term-stop" onClick={stop}>{c.t_stop} <kbd>Ctrl+C</kbd></button>}</div>;
 }
 
 type BgJob = { id: string; command: string; state: string; secs: number; out: string };
@@ -171,6 +178,22 @@ export function Browser({ sid }: { sid: string }) {
 }
 
 type SideMsg = { role: "user" | "assistant"; text: string };
+type StatusView = { text: string; at: string | null; n: number; latest: number };
+/** Proje ne aşamada: sunucu, oturumun kayıtlı yazışmasından bir durum raporu çıkarır ve saklar. İş bitince eskiyen rapor işaretlenir. */
+export function Status({ sid, busy }: { sid: string; busy: boolean }) {
+  const c = useToolTexts(), { err, lang } = usePrefs(), [v, setV] = useState<StatusView>(), [work, setWork] = useState(false), [error, setError] = useState("");
+  const fail = (e: unknown) => { const code = e instanceof ApiError ? codeOf(e) : ""; setError(code === "empty" ? c.st_empty : code === "blocked" ? c.st_blocked : err(code)); };
+  const make = () => { setWork(true); setError(""); api<StatusView>(`/code/remote/${sid}/status`, "POST").then(setV).catch(fail).finally(() => setWork(false)); };
+  useEffect(() => { setV(undefined); setError(""); }, [sid]);
+  useEffect(() => { if (busy) return; let live = true; api<StatusView>(`/code/remote/${sid}/status`).then(r => { if (live) setV(r); }).catch(e => { if (live) fail(e); }); return () => { live = false; }; }, [sid, busy]); // eslint-disable-line react-hooks/exhaustive-deps
+  const stale = !!v?.text && v.latest > v.n;
+  return <div className="status-tool"><p className="small">{c.st_note}</p>
+    {error && <p className="small warn" role="alert">{error}</p>}
+    {work ? <p className="small status-work" role="status"><span className="spinner" />{c.st_working}</p> : v && <div className="status-acts"><button type="button" className={"btn" + (!v.text || stale ? " primary" : "")} onClick={make}>{v.text ? c.st_again : c.st_make}</button><a className="btn" href={`/api/code/remote/${sid}/export`} download>{c.st_export}</a>{v.at && <small>{c.st_at} {new Date(v.at).toLocaleString(lang, { dateStyle: "short", timeStyle: "short" })}</small>}</div>}
+    {stale && !work && <p className="small warn">{c.st_new}</p>}
+    {v?.text ? <div className="md status-text"><Markdown remarkPlugins={[remarkGfm]}>{v.text}</Markdown></div> : !v && !error ? <p className="small">{c.loading}</p> : null}</div>;
+}
+
 const sideMem = new Map<string, { cid?: string; msgs: SideMsg[] }>();
 /** Oturumu durdurmadan sorulan kısa sorular: sitenin genel sohbetiyle yanıtlanır, sohbet listesine kaydedilir. */
 export function SideChat({ sid }: { sid: string }) {

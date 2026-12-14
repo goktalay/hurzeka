@@ -8,7 +8,7 @@ import { api, codeOf } from "./api";
 import { usePrefs } from "./i18n";
 import { Pre } from "./Code";
 import { useSession } from "./main";
-import { BgJobs, Browser, Files, GitChanges, SideChat, Term, TOOL_KEYS, TOOL_TABS, ToolGate, ToolIcon, useToolTexts, type ToolTab } from "./Tools";
+import { BgJobs, Status, Browser, Files, GitChanges, SideChat, Term, TOOL_KEYS, TOOL_TABS, ToolGate, ToolIcon, useToolTexts, type ToolTab } from "./Tools";
 
 const tr = {
   title: "Uzaktan kontrol", lead: "Bilgisayarındaki hurzeka oturumunda /remote yazarak (ya da hurzeka --remote ile başlatarak) açtığın oturumu buradan, telefonundan ya da başka bir bilgisayardan yönet. Dosyalar ve komutlar yine o bilgisayarda çalışır; onayları buradan verirsin.",
@@ -368,15 +368,23 @@ function net(line: string) {
 }
 /** Code oturumunun sağ paneli: oturum bilgisi, onay modu, bilgisayarın erişim bilgileri. Sohbetteki panelle aynı kabuk. */
 type PanelTab = ToolTab | "tokens" | "conf";
-const savedTab = (): PanelTab => { try { const v = localStorage.getItem("hz-code-tab") as PanelTab | null; return v && ([...TOOL_TABS, "tokens", "conf"] as string[]).includes(v) ? v : "conf"; } catch { return "conf"; } };
+const PANEL_TABS = [...TOOL_TABS, "tokens", "conf"] as string[];
+/** Panelde açık duran sekmeler; "+" ile eklenir, × ile kapanır. */
+const savedTabs = (): PanelTab[] => { try { const v = JSON.parse(localStorage.getItem("hz-code-tabs") ?? "[]") as PanelTab[]; return Array.isArray(v) ? v.filter(x => PANEL_TABS.includes(x)) : []; } catch { return []; } };
+const savedTab = (): PanelTab => { try { const v = localStorage.getItem("hz-code-tab") as PanelTab | null; return v && ([...TOOL_TABS, "tokens", "conf"] as string[]).includes(v) ? v : "status"; } catch { return "status"; } };
 export type Usage = { key: number; q: string; a: number; b: number; last: number };
 /** Code oturumunun sağ paneli, sohbetteki panelle aynı kabuk: Token sekmesi (kullanım) ve Ayarlar sekmesi (ad, onay modu, bilgisayar ve erişim). */
 export function Panel({ s, c, live, usage, items, context, onClose, onResume, onDeleted }: { s: Session; c: typeof tr; live?: Mode; usage: Usage[]; items: Item[]; context: number; onClose(): void; onResume?(): void; onDeleted(): void }) {
   // Mod oturumun olay akışından canlı gelir; tıklanan değer program onaylayana kadar (en çok 4 sn) öne alınır.
   const off = s.online === false;
-  const { lang, err, t } = usePrefs(), { user } = useSession(), real = live ?? s.mode ?? "ask", [want, setWant] = useState<Mode>(), [error, setError] = useState(""), [copied, setCopied] = useState(false), mode = want ?? real, [tab, setTabState] = useState<PanelTab>(savedTab), guest = !!s.shared, k = useToolTexts(), [menu, setMenu] = useState(false), pick0 = useRef<HTMLDivElement>(null);
-  const setTab = (v: PanelTab) => { setTabState(v); setMenu(false); try { localStorage.setItem("hz-code-tab", v); } catch { /* depolama kapalı */ } };
-  useEffect(() => { const on = (e: Event) => setTabState((e as CustomEvent<PanelTab>).detail); window.addEventListener("hz-code-tab", on); return () => window.removeEventListener("hz-code-tab", on); }, []);
+  const { lang, err, t } = usePrefs(), { user } = useSession(), real = live ?? s.mode ?? "ask", [want, setWant] = useState<Mode>(), [error, setError] = useState(""), [copied, setCopied] = useState(false), mode = want ?? real, [tab, setTabState] = useState<PanelTab>(savedTab), [tabs, setTabs] = useState<PanelTab[]>(() => { const l = savedTabs(), v = savedTab(); return l.includes(v) ? l : [...l, v]; }), guest = !!s.shared, k = useToolTexts(), [menu, setMenu] = useState(false), pick0 = useRef<HTMLDivElement>(null);
+  const keepTabs = (l: PanelTab[]) => { try { localStorage.setItem("hz-code-tabs", JSON.stringify(l)); } catch { /* depolama kapalı */ } return l; };
+  const setTab = (v: PanelTab) => { setTabState(v); setTabs(l => (l.includes(v) ? l : keepTabs([...l, v]))); setMenu(false); try { localStorage.setItem("hz-code-tab", v); } catch { /* depolama kapalı */ } };
+  // Son sekme de kapanınca panel kapanır; yeniden açıldığında Durum sekmesiyle gelir.
+  const shut = (v: PanelTab) => { const i = tabs.indexOf(v), l = tabs.filter(x => x !== v); if (!l.length) { keepTabs(["status"]); setTabs(["status"]); setTab("status"); return onClose(); } setTabs(keepTabs(l)); if (v === tab) setTab(l[Math.min(i, l.length - 1)]); };
+  useEffect(() => { document.querySelector(".tool-tab.on")?.scrollIntoView({ block: "nearest", inline: "nearest" }); }, [tab, tabs.length]);
+  const tabIcon = (v: PanelTab) => v === "tokens" || v === "conf" ? <svg viewBox="0 0 24 24" aria-hidden="true"><path d={v === "tokens" ? "M5 19V10M12 19V5M19 19v-6" : "M4 7h10M18 7h2M4 17h2M10 17h10M16 5v4M8 15v4"} /></svg> : <ToolIcon k={v} />;
+  useEffect(() => { const on = (e: Event) => setTab((e as CustomEvent<PanelTab>).detail); window.addEventListener("hz-code-tab", on); return () => window.removeEventListener("hz-code-tab", on); }, []);
   useEffect(() => { if (!menu) return; const out = (e: PointerEvent) => { if (!pick0.current?.contains(e.target as Node)) setMenu(false); }; document.addEventListener("pointerdown", out); return () => document.removeEventListener("pointerdown", out); }, [menu]);
   const usable = { online: !off, owner: !guest, fresh: atLeast(s.version, 0, 17) }, live17 = usable.online && usable.owner && usable.fresh, label = (v: PanelTab) => v === "tokens" ? t("tabTokens") : v === "conf" ? t("tabConf") : k[v];
   // Değişiklikler ve komutlar yazışmadaki onay kartlarından ve araç satırlarından derlenir.
@@ -402,16 +410,18 @@ export function Panel({ s, c, live, usage, items, context, onClose, onResume, on
   const Pair = ({ k, v }: { k: string; v?: string }) => <div><dt title={k}>{k}</dt><dd title={v || c.unknown}>{v || c.unknown}</dd></div>;
   const num = (v: number) => v.toLocaleString(lang), a = usage.reduce((x, r) => x + r.a, 0), b = usage.reduce((x, r) => x + r.b, 0), last = usage[usage.length - 1], full = last ? Math.min(1, last.last / context) : 0;
   return <section className="drawer code-panel" aria-label={c.panel} onKeyDown={e => { if (e.key === "Escape") onClose(); }}>
-    <header><div className="tool-pick" ref={pick0} onKeyDown={e => { if (e.key === "Escape" && menu) { e.stopPropagation(); setMenu(false); } }}><button type="button" className="mini-btn" aria-haspopup="menu" aria-expanded={menu} aria-label={k.add} title={k.add} onClick={() => setMenu(!menu)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></button><button type="button" className="tool-name" onClick={() => setMenu(!menu)}>{label(tab)}</button>
+    <header><div className="tool-tabs" role="tablist" aria-label={c.panel}>{tabs.map(v => <span key={v} className={"tool-tab" + (v === tab ? " on" : "")}><button type="button" role="tab" aria-selected={v === tab} aria-controls="drawer-body" onClick={() => setTab(v)} onAuxClick={e => { if (e.button === 1) shut(v); }}>{tabIcon(v)}<span>{label(v)}</span></button><button type="button" className="tab-x" aria-label={`${c.close}: ${label(v)}`} title={c.close} onClick={() => shut(v)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17" /></svg></button></span>)}</div>
+      <div className="tool-pick" ref={pick0} onKeyDown={e => { if (e.key === "Escape" && menu) { e.stopPropagation(); setMenu(false); } }}><button type="button" className="mini-btn" aria-haspopup="menu" aria-expanded={menu} aria-label={k.add} title={k.add} onClick={() => setMenu(!menu)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></button>
         {menu && <div className="menu tool-menu" role="menu">{TOOL_TABS.map(v => <button key={v} type="button" role="menuitemradio" aria-checked={v === tab} onClick={() => setTab(v)}><ToolIcon k={v} /><span>{k[v]}</span>{TOOL_KEYS[v] && <kbd>{TOOL_KEYS[v]}</kbd>}</button>)}<hr />
           {(["tokens", "conf"] as const).map(v => <button key={v} type="button" role="menuitemradio" aria-checked={v === tab} onClick={() => setTab(v)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d={v === "tokens" ? "M5 19V10M12 19V5M19 19v-6" : "M4 7h10M18 7h2M4 17h2M10 17h10M16 5v4M8 15v4"} /></svg><span>{label(v)}</span></button>)}</div>}</div>
       <button className="icon-btn" onClick={onClose} aria-label={c.close} title={c.close}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg></button></header>
-    <div id="drawer-body" role="tabpanel">{tab === "changes" ? <div className="changes">{live17 && <GitChanges sid={s.id} busy={!!s.busy} />}{!off && !guest && atLeast(s.version, 0, 14) && <div className="change-acts"><button type="button" className="btn" disabled={s.busy} onClick={() => { if (confirm(c.undoAsk)) void send({ type: "undo" }); }}>{c.undo}</button><button type="button" className="btn" disabled={!changes.length} onClick={() => void send({ type: "message", text: c.commitMsg })}>{c.commit}</button></div>}{!changes.length ? <p className="small">{c.noChanges}</p> : changes.map(x => <details key={x.key} className={x.state}><summary><code title={x.file}>{x.file}</code>{x.state !== "ok" && <em>{x.state === "wait" ? c.c_wait : c.c_no}</em>}<span className="counts"><b className="inc">+{count(x.text, "+")}</b>{!!count(x.text, "-") && <b className="dec">−{count(x.text, "-")}</b>}</span></summary><Diff text={x.text} /></details>)}</div>
+    <div id="drawer-body" role="tabpanel" className={tab === "term" ? "term-full" : undefined}>{tab === "changes" ? <div className="changes">{live17 && <GitChanges sid={s.id} busy={!!s.busy} />}{!off && !guest && atLeast(s.version, 0, 14) && <div className="change-acts"><button type="button" className="btn" disabled={s.busy} onClick={() => { if (confirm(c.undoAsk)) void send({ type: "undo" }); }}>{c.undo}</button><button type="button" className="btn" disabled={!changes.length} onClick={() => void send({ type: "message", text: c.commitMsg })}>{c.commit}</button></div>}{!changes.length ? <p className="small">{c.noChanges}</p> : changes.map(x => <details key={x.key} className={x.state}><summary><code title={x.file}>{x.file}</code>{x.state !== "ok" && <em>{x.state === "wait" ? c.c_wait : c.c_no}</em>}<span className="counts"><b className="inc">+{count(x.text, "+")}</b>{!!count(x.text, "-") && <b className="dec">−{count(x.text, "-")}</b>}</span></summary><Diff text={x.text} /></details>)}</div>
       : tab === "term" ? <><ToolGate {...usable}><Term sid={s.id} /></ToolGate><details className="term-log" open={!live17}><summary>{c.termNote}</summary>{!cmds.length ? <p className="small">{c.noCmds}</p> : cmds.map(x => <pre key={x.key} className={x.state}><b>$ {x.cmd}</b>{x.state !== "ok" ? "\n[" + (x.state === "wait" ? c.c_wait : c.c_no) + "]" : x.out ? "\n" + x.out : ""}</pre>)}</details></>
       : tab === "files" ? <ToolGate {...usable}><Files sid={s.id} /></ToolGate>
       : tab === "browser" ? <ToolGate {...usable}><Browser sid={s.id} /></ToolGate>
       : tab === "jobs" ? <ToolGate {...usable}><BgJobs sid={s.id} /></ToolGate>
       : tab === "side" ? <SideChat sid={s.id} />
+      : tab === "status" ? <Status sid={s.id} busy={!!s.busy} />
       : tab === "tokens" ? <>
       <section><h3>{c.p_session}</h3><p className="big-num">{num(a + b)} <span>token</span></p>
         <dl className="pairs tight"><div><dt>{t("tokIn")}</dt><dd>{num(a)}</dd></div><div><dt>{t("tokOut")}</dt><dd>{num(b)}</dd></div></dl>

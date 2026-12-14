@@ -34,6 +34,7 @@ type event struct {
 	TokensIn  int64  `json:"tokens_in"`
 	TokensOut int64  `json:"tokens_out"`
 	Balance   *int64 `json:"balance"`
+	Context   int64  `json:"context"` // modelin bağlam penceresi, token
 }
 
 type session struct {
@@ -67,6 +68,10 @@ type session struct {
 	mcp      *mcpHub         // bağlı MCP sunucuları ve araçları
 	web      *browser        // tarayıcı aracının açtığı pencere
 	term     *term           // sitedeki yan panelin terminali
+	lastIn   int64           // son adımda modele giden token sayısı
+	window   int64           // modelin bağlam penceresi (sunucu bildirir); 0: bilinmiyor
+	fullCode string          // son adımın hata kodu
+	mendFull bool            // bağlam dolarsa kullanıcıya sormadan özetleyip yeniden dene
 	once     sync.Once
 }
 
@@ -208,14 +213,21 @@ func (s *session) readInput() {
 	}
 }
 
-const maxSteps = 200
+// Bir istekte adım sınırı yoktur: iş bitene, kullanıcı durdurana ya da token bitene kadar sürer.
+// Yalnızca aynı araç çağrısı art arda bu kadar yinelenirse döngü sayılıp durdurulur.
+const maxRepeats = 8
+
+// Yazışma bağlam penceresinin bu oranını geçince eski bölüm özetlenir.
+const fullAt = 0.6
 
 // Geçmiş bütçesi, karakter; modelin okuyabildiğinin altında kalır. HURZEKA_BUDGET ile denemelerde küçültülebilir.
+var budgetFixed = false
 var historyBudget = func() int {
 	if n, err := strconv.Atoi(os.Getenv("HURZEKA_BUDGET")); err == nil && n >= 2000 {
+		budgetFixed = true
 		return n
 	}
-	return 180_000
+	return 180_000 // pencere bilinmeyene kadar (ilk adım, eski sunucu)
 }()
 
 func (s *session) setCancel(f context.CancelFunc) {
@@ -404,11 +416,12 @@ func (s *session) turn(text string, images []string) {
 	s.setCancel(cancel)
 	s.ctx = ctx
 	defer func() { s.setCancel(nil); cancel() }()
-	limit := maxSteps
+	limit := 0 // sınırsız
 	if s.initing {
 		limit = 16
 	}
-	for step := 0; step < limit; step++ {
+	lastSig, repeats, mended := "", 0, false
+	for step := 0; limit == 0 || step < limit; step++ {
 		if n := s.takeJobNotes(); n != "" { // bu sırada biten arka plan komutları
 			last := s.msgs[len(s.msgs)-1]
 			if c, ok := last["content"].(string); ok && last["role"] == "user" {
@@ -418,7 +431,18 @@ func (s *session) turn(text string, images []string) {
 			}
 		}
 		s.compact(ctx)
+		s.mendFull = !mended
 		content, calls, status := s.step(ctx, nil)
+		if status == "error" && s.fullCode == "context_full" && !mended && ctx.Err() == nil {
+			// Bağlam doldu: eski bölüm özetlenir ve adım bir kez yeniden denenir.
+			mended = true
+			if s.summarize(ctx) {
+				s.lastIn = 0
+				continue
+			}
+			fmt.Println(red(msg("e_context_full")))
+			s.emit("notice", "text", msg("e_context_full"))
+		}
 		if status == "" && ctx.Err() == nil && strings.TrimSpace(content) == "" && len(calls) == 0 {
 			// Model hiçbir şey döndürmedi: bir kez yeniden denenir, yine boşsa kullanıcıya söylenir.
 			if empty++; empty < 2 {
@@ -476,6 +500,19 @@ func (s *session) turn(text string, images []string) {
 			fmt.Println(yellow(msg("stopped")))
 			s.emit("notice", "text", msg("stopped"))
 			return
+		}
+		sig := ""
+		for _, c := range calls {
+			sig += c.Name + "\x00" + c.Arguments + "\x00"
+		}
+		if sig == lastSig {
+			if repeats++; repeats >= maxRepeats {
+				fmt.Println(yellow(msg("looping")))
+				s.emit("notice", "text", msg("looping"))
+				return
+			}
+		} else {
+			lastSig, repeats = sig, 0
 		}
 	}
 	fmt.Println(yellow(msg("steps")))
@@ -604,11 +641,23 @@ func (s *session) compact(ctx context.Context) {
 		return n
 	}
 	total, cut := size(), false
-	// Mesaj sayısı da sınırlı: kısaltma sayıyı azaltmaz, uzun oturumda özet şart.
-	if (total > historyBudget || len(s.msgs) > 300) && s.summarize(ctx) {
-		total = size()
+	// Ölçü modelin gerçek token sayısıdır: son adımda giden token, pencerenin fullAt oranını geçince özetlenir.
+	// Pencere bilinmiyorsa (ilk adım) karakter bütçesi geçerlidir.
+	budget, over := historyBudget, total > historyBudget
+	if s.window > 0 && !budgetFixed {
+		budget = int(float64(s.window) * fullAt * 3) // kabaca 3 karakter bir token
+		over = total > budget || float64(s.lastIn) > float64(s.window)*fullAt
 	}
-	for i := 0; i < len(s.msgs)-6 && total > historyBudget; i++ {
+	// Mesaj sayısı da sınırlı: kısaltma sayıyı azaltmaz.
+	if over || len(s.msgs) > 3000 {
+		if s.summarize(ctx) {
+			total, s.lastIn = size(), 0
+		} else if total <= budget {
+			budget = total * 7 / 10 // özet alınamadı: eski araç çıktıları kısaltılır
+			s.lastIn = 0
+		}
+	}
+	for i := 0; i < len(s.msgs)-6 && total > budget; i++ {
 		m := s.msgs[i]
 		c, _ := m["content"].(string)
 		if m["role"] == "tool" && len(c) > 300 {
@@ -663,6 +712,7 @@ func (s *session) step(ctx context.Context, sub []map[string]any) (string, []cal
 	req.Header.Set("User-Agent", "hurzeka-code/"+version)
 	req.Header.Set("Accept-Encoding", "identity") // sıkıştırılan akış yolda biriktirilir, uzun sessizlikte bağlantı kesilir
 	s.setState("think")                           // ilk parça gelene kadar da model çalışıyor
+	s.fullCode = ""
 	r, err := client.Do(req)
 	if err != nil {
 		if ctx.Err() == nil {
@@ -680,6 +730,9 @@ func (s *session) step(ctx context.Context, sub []map[string]any) (string, []cal
 		}
 		_ = json.Unmarshal(raw, &e)
 		code, _ := e.Detail.(string)
+		if s.fullCode = code; code == "context_full" && s.mendFull && sub == nil {
+			return "", nil, "error"
+		}
 		text := msg("e_" + code)
 		if code == "" { // tanınmayan yanıt: durum kodu görünsün
 			text += fmt.Sprintf(" (HTTP %d)", r.StatusCode)
@@ -739,9 +792,21 @@ func (s *session) step(ctx context.Context, sub []map[string]any) (string, []cal
 			status = "blocked"
 		case "error":
 			status = "error"
+			if s.fullCode = e.Code; e.Code == "context_full" && s.mendFull && sub == nil {
+				break
+			}
 			defer fmt.Println(red(msg("e_" + e.Code)))
 			s.emit("notice", "text", msg("e_"+e.Code))
 		case "usage":
+			if sub == nil {
+				s.lastIn = e.TokensIn
+				if e.Context > 0 {
+					s.window = e.Context
+				}
+				if n, err := strconv.ParseInt(os.Getenv("HURZEKA_WINDOW"), 10, 64); err == nil && n > 0 {
+					s.window = n // denemelerde pencere küçültülür
+				}
+			}
 			if quiet {
 				s.emitEvent(map[string]any{"type": "usage", "in": e.TokensIn, "out": e.TokensOut})
 				break

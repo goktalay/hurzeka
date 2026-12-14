@@ -110,6 +110,7 @@ File changes and commands need your approval; you can allow them for the session
 	"stopped":            {"Durduruldu.", "Stopped."},
 	"blocked":            {"Bu istek içerik kurallarına takıldı.", "This request was stopped by the content rules."},
 	"cut":                {"Yanıt modelin bağlam sınırında kesildi; sürdürmek için \"devam et\" yaz.", "The answer was cut at the model's context limit; type \"continue\" to carry on."},
+	"looping":            {"Aynı adım art arda yinelendi; durduruldu. Ne yapılacağını yazarsan sürdürürüm.", "The same step kept repeating, so I stopped. Tell me what to do and I will continue."},
 	"steps":              {"Adım sınırına ulaşıldı. Devam etmek için yeni bir istek yaz.", "Step limit reached. Send a new request to continue."},
 	"summarizing":        {"Yazışma uzadı; eski bölüm özetleniyor…", "The conversation grew long; summarising the earlier part…"},
 	"summarized":         {"Önceki yazışma özetlendi; oturum özetle sürüyor.", "The earlier conversation was summarised; the session continues from the summary."},

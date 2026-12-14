@@ -3,8 +3,8 @@ import { TINTS } from "./ColorPick";
 import { usePrefs } from "./i18n";
 
 const TEXT = {
-  tr: { more: "Seçenekler", open: "Şununla aç", pin: "Sabitle", unpin: "Sabitlemeyi kaldır", unread: "Okunmamış olarak işaretle", read: "Okundu olarak işaretle", rename: "Yeniden adlandır", fork: "Dallandır", share: "Paylaş", copy: "Kopyala", group: "Bölüme taşı", newGroup: "Yeni bölüm…", noGroup: "Bölümden çıkar", askGroup: "Bölümün adı", askName: "Yeni ad", color: "Renk", none: "Renksiz", archive: "Arşivle", unarchive: "Arşivden çıkar", del: "Sil" },
-  en: { more: "Options", open: "Open with", pin: "Pin", unpin: "Unpin", unread: "Mark as unread", read: "Mark as read", rename: "Rename", fork: "Fork", share: "Share", copy: "Copy", group: "Move to section", newGroup: "New section…", noGroup: "Remove from section", askGroup: "Section name", askName: "New name", color: "Colour", none: "No colour", archive: "Archive", unarchive: "Unarchive", del: "Delete" },
+  tr: { more: "Seçenekler", open: "Şununla aç", pin: "Sabitle", unpin: "Sabitlemeyi kaldır", unread: "Okunmamış olarak işaretle", read: "Okundu olarak işaretle", rename: "Yeniden adlandır", fork: "Dallandır", share: "Paylaş", exportMd: "Dışa aktar (.md)", copy: "Kopyala", group: "Bölüme taşı", newGroup: "Yeni bölüm…", noGroup: "Bölümden çıkar", askGroup: "Bölümün adı", askName: "Yeni ad", color: "Renk", none: "Renksiz", archive: "Arşivle", unarchive: "Arşivden çıkar", del: "Sil" },
+  en: { more: "Options", open: "Open with", pin: "Pin", unpin: "Unpin", unread: "Mark as unread", read: "Mark as read", rename: "Rename", fork: "Fork", share: "Share", exportMd: "Export (.md)", copy: "Copy", group: "Move to section", newGroup: "New section…", noGroup: "Remove from section", askGroup: "Section name", askName: "New name", color: "Colour", none: "No colour", archive: "Archive", unarchive: "Unarchive", del: "Delete" },
 };
 export type Place = { pinned: boolean; group: string; unread: boolean; archived: boolean };
 export type MenuAt = { id: string; x: number; y: number };
@@ -12,9 +12,9 @@ type Act = [label: string, run: () => void];
 
 /** Sol listedeki sohbet ya da oturumun menüsü. Satıra sağ tıklayınca imlecin yanında, "⋯" düğmesiyle düğmenin altında açılır.
  * Menü açıkken kısayollar: P sabitle, U okunmadı, R yeniden adlandır, F dallandır, A arşivle, Backspace sil. */
-export default function RowMenu({ id, name, color, place, groups, at, onAt, openWith, copy, onPlace, onColor, onRename, onFork, onShare, onDelete }: {
+export default function RowMenu({ id, name, color, place, groups, at, onAt, openWith, copy, exportUrl, onPlace, onColor, onRename, onFork, onShare, onDelete }: {
   id: string; name: string; color: string; place: Place; groups: string[]; at: MenuAt | null; onAt(a: MenuAt | null): void;
-  openWith?: Act[]; copy?: Act[]; onPlace(p: Place): void; onColor(c: string): void; onRename?(name: string): void; onFork?(): void; onShare?(): void; onDelete?(): void;
+  openWith?: Act[]; copy?: Act[]; exportUrl?: string; onPlace(p: Place): void; onColor(c: string): void; onRename?(name: string): void; onFork?(): void; onShare?(): void; onDelete?(): void;
 }) {
   const { lang } = usePrefs(), c = TEXT[lang === "tr" ? "tr" : "en"], open = at?.id === id, box = useRef<HTMLDivElement>(null), [sub, setSub] = useState(""), [pos, setPos] = useState({ x: 0, y: 0 });
   const run = (f?: () => void) => () => { onAt(null); f?.(); };
@@ -42,6 +42,7 @@ export default function RowMenu({ id, name, color, place, groups, at, onAt, open
       {onRename && <Item label={c.rename} hint="R" f={rename} />}
       {onFork && <Item label={c.fork} hint="F" f={onFork} />}
       {onShare && <Item label={c.share} f={onShare} />}
+      {exportUrl && <Item label={c.exportMd} f={() => { const a = document.createElement("a"); a.href = exportUrl; a.download = ""; document.body.append(a); a.click(); a.remove(); }} />}
       {!!copy?.length && <Sub k="copy" label={c.copy}>{copy.map(([l, f]) => <Item key={l} label={l} f={f} />)}</Sub>}
       <hr />
       <Sub k="group" label={c.group}>
