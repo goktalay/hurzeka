@@ -2852,11 +2852,11 @@ async def remote_events(sid: str, after: int = 0, u=Depends(current_user)):
 
 
 class RemoteSend(BaseModel):
-    type: Literal["message", "answer", "stop", "mode", "close", "undo"]  # mode: onay modu; close: uzaktan kontrolü kapatır; undo: son isteğin dosya değişikliklerini geri alır
+    type: Literal["message", "answer", "stop", "mode", "effort", "close", "undo"]  # mode: onay modu; effort: düşünme derinliği (hızlı/derin); close: uzaktan kontrolü kapatır; undo: son isteğin dosya değişikliklerini geri alır
     images: list[str] = Field(default=[], max_length=4)  # mesaja eklenen görseller (data:image/...;base64)
     text: str = Field(default="", max_length=20_000)
     ask: str = Field(default="", max_length=40)
-    value: Literal["yes", "no", "always", "auto", "ask", "edits", "plan", ""] = ""
+    value: Literal["yes", "no", "always", "auto", "ask", "edits", "plan", "fast", "deep", ""] = ""
 
 
 @app.post("/api/code/remote/{sid}/color")

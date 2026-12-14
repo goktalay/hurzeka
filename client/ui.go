@@ -107,6 +107,8 @@ File changes and commands need your approval; you can allow them for the session
 	"remoteGone":         {"Uzaktan kontrol kapandı: bu bilgisayarın bağlantısı geçersiz.", "Remote control is off: this computer's connection is no longer valid."},
 	"cleared":            {"Konuşma sıfırlandı.", "Conversation cleared."},
 	"thinking":           {"düşünüyor…", "thinking…"},
+	"fast":               {"Hızlı mod: düşünme kapalı, yanıtlar daha çabuk.", "Fast mode: thinking off, quicker replies."},
+	"deep":               {"Derin mod: düşünme açık, zor işlerde daha iyi.", "Deep mode: thinking on, better on hard tasks."},
 	"stopped":            {"Durduruldu.", "Stopped."},
 	"blocked":            {"Bu istek içerik kurallarına takıldı.", "This request was stopped by the content rules."},
 	"cut":                {"Yanıt modelin bağlam sınırında kesildi; sürdürmek için \"devam et\" yaz.", "The answer was cut at the model's context limit; type \"continue\" to carry on."},

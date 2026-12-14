@@ -72,6 +72,7 @@ type session struct {
 	window   int64           // modelin bağlam penceresi (sunucu bildirir); 0: bilinmiyor
 	fullCode string          // son adımın hata kodu
 	mendFull bool            // bağlam dolarsa kullanıcıya sormadan özetleyip yeniden dene
+	fast     atomic.Bool     // hızlı mod: düşünme kapalı (think=false); site ya da /hizli ile açılır
 	once     sync.Once
 }
 
@@ -349,6 +350,14 @@ func (s *session) repl() {
 				} else {
 					s.setMode("edits")
 				}
+				continue
+			case "/hizli", "/fast":
+				s.fast.Store(true)
+				fmt.Println(dim(msg("fast")))
+				continue
+			case "/derin", "/deep":
+				s.fast.Store(false)
+				fmt.Println(dim(msg("deep")))
 				continue
 			case "/remote", "/uzaktan":
 				s.toggleRemote()
@@ -768,7 +777,7 @@ func (s *session) step(ctx context.Context, sub []map[string]any) (string, []cal
 		msgs = sub
 		env = map[string]any{"os": osName(), "shell": shellName(), "cwd": s.root, "sub": true, "extra": true}
 	}
-	ask := map[string]any{"messages": msgs, "env": env}
+	ask := map[string]any{"messages": msgs, "env": env, "think": !s.fast.Load()}
 	if !quiet && s.mcp != nil && len(s.mcp.defs) > 0 {
 		ask["tools"] = s.mcp.defs
 	}

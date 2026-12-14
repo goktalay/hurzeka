@@ -270,6 +270,14 @@ func (r *remote) poll() {
 				r.s.interrupt()
 			case "mode":
 				r.s.setMode(it.Value)
+			case "effort":
+				fast := it.Value == "fast"
+				r.s.fast.Store(fast)
+				if fast {
+					fmt.Println("\n" + dim(msg("fast")))
+				} else {
+					fmt.Println("\n" + dim(msg("deep")))
+				}
 			case "close":
 				r.off.Store(true)
 				r.call("POST", id+"/close", map[string]string{}, nil, 5*time.Second)
