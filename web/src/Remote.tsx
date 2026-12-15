@@ -36,6 +36,7 @@ const tr = {
   m_edits: "Düzenlemeleri kabul et", m_plan: "Plan modu", d_ask: "Her dosya değişikliği ve komut için onay ister", d_edits: "Dosya değişiklikleri sorulmaz, komutlar sorulur", d_plan: "Yalnızca okur ve plan sunar, hiçbir şeyi değiştirmez", d_auto: "Hiçbir şey sorulmaz (dikkatli kullan)", modePick: "İzin modu", ef_label: "Düşünme", ef_fast: "Hızlı", ef_deep: "Derin", ef_fastNote: "Düşünme kapalı, yanıtlar daha çabuk", ef_deepNote: "Düşünme açık, zor işlerde daha iyi",
   planReady: "Plan modundasın: hiçbir şey değiştirilmedi.", planGo: "Planı onayla ve başla", planGoMsg: "Planı onaylıyorum; uygulamaya başla.", tabChanges: "Değişiklikler", tabTerm: "Terminal", noChanges: "Bu oturumda henüz dosya değişikliği yok.", noCmds: "Bu oturumda henüz komut çalıştırılmadı.", termNote: "Hürzeka'nın bu oturumda çalıştırdığı komutlar", c_wait: "onay bekliyor", c_no: "reddedildi", oldClient: "Düzenleme ve plan modları programın 0.11 ve sonraki sürümlerinde çalışır.",
   at_label: "Dosyalar", at_dir: "klasör", at_root: "proje klasörü",
+  r_delete: "Bu komut dosya ya da kayıt siliyor. Geri alınamaz.", r_force: "Bu komut zorla yazıyor; yapılmış işi geri alınamaz biçimde değiştirebilir.", r_system: "Bu komut bilgisayarın ayarlarını ya da servislerini değiştiriyor.", r_outside: "Bu komut proje klasörünün dışına uzanıyor.",
   cmd_label: "Komutlar", cmd_custom: "Proje komutu", cmd_customNote: "Projenin .hurzeka/commands klasöründeki hazır istek", cmd_undo: "Son isteğin dosya değişikliklerini geri alır", cmd_commit: "Değişiklikleri kısa bir iletiyle işler", cmd_project: "Projeyi inceleyip HURZEKA.md dosyasını yazar ya da günceller",
   q_files: "Dosya değişikliği onayı", q_run: "Komut onayı", q_browser: "Tarayıcı onayı", q_ssh: "Uzak bilgisayarda komut onayı", warn: "Onayladığın komut o bilgisayarda senin yetkinle çalışır. Tanımadığın komutu onaylama.",
 };
@@ -65,6 +66,7 @@ const en: typeof tr = {
   m_edits: "Accept edits", m_plan: "Plan mode", d_ask: "Asks before every file change and command", d_edits: "File changes are not asked; commands are", d_plan: "Reads and proposes a plan, changes nothing", d_auto: "Nothing is asked (use with care)", modePick: "Permission mode", ef_label: "Thinking", ef_fast: "Fast", ef_deep: "Deep", ef_fastNote: "Thinking off, quicker replies", ef_deepNote: "Thinking on, better on hard tasks",
   planReady: "You are in plan mode: nothing was changed.", planGo: "Approve the plan and start", planGoMsg: "I approve the plan; start working.", tabChanges: "Changes", tabTerm: "Terminal", noChanges: "No file changes in this session yet.", noCmds: "No commands have run in this session yet.", termNote: "Commands Hürzeka ran in this session", c_wait: "waiting for approval", c_no: "declined", oldClient: "Edit and plan modes need program version 0.11 or later.",
   at_label: "Files", at_dir: "folder", at_root: "project folder",
+  r_delete: "This command deletes files or records. It cannot be undone.", r_force: "This command forces a change; it can overwrite work in a way that cannot be undone.", r_system: "This command changes the computer's settings or services.", r_outside: "This command reaches outside the project folder.",
   cmd_label: "Commands", cmd_custom: "Project command", cmd_customNote: "A ready-made request from the project's .hurzeka/commands folder", cmd_undo: "Undoes the file changes of the last request", cmd_commit: "Commits the changes with a short message", cmd_project: "Reads the project and writes or updates HURZEKA.md",
   q_files: "File change approval", q_run: "Command approval", q_browser: "Browser approval", q_ssh: "Remote command approval", warn: "A command you approve runs on that computer with your rights. Do not approve a command you do not recognise.",
 };
@@ -111,8 +113,8 @@ export type Mode = "ask" | "edits" | "plan" | "auto";
 /** Düzenleme ve plan modlarını programın 0.11 ve sonrası bilir. */
 const modern = (v?: string) => { const [a, b] = (v ?? "").split(".").map(Number); return a > 0 || b >= 11; };
 type Plan = { intro?: string; steps: { text: string; state: "todo" | "doing" | "done" }[] };
-type Ev = { n: number; type: string; in?: number; out?: number; text?: string; id?: string; kind?: string; title?: string; value?: string; always?: boolean; by?: string };
-export type Item = { by?: string; key: number; type: "user" | "text" | "tool" | "ask" | "result" | "notice" | "plan" | "jobs" | "undone"; text: string; id?: string; kind?: string; title?: string; always?: boolean; value?: string; detail?: string; plan?: Plan };
+type Ev = { n: number; type: string; in?: number; out?: number; text?: string; id?: string; kind?: string; title?: string; value?: string; always?: boolean; risk?: string; by?: string };
+export type Item = { by?: string; key: number; type: "user" | "text" | "tool" | "ask" | "result" | "notice" | "plan" | "jobs" | "undone"; text: string; id?: string; kind?: string; title?: string; always?: boolean; risk?: string; value?: string; detail?: string; plan?: Plan };
 
 /** Olay akışını ekrandaki satırlara çevirir: art arda gelen metin parçaları tek yanıtta birleşir. */
 function fold(items: Item[], evs: Ev[]) {
@@ -128,10 +130,12 @@ function fold(items: Item[], evs: Ev[]) {
     // Çalışan arka plan komutlarının listesi ve geri alma işareti yazışmada satır değildir; kartlarda kullanılır.
     else if (e.type === "jobs" || e.type === "undone") out.push({ key: e.n, type: e.type, text: e.text ?? "" });
     else if (e.type === "user" || e.type === "tool" || e.type === "notice") out.push({ key: e.n, type: e.type, text: e.text ?? "", by: e.by });
-    else if (e.type === "ask") out.push({ key: e.n, type: "ask", text: e.text ?? "", id: e.id, kind: e.kind, title: e.title, always: e.always });
+    else if (e.type === "ask") out.push({ key: e.n, type: "ask", text: e.text ?? "", id: e.id, kind: e.kind, title: e.title, always: e.always, risk: e.risk });
   }
   return out;
 }
+/** Riskli onayın uyarı şeridi; programın bildirmediği bir tür gelirse şerit çıkmaz. */
+const risky = (x: Item, c: typeof tr) => (x.risk ? (c as Record<string, string>)["r_" + x.risk] : "") ?? "";
 const Diff = ({ text }: { text: string }) => <pre className="diff">{text.split("\n").map((l, i) => <span key={i} className={l.startsWith("+ ") ? "add" : l.startsWith("- ") ? "del" : ""}>{l}{"\n"}</span>)}</pre>;
 
 /** Bir oturumun ekranı. onBack varsa Code sayfasındaki kutu görünümü; yoksa sohbet sayfasının ana alanı: sohbetle aynı düzen, aynı yazı kutusu. */
@@ -375,9 +379,9 @@ export function View({ s, c, onBack, onMode, onResume, onUsage, onItems, onOpenW
   };
   const part = (x: Item) => unseen(x) ? null : x.type === "text" ? <div key={x.key} className="r-text md"><Markdown remarkPlugins={[remarkGfm]} rehypePlugins={[[rehypeHighlight, { detect: false }]]} components={{ pre: Pre }}>{x.text}</Markdown></div>
     : x.type === "tool" ? <ToolRow key={x.key} text={x.text} detail={x.detail} running={busy && !closed && x === items[items.length - 1]} c={c} /> : x.type === "result" ? <ToolRow key={x.key} text="output" detail={x.text} running={false} c={c} /> : x.type === "notice" ? (/^[\d.,\s]+token$/.test(x.text) ? null : <p key={x.key} className="small">{x.text}</p>)
-    : <div key={x.key} className={"r-ask" + (x.value ? " done" : "")}><strong>{x.kind === "run" ? c.q_run : x.kind === "browser" ? c.q_browser : x.kind?.startsWith("ssh") ? c.q_ssh : x.kind === "mcp-config" ? c.q_mcpFile : x.kind?.startsWith("mcp") ? c.q_mcp : c.q_files}</strong><code>{x.title}</code><Diff text={x.text} />
+    : <div key={x.key} className={"r-ask" + (x.value ? " done" : "")}><strong>{x.kind === "run" ? c.q_run : x.kind === "browser" ? c.q_browser : x.kind?.startsWith("ssh") ? c.q_ssh : x.kind === "mcp-config" ? c.q_mcpFile : x.kind?.startsWith("mcp") ? c.q_mcp : c.q_files}</strong><code>{x.title}</code><Diff text={x.text} />{risky(x, c) && <p className="risk-strip">{risky(x, c)}</p>}
       {x.value ? <p className={"small " + (x.value === "no" ? "" : "ok-note")}>{c[("a_" + x.value) as "a_yes" | "a_no" | "a_always" | "a_auto"]}</p> : closed ? null : !mine ? <p className="small">{c.ownerAsks}</p> : <>{(x.kind === "run" || x.kind?.startsWith("ssh")) && <p className="small">{c.warn}</p>}<input value={reason} onChange={e => setReason(e.target.value)} placeholder={c.reason} aria-label={c.reason} />
-        <div className="acts"><button className="btn primary" onClick={() => answer(x.id!, "yes")}>{c.yes}</button><button className="btn" onClick={() => answer(x.id!, "no")}>{c.no}</button>{x.always && <><button className="btn" onClick={() => answer(x.id!, "always")}>{c.always}</button><button className="btn" onClick={() => { if (confirm(c.autoAsk)) answer(x.id!, "auto"); }}>{c.m_auto}</button></>}</div></>}</div>;
+        <div className="acts"><button className="btn primary" onClick={() => answer(x.id!, "yes")}>{c.yes}</button><button className="btn" onClick={() => answer(x.id!, "no")}>{c.no}</button>{x.always && !x.risk && <><button className="btn" onClick={() => answer(x.id!, "always")}>{c.always}</button><button className="btn" onClick={() => { if (confirm(c.autoAsk)) answer(x.id!, "auto"); }}>{c.m_auto}</button></>}</div></>}</div>;
   // Çalışırken hep bir gösterge durur: ne yaptığı ve kaç saniyedir sürdüğü. Onay beklerken soru kartı yeter.
   const said = items.filter(x => x.type !== "notice" && x.type !== "plan").pop();
   const tail = items[items.length - 1], asking = phase === "ask" || (tail?.type === "ask" && !tail.value), live = busy && !closed && !asking;

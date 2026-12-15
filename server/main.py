@@ -2649,7 +2649,7 @@ async def agent_events(sid: str, b: RemoteEvents, u=Depends(code_user)):
         if e.get("type") not in REMOTE_EVENTS:
             continue
         one = {"type": e["type"]}
-        for k, cap in (("text", 60_000), ("id", 40), ("kind", 20), ("title", 400), ("value", 10)):
+        for k, cap in (("text", 60_000), ("id", 40), ("kind", 20), ("title", 400), ("value", 10), ("risk", 20)):
             if isinstance(e.get(k), str):
                 # Komut çıktısındaki NUL baytını ve bozuk karakteri veritabanı kabul etmez; kalırsa kayıt hata verir, program aynı parçayı sonsuza dek yeniden dener.
                 one[k] = e[k][:cap].replace("\x00", "").encode("utf-8", "replace").decode()

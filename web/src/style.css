@@ -468,6 +468,7 @@ textarea{padding:.25rem .375rem;line-height:1.5}.tools{gap:.375rem}.composer .to
 .mode-menu strong,.mode-list strong{font-weight:500;font-size:.875rem}.mode-menu small,.mode-list small{font-size:.78rem;color:var(--muted);white-space:normal}
 .mode-menu>button[aria-checked=true],.mode-list>button[aria-checked=true]{background:var(--active)}.mode-menu>button:disabled,.mode-list>button:disabled{opacity:.45}
 .mode-menu .mode-auto strong,.mode-list>button:last-child strong{color:var(--bad)}.mode-old{padding:.4rem .6rem}
+.risk-strip{margin:.5rem 0 0;padding:.45rem .7rem;border-radius:.5rem;font-size:.85rem;font-weight:600;color:var(--bad);background:color-mix(in srgb,var(--bad) 12%,transparent);border:1px solid color-mix(in srgb,var(--bad) 35%,transparent)}
 .composer{position:relative}
 .cmd-menu{position:absolute;left:0;right:0;bottom:calc(100% + .4rem);z-index:8;display:flex;flex-direction:column;max-height:17rem;overflow:auto;padding:.375rem;border-radius:.75rem;background:var(--raise);box-shadow:var(--shadow-menu);animation:rise .15s ease-out}
 .cmd-menu>button{display:flex;align-items:baseline;gap:.5rem;padding:.4rem .6rem;border-radius:.5rem;text-align:left;color:var(--ink)}

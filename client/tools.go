@@ -360,7 +360,14 @@ func (s *session) approve(kind, question string, allowAlways bool, title, detail
 	if s.plan.Load() {
 		return false, "Plan mode is on: nothing may be changed or run. Read what you need, then write your plan and stop; the user will approve it and switch modes."
 	}
-	if s.auto.Load() || s.always[kind] || (kind == "files" && s.edits.Load()) {
+	risk := riskCode(s.root, kind, detail)
+	if risk != "" {
+		allowAlways = false // riskli iş tek seferlik onaylanır
+	}
+	if s.auto.Load() || (risk == "" && (s.always[kind] || (kind == "files" && s.edits.Load()))) {
+		if risk != "" {
+			fmt.Println(red(msg("risk" + risk)))
+		}
 		if kind == "run" || strings.HasPrefix(kind, "ssh") { // sorulmadan çalışan komutun kendisi de satırda görünsün
 			line, _, _ := strings.Cut(strings.TrimPrefix(detail, "$ "), "\n")
 			if r := []rune(line); len(r) > 200 {
@@ -378,6 +385,9 @@ func (s *session) approve(kind, question string, allowAlways bool, title, detail
 	var site chan answer
 	if s.remote != nil {
 		e := map[string]any{"type": "ask", "id": id, "kind": kind, "title": title, "text": detail}
+		if risk != "" {
+			e["risk"] = risk
+		}
 		if allowAlways {
 			e["always"] = true
 		}
@@ -385,6 +395,9 @@ func (s *session) approve(kind, question string, allowAlways bool, title, detail
 		site = s.remote.answers
 	}
 	s.setState("ask")
+	if risk != "" {
+		fmt.Println(red(msg("risk" + risk)))
+	}
 	if s.lines == nil {
 		fmt.Println(bold(question) + " " + dim(msg("remoteWait")))
 	} else {
