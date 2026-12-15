@@ -292,12 +292,14 @@ export function View({ s, c, onBack, onMode, onResume, onUsage, onItems, onOpenW
     };
     void tick(); return () => { on = false; clearTimeout(timer); };
   }, [s.id]);
-  useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [items, thinking, phase, busy]);
+  // Yeni içerik gelince yalnızca zaten en alttaysa izlenir; yukarıyı okuyan kullanıcı yerinde kalır, düğmeyle iner.
+  const list = useRef<HTMLDivElement>(null), stick = useRef(true), [away, setAway] = useState(false);
+  useEffect(() => { if (stick.current) end.current?.scrollIntoView({ block: "end" }); }, [items, thinking, phase, busy]);
   useEffect(() => { const b = box.current; if (b && !onBack) { b.style.height = "auto"; b.style.height = Math.min(b.scrollHeight, 220) + "px"; } }, [text]);
   const send = async (body: object) => { setError(""); try { await api(`/code/remote/${s.id}/send`, "POST", body); return true; } catch (e) { setError(err(codeOf(e))); return false; } };
   const [pics, setPics] = useState<string[]>([]), pickPic = useRef<HTMLInputElement>(null);
   const addPics = (files: Iterable<File>) => { for (const f of files) if (f.type.startsWith("image/")) void shrink(f).then(u => setPics(p => (p.length < 4 ? [...p, u] : p)), () => setError(c.img_big)); };
-  async function submit(e: FormEvent) { e.preventDefault(); const t = text.trim(); if (!t && !pics.length) return; const waits = busy; if (await send({ type: "message", text: t, images: pics })) { setText(""); setPics([]); if (waits) setQueue(q => [...q, { id: -Date.now(), text: t, by: "" }]); else { setBusy(true); setPhase("think"); } } }
+  async function submit(e: FormEvent) { e.preventDefault(); const t = text.trim(); if (!t && !pics.length) return; stick.current = true; const waits = busy; if (await send({ type: "message", text: t, images: pics })) { setText(""); setPics([]); if (waits) setQueue(q => [...q, { id: -Date.now(), text: t, by: "" }]); else { setBusy(true); setPhase("think"); } } }
   const queued = !!queue.length && <ul className="queue" aria-label={tt("queued")}>{queue.map(q => <li key={q.id}><span><small>{tt("queued")}{q.by && " · " + q.by}</small>{q.text}</span>{role !== "read" && q.id > 0 && <button type="button" onClick={() => { setQueue(l => l.filter(x => x.id !== q.id)); void api(`/code/remote/${s.id}/queue/${q.id}`, "DELETE").catch(e => setError(err(codeOf(e)))); }} aria-label={tt("unqueue") + ": " + q.text.slice(0, 60)} title={tt("unqueue")}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17" /></svg></button>}</li>)}</ul>;
   const answer = (ask: string, value: string) => { void send({ type: "answer", ask, value, text: value === "no" ? reason : "" }); setReason(""); };
   const pickMode = (m: Mode) => { if (m === mode || (m === "auto" && !confirm(c.autoAsk))) return; setMode(m); void send({ type: "mode", value: m }); };
@@ -334,10 +336,11 @@ export function View({ s, c, onBack, onMode, onResume, onUsage, onItems, onOpenW
     const jobsAt = items.map(x => x.type).lastIndexOf("jobs"); let jobs: { id: string; command: string }[] = [];
     if (jobsAt >= 0 && !closed) try { const j = JSON.parse(items[jobsAt].text) as unknown; if (Array.isArray(j)) jobs = j as typeof jobs; } catch { /* bozuk liste gösterilmez */ }
     return <>
-      <div className="list"><div className="col code-col" aria-live="polite" aria-busy={busy}>
+      <div className="list" ref={list} onScroll={e => { const l = e.currentTarget, gap = l.scrollHeight - l.scrollTop - l.clientHeight; stick.current = gap < 60; setAway(gap > 240); }}><div className="col code-col" aria-live="polite" aria-busy={busy}>
         {!items.length && <p className="small">{closed ? c.noHistory : c.empty}</p>}
         {turns.map((g, gi) => g.user ? <article key={g.key} id={"code-turn-" + g.key} className="user">{who(g.user)}<div className="bubble">{g.user.text}</div></article> : <article key={g.key} className="assistant">{bundle(g.parts).map(x => Array.isArray(x) ? <ToolGroup key={x[0].key} rows={x} running={busy && !closed && x[x.length - 1] === lastSeen} c={c} /> : part(x))}{cards[gi] && (gi < turns.length - 1 || !busy || closed) && <ChangeCard files={cards[gi].files} undone={cards[gi].undone} onUndo={gi === undoAt && mine && !closed && !busy && atLeast(s.version, 0, 14) ? () => { if (confirm(c.undoAsk)) void send({ type: "undo" }); } : undefined} c={c} />}</article>)}
         {live && <p className="wait"><Thinking key={doing} label={doing} /></p>}<div ref={end} /></div></div>
+      {away && <div className="to-end"><button type="button" className="to-bottom" aria-label={tt("toBottom")} title={tt("toBottom")} onClick={() => { stick.current = true; setAway(false); list.current?.scrollTo({ top: list.current.scrollHeight, behavior: "smooth" }); }}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6" /></svg></button></div>}
       <form className={"composer mode-" + mode} onSubmit={submit}>{error && <p className="error" role="alert">{error}</p>}
         {closed && <p className="code-off" role="status"><Offline label={c.offline} /><span>{gone ? c.deleted : s.host ? c.offHost : c.offNote}</span>{!gone && s.host && onResume && <button type="button" className="btn primary" onClick={onResume}>{c.resume}</button>}</p>}
         {s.shared && <p className="small" role="status">{c.sharedBy.replace("{n}", s.shared.by).replace("{t}", s.shared.team)}{role === "read" && " " + c.readOnly}</p>}

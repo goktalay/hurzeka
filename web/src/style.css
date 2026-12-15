@@ -421,6 +421,8 @@ textarea{padding:.25rem .375rem;line-height:1.5}.tools{gap:.375rem}.composer .to
 .send{width:2rem;height:2rem;border-radius:.5rem;background:var(--accent);color:var(--on-accent)}.send:hover{background:color-mix(in srgb,var(--accent) 88%,#000)}.send:disabled{background:var(--accent);color:var(--on-accent);opacity:.5}.send svg{width:1.1rem;height:1.1rem;stroke-width:2}
 .disclaimer{font-size:.75rem;color:var(--muted);padding:.5rem 1rem .6rem}.queue li{border-style:solid;border-radius:.5rem;font-size:.875rem}
 .to-bottom{position:absolute;left:50%;bottom:9.5rem;z-index:2;transform:translateX(-50%);display:grid;place-items:center;width:2.25rem;height:2.25rem;border-radius:50%;background:var(--raise);color:var(--soft);box-shadow:var(--shadow-menu);animation:rise .15s ease-out}.to-bottom:hover{color:var(--ink)}.to-bottom svg{width:1.1rem;height:1.1rem}
+/* Code oturumunda düğme, yazı kutusunun yüksekliği ne olursa olsun onun hemen üstünde durur. */
+.to-end{position:relative;height:0}.to-end>.to-bottom{bottom:.6rem}
 /* Code: araç satırları, onay kartı, görev listesi */
 .spinner{flex:none;width:1rem;height:1rem;border-radius:50%;border:1.5px solid var(--line);border-top-color:var(--accent);animation:spin .8s linear infinite}@media(prefers-reduced-motion:reduce){.spinner,.conv .live-dot{border-color:var(--accent)}}
 .done-mark,.ring{flex:none;display:grid;place-items:center;width:1rem;height:1rem;border-radius:50%;border:1.5px solid var(--strong);color:var(--muted)}.done-mark svg{width:.62rem;height:.62rem;stroke-width:2.2}.ring.hold{border-color:var(--accent);background:radial-gradient(var(--accent) 36%,transparent 42%)}.ring.cut{border-style:dashed}
