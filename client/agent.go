@@ -198,6 +198,7 @@ func (s *session) setMode(value string) {
 	s.auto.Store(value == "auto")
 	s.edits.Store(value == "edits")
 	s.plan.Store(value == "plan")
+	s.dirty.Store(true)
 	fmt.Println(yellow(text))
 	s.emit("mode", "value", value)
 }

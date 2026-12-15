@@ -213,7 +213,7 @@ func (r *remote) flush() {
 		for (len(batch) > 0 || alone) && !r.off.Load() {
 			n := min(len(batch), 200)
 			part := append([]map[string]any{}, batch[:n]...)
-			st := r.call("POST", id+"/events", map[string]any{"events": part, "state": r.s.nowState(), "fast": r.s.fast.Load()}, nil, 30*time.Second)
+			st := r.call("POST", id+"/events", map[string]any{"events": part, "state": r.s.nowState(), "fast": r.s.fast.Load(), "mode": r.s.mode()}, nil, 30*time.Second)
 			if st == 200 {
 				batch, alone = batch[n:], false
 			} else if refused(st) {
@@ -238,7 +238,7 @@ func (r *remote) poll() {
 			Items []answer `json:"items"`
 		}
 		id := r.sid()
-		st := r.call("GET", fmt.Sprintf("%s/inbox?state=%s&fast=%t", id, r.s.nowState(), r.s.fast.Load()), nil, &in, 40*time.Second)
+		st := r.call("GET", fmt.Sprintf("%s/inbox?state=%s&fast=%t&mode=%s", id, r.s.nowState(), r.s.fast.Load(), r.s.mode()), nil, &in, 40*time.Second)
 		if st != 200 {
 			if refused(st) {
 				r.lost(id, st)

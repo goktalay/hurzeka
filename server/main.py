@@ -2587,10 +2587,14 @@ async def agent_session(sid, u):
 RemoteState = Literal["", "think", "write", "call", "run", "ask"]  # programın o an yaptığı; boş: bekliyor
 
 
+RemoteMode = Literal["ask", "edits", "plan", "auto"]  # onay modu
+
+
 class RemoteEvents(BaseModel):
     events: list[dict] = Field(max_length=300)
     state: RemoteState | None = None
-    fast: bool | None = None  # hızlı mod; 0.19.1 öncesi programlar bildirmez
+    fast: bool | None = None  # hızlı mod; 0.19.1 öncesi programlar bunu ve onay modunu bildirmez
+    mode: RemoteMode | None = None
 
 
 def remote_wake(s):
@@ -2609,11 +2613,12 @@ def remote_state(s, v):
     remote_next(s)
 
 
-def remote_fast(s, v):
-    """Programın bildirdiği düşünme derinliği. Durum gibi saklanmaz; sitedeki düğme bunu gösterir."""
-    if v is not None and v != s["fast"]:
-        s["fast"] = v
-        remote_wake(s)
+def remote_modes(s, fast, mode):
+    """Programın bildirdiği düşünme derinliği ve onay modu. Durum gibi saklanmaz: sunucu yeniden başlayınca program yeniden bildirir."""
+    for k, v in (("fast", fast), ("mode", mode)):
+        if v is not None and v != s[k]:
+            s[k] = v
+            remote_wake(s)
 
 
 def remote_hand(s, text, by="", images=()):
@@ -2639,7 +2644,6 @@ def remote_next(s):
 @app.post("/api/code/agent/{sid}/events")
 async def agent_events(sid: str, b: RemoteEvents, u=Depends(code_user)):
     s = await agent_session(sid, u)
-    remote_fast(s, b.fast)
     fresh = []
     for e in b.events:
         if e.get("type") not in REMOTE_EVENTS:
@@ -2689,6 +2693,7 @@ async def agent_events(sid: str, b: RemoteEvents, u=Depends(code_user)):
     while len(s["events"]) > 3000 or (s["size"] > 3_000_000 and len(s["events"]) > 50):
         s["size"] -= len(s["events"].pop(0).get("text", ""))
         cut = s["events"][0]["n"]
+    remote_modes(s, b.fast, b.mode)  # olaylardan sonra: bekleyen eski mod olayı güncel modu ezmesin
     if b.state is not None and (b.state or s.get("hold", 0) <= time.monotonic()):
         s["state"], s["busy"] = b.state, bool(b.state)
     remote_wake(s)
@@ -2704,11 +2709,11 @@ async def agent_events(sid: str, b: RemoteEvents, u=Depends(code_user)):
 
 
 @app.get("/api/code/agent/{sid}/inbox")
-async def agent_inbox(sid: str, state: RemoteState | None = None, fast: bool | None = None, u=Depends(code_user)):
+async def agent_inbox(sid: str, state: RemoteState | None = None, fast: bool | None = None, mode: RemoteMode | None = None, u=Depends(code_user)):
     """Program bekler: siteden gelen mesaj, onay yanıtı ya da durdurma."""
     s = await agent_session(sid, u)
     remote_state(s, state)
-    remote_fast(s, fast)
+    remote_modes(s, fast, mode)
     items = []
     try:
         items.append(await asyncio.wait_for(s["inbox"].get(), 25))
