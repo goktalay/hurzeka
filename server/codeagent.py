@@ -50,6 +50,17 @@ WRAP = tool("wrap_up", "Show the end-of-work box above the user's message box wh
                          "kind": {"type": "string", "enum": ["commit", "pr", "verify", "reply"],
                                   "description": "commit, pr and verify start that work when clicked; reply (the default) sends the label back as the user's answer."}}}})
 
+# Soru kartı yalnızca bunu gösterebilen programa verilir; yanıt gelene kadar bekler.
+ASK = tool("ask_user", "Ask the user the one decision you cannot settle yourself and wait for the answer: a short topic chip, the question in one sentence, and two to four options with your own pick first. "
+           "Use it only when the answers would lead to materially different work and the choice is the user's; for small uncertainties take the reasonable assumption, say it, and carry on. "
+           "Never use it to ask whether to keep going. The user can also answer in their own words.", ["question", "options"],
+           header={**S, "description": "One or two words naming the topic, e.g. 'Yaklasim' or 'Library'. Written in the user's language."},
+           question={**S, "description": "The decision in one short sentence, in the user's language."},
+           multi={"type": "boolean", "description": "true when more than one option can be picked at once."},
+           options={"type": "array", "minItems": 2, "maxItems": 4, "items": {"type": "object", "required": ["label"], "properties": {
+               "label": {**S, "description": "Short name of the option, one to four words, in the user's language."},
+               "note": {**S, "description": "One line saying what this option means or what it costs."}}}})
+
 # Aşağıdaki araçlar yalnızca bunları bilen programa (env.extra) verilir.
 EXTRA = [
     tool("web_search", "Search the internet and return the top results (title, address, snippet). Use it for current information, documentation, error messages and library versions you are not sure about. "
@@ -123,6 +134,10 @@ PLAN_MODE = """
 Plan mode is on. Do not change anything: write_file, edit_file, run_command and every other tool that changes or runs something is refused. Use only list_dir, read_file and search to understand the task, then reply with a short numbered plan of what you would do (files to change, commands to run) and stop. The user reads the plan and switches modes when they approve it.
 """
 
+ASK_NOTE = """
+
+Soru kartı: sonucu değiştirecek ve senin çözemeyeceğin bir karar çıkarsa ask_user ile sor, seçenekleri yaz ve yanıtı bekle. Küçük belirsizliklerde sorma: makul varsayımla ilerle ve varsayımını söyle. "Devam edeyim mi" diye sormak için kullanma."""
+
 WRAP_NOTE = """
 
 İş sonu kutusu: dosya değiştiren ya da komut çalıştıran bir iş bitince, son araç çağrısından sonra ve kapanış mesajından önce wrap_up ile iki üç cümlelik özeti göster: ne değişti, iş nerede kaldı, neyi doğrulayamadın. Sıradaki adım kullanıcının kararıysa tek soru ve bir iki düğme ekle. Kısa yanıtlarda ve sohbette kullanma; özeti kapanış mesajında tekrar etme."""
@@ -131,7 +146,7 @@ PLAN_NOTE = """
 
 Görev listesi: dosya değiştiren ya da birden çok komut gerektiren işlerde update_plan ile kısa bir görev listesi göster; tek soruluk yanıtlarda kullanma. \
 Listeyi işin ilk araç çağrısıyla birlikte gönder, bir adım bitince sıradaki adımı başlatan araç çağrısıyla aynı anda güncelle. Listeyi yanıt metninde ayrıca tekrar etme."""
-NAMES = {t["function"]["name"] for t in TOOLS} | {"browser", "ssh", "update_plan", "wrap_up", "web_search", "web_fetch", "memory", "command_output", "delegate"}
+NAMES = {t["function"]["name"] for t in TOOLS} | {"browser", "ssh", "update_plan", "wrap_up", "ask_user", "web_search", "web_fetch", "memory", "command_output", "delegate"}
 
 PROMPT = """Sen Hürzeka Code'sun: kullanıcının bilgisayarında, onun proje klasöründe çalışan bir yazılım geliştirme yardımcısısın. \
 Kullanıcının yazdığı dilde yanıt ver. Klasöre yalnızca verilen araçlarla erişirsin; araçlar kullanıcının bilgisayarında çalışır ve dosya yazma ile komut çalıştırma için kullanıcıdan onay istenir.

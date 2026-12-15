@@ -36,6 +36,7 @@ const tr = {
   m_edits: "Düzenlemeleri kabul et", m_plan: "Plan modu", d_ask: "Her dosya değişikliği ve komut için onay ister", d_edits: "Dosya değişiklikleri sorulmaz, komutlar sorulur", d_plan: "Yalnızca okur ve plan sunar, hiçbir şeyi değiştirmez", d_auto: "Hiçbir şey sorulmaz (dikkatli kullan)", modePick: "İzin modu", ef_label: "Düşünme", ef_fast: "Hızlı", ef_deep: "Derin", ef_fastNote: "Düşünme kapalı, yanıtlar daha çabuk", ef_deepNote: "Düşünme açık, zor işlerde daha iyi",
   planReady: "Plan modundasın: hiçbir şey değiştirilmedi.", planGo: "Planı onayla ve başla", planGoMsg: "Planı onaylıyorum; uygulamaya başla.", tabChanges: "Değişiklikler", tabTerm: "Terminal", noChanges: "Bu oturumda henüz dosya değişikliği yok.", noCmds: "Bu oturumda henüz komut çalıştırılmadı.", termNote: "Hürzeka'nın bu oturumda çalıştırdığı komutlar", c_wait: "onay bekliyor", c_no: "reddedildi", oldClient: "Düzenleme ve plan modları programın 0.11 ve sonraki sürümlerinde çalışır.",
   at_label: "Dosyalar", at_dir: "klasör", at_root: "proje klasörü",
+  q_other: "Diğer… kendi yanıtını yaz", q_answered: "Yanıtlandı", q_pick: "(Önerilen)",
   w_commit: "Commit et", w_pr: "PR aç", w_verify: "Doğrula",
   prMsg: "Bu oturumdaki değişiklikler için bir dal aç, commit'le, uzağa gönder ve pull request aç. Depo ya da uzak yoksa bunu söyle.",
   verifyMsg: "Yaptığın değişikliği doğrula: varsa testleri ve derlemeyi çalıştır, sonucu kısaca yaz. Çalışmayan bir şey varsa düzelt.",
@@ -69,6 +70,7 @@ const en: typeof tr = {
   m_edits: "Accept edits", m_plan: "Plan mode", d_ask: "Asks before every file change and command", d_edits: "File changes are not asked; commands are", d_plan: "Reads and proposes a plan, changes nothing", d_auto: "Nothing is asked (use with care)", modePick: "Permission mode", ef_label: "Thinking", ef_fast: "Fast", ef_deep: "Deep", ef_fastNote: "Thinking off, quicker replies", ef_deepNote: "Thinking on, better on hard tasks",
   planReady: "You are in plan mode: nothing was changed.", planGo: "Approve the plan and start", planGoMsg: "I approve the plan; start working.", tabChanges: "Changes", tabTerm: "Terminal", noChanges: "No file changes in this session yet.", noCmds: "No commands have run in this session yet.", termNote: "Commands Hürzeka ran in this session", c_wait: "waiting for approval", c_no: "declined", oldClient: "Edit and plan modes need program version 0.11 or later.",
   at_label: "Files", at_dir: "folder", at_root: "project folder",
+  q_other: "Other… write your own answer", q_answered: "Answered", q_pick: "(Recommended)",
   w_commit: "Commit", w_pr: "Open PR", w_verify: "Verify",
   prMsg: "Open a branch for this session's changes, commit them, push and open a pull request. If there is no repository or remote, say so.",
   verifyMsg: "Verify the change you made: run the tests and the build if there are any, and say briefly what came out. Fix anything that does not work.",
@@ -119,9 +121,10 @@ export type Mode = "ask" | "edits" | "plan" | "auto";
 /** Düzenleme ve plan modlarını programın 0.11 ve sonrası bilir. */
 const modern = (v?: string) => { const [a, b] = (v ?? "").split(".").map(Number); return a > 0 || b >= 11; };
 type Plan = { intro?: string; steps: { text: string; state: "todo" | "doing" | "done" }[] };
+type Quiz = { header?: string; question: string; multi?: boolean; options: { label: string; note?: string }[] };
 type Wrap = { recap: string; ask?: string; actions?: { label: string; kind?: string }[] };
 type Ev = { n: number; type: string; in?: number; out?: number; text?: string; id?: string; kind?: string; title?: string; value?: string; always?: boolean; risk?: string; by?: string };
-export type Item = { by?: string; key: number; type: "user" | "text" | "tool" | "ask" | "result" | "notice" | "plan" | "wrap" | "jobs" | "undone"; text: string; id?: string; kind?: string; title?: string; always?: boolean; risk?: string; value?: string; detail?: string; plan?: Plan; wrap?: Wrap };
+export type Item = { by?: string; key: number; type: "user" | "text" | "tool" | "ask" | "result" | "notice" | "plan" | "wrap" | "quiz" | "jobs" | "undone"; text: string; id?: string; kind?: string; title?: string; always?: boolean; risk?: string; value?: string; detail?: string; plan?: Plan; wrap?: Wrap; quiz?: Quiz; reply?: string };
 
 /** Olay akışını ekrandaki satırlara çevirir: art arda gelen metin parçaları tek yanıtta birleşir. */
 function fold(items: Item[], evs: Ev[]) {
@@ -129,13 +132,15 @@ function fold(items: Item[], evs: Ev[]) {
   for (const e of evs) {
     const last = out[out.length - 1];
     if (e.type === "delta") { if (last?.type === "text") out[out.length - 1] = { ...last, text: last.text + (e.text ?? "") }; else out.push({ key: e.n, type: "text", text: e.text ?? "" }); }
-    else if (e.type === "answered") { const i = out.findIndex(x => x.type === "ask" && x.id === e.id); if (i >= 0) out[i] = { ...out[i], value: e.value }; }
+    else if (e.type === "answered") { const i = out.findIndex(x => (x.type === "ask" || x.type === "quiz") && x.id === e.id); if (i >= 0) out[i] = { ...out[i], value: e.value, reply: e.text }; }
     // Çıktı, kendisini üreten araç satırına bağlanır; onayla çalışan işlerde (satır yok) ayrı bir satır olur.
     else if (e.type === "result") { if (last?.type === "tool" && last.detail === undefined) out[out.length - 1] = { ...last, detail: e.text ?? "" }; else out.push({ key: e.n, type: "result", text: e.text ?? "" }); }
     // Görev listesi yazışmada satır değildir; yazı kutusunun üstündeki kutuda en son hâli gösterilir.
     else if (e.type === "plan") { try { const p = JSON.parse(e.text ?? "") as Plan; if (Array.isArray(p.steps)) out.push({ key: e.n, type: "plan", text: "", plan: p }); } catch { /* bozuk liste gösterilmez */ } }
     // Çalışan arka plan komutlarının listesi ve geri alma işareti yazışmada satır değildir; kartlarda kullanılır.
     // İş sonu kutusu da yazışmada satır değildir; son hâli yazı kutusunun üstünde durur.
+    // Soru kartı: yanıt gelene kadar bekleyen karar. Yanıt "answered" ile kartın üstüne yazılır.
+    else if (e.type === "quiz") { try { const q = JSON.parse(e.text ?? "") as Quiz; if (q.question && q.options?.length) out.push({ key: e.n, type: "quiz", text: "", id: e.id, quiz: q }); } catch { /* bozuk soru gösterilmez */ } }
     else if (e.type === "wrap") { try { const w = JSON.parse(e.text ?? "") as Wrap; if (w.recap) out.push({ key: e.n, type: "wrap", text: "", wrap: w }); } catch { /* bozuk özet gösterilmez */ } }
     else if (e.type === "jobs" || e.type === "undone") out.push({ key: e.n, type: e.type, text: e.text ?? "" });
     else if (e.type === "user" || e.type === "tool" || e.type === "notice") out.push({ key: e.n, type: e.type, text: e.text ?? "", by: e.by });
@@ -265,6 +270,22 @@ function PlanBox({ plan, state, c }: { plan: Plan; state: "run" | "ask" | "stop"
     {open && <ul>{plan.steps.map((x, i) => <li key={i + x.text} className={x.state}>{mark(x.state)}<span>{x.text}</span></li>)}</ul>}</div>;
 }
 
+/** Soru kartı: modelin sorduğu karar. Önerilen seçenek başta, çoklu seçimde onay kutuları, en altta her zaman serbest metin. */
+function QuizCard({ q, x, can, c, onAnswer }: { q: Quiz; x: Item; can: boolean; c: typeof tr; onAnswer(ask: string, value: string, text?: string): void }) {
+  const [sel, setSel] = useState<number[]>([]), [own, setOwn] = useState(""), opts = q.options.slice(0, 4), multi = !!q.multi;
+  // Serbest metin ve çoklu seçim aynı yoldan gider: seçilenlerin yazısı kullanıcının yanıtı olur.
+  const sendOwn = () => { const t = own.trim() || sel.map(i => opts[i].label).join(", "); if (t) onAnswer(x.id!, "other", t); };
+  return <div className={"r-quiz" + (x.value ? " done" : "")}>
+    {q.header && <span className="q-chip">{q.header}</span>}
+    <p className="q-ask">{q.question}</p>
+    {x.value ? <p className="small ok-note">{x.reply || c.q_answered}</p> : !can ? <p className="small">{c.ownerAsks}</p> : <>
+      <ul className="q-opts">{opts.map((o, i) => <li key={i + o.label}>
+        {multi ? <label><input type="checkbox" checked={sel.includes(i)} onChange={e => setSel(s => e.target.checked ? [...s, i] : s.filter(v => v !== i))} /><span><strong>{o.label}</strong>{o.note && <small>{o.note}</small>}</span></label>
+          : <button type="button" className="q-opt" onClick={() => onAnswer(x.id!, String(i + 1))}><strong>{o.label}{i === 0 ? " " + c.q_pick : ""}</strong>{o.note && <small>{o.note}</small>}</button>}</li>)}</ul>
+      <div className="q-own"><input value={own} onChange={e => setOwn(e.target.value)} placeholder={c.q_other} aria-label={c.q_other} onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); sendOwn(); } }} />
+        <button type="button" className="btn primary" onClick={sendOwn}>{c.send}</button></div></>}</div>;
+}
+
 /** İş sonu kutusu: iş bitince görev listesinin yerini alır. Özet, varsa tek soru ve yanıt düğmeleri. */
 function WrapBox({ w, mine, c, onPick }: { w: Wrap; mine: boolean; c: typeof tr; onPick(a: { label: string; kind?: string }): void }) {
   const acts = (w.actions ?? []).filter(a => a.label?.trim()).slice(0, 3);
@@ -326,7 +347,7 @@ export function View({ s, c, onBack, onMode, onResume, onUsage, onItems, onOpenW
   const addPics = (files: Iterable<File>) => { for (const f of files) if (f.type.startsWith("image/")) void shrink(f).then(u => setPics(p => (p.length < 4 ? [...p, u] : p)), () => setError(c.img_big)); };
   async function submit(e: FormEvent) { e.preventDefault(); const t = text.trim(); if (!t && !pics.length) return; stick.current = true; const waits = busy; if (await send({ type: "message", text: t, images: pics })) { setText(""); setPics([]); if (waits) setQueue(q => [...q, { id: -Date.now(), text: t, by: "" }]); else { setBusy(true); setPhase("think"); } } }
   const queued = !!queue.length && <ul className="queue" aria-label={tt("queued")}>{queue.map(q => <li key={q.id}><span><small>{tt("queued")}{q.by && " · " + q.by}</small>{q.text}</span>{role !== "read" && q.id > 0 && <button type="button" onClick={() => { setQueue(l => l.filter(x => x.id !== q.id)); void api(`/code/remote/${s.id}/queue/${q.id}`, "DELETE").catch(e => setError(err(codeOf(e)))); }} aria-label={tt("unqueue") + ": " + q.text.slice(0, 60)} title={tt("unqueue")}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17" /></svg></button>}</li>)}</ul>;
-  const answer = (ask: string, value: string) => { void send({ type: "answer", ask, value, text: value === "no" ? reason : "" }); setReason(""); };
+  const answer = (ask: string, value: string, text?: string) => { void send({ type: "answer", ask, value, text: text ?? (value === "no" ? reason : "") }); setReason(""); };
   const pickMode = (m: Mode) => { if (m === mode || (m === "auto" && !confirm(c.autoAsk))) return; setMode(m); void send({ type: "mode", value: m }); };
   const pickEffort = (f: boolean) => { if (f === fast) return; setFast(f); void send({ type: "effort", value: f ? "fast" : "deep" }).then(ok => { if (!ok) return setFast(!f); try { localStorage.setItem("hz-fast-" + s.id, f ? "1" : "0"); } catch { /* ignore */ } }); };
   // Yazı kutusuna "/" yazılınca komut menüsü açılır: ok tuşlarıyla gezilir, Enter ya da Tab ile seçilir, Esc ile kapanır.
@@ -395,13 +416,14 @@ export function View({ s, c, onBack, onMode, onResume, onUsage, onItems, onOpenW
     if (e.key === "Tab" && e.shiftKey && mine && !closed && !onBack) { e.preventDefault(); const l: Mode[] = modern(s.version) ? ["ask", "edits", "plan"] : ["ask"]; pickMode(l[(l.indexOf(mode) + 1) % l.length]); } if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } 
   };
   const part = (x: Item) => unseen(x) ? null : x.type === "text" ? <div key={x.key} className="r-text md"><Markdown remarkPlugins={[remarkGfm]} rehypePlugins={[[rehypeHighlight, { detect: false }]]} components={{ pre: Pre }}>{x.text}</Markdown></div>
-    : x.type === "tool" ? <ToolRow key={x.key} text={x.text} detail={x.detail} running={busy && !closed && x === items[items.length - 1]} c={c} /> : x.type === "result" ? <ToolRow key={x.key} text="output" detail={x.text} running={false} c={c} /> : x.type === "notice" ? (/^[\d.,\s]+token$/.test(x.text) ? null : <p key={x.key} className="small">{x.text}</p>)
+    : x.type === "tool" ? <ToolRow key={x.key} text={x.text} detail={x.detail} running={busy && !closed && x === items[items.length - 1]} c={c} /> : x.type === "result" ? <ToolRow key={x.key} text="output" detail={x.text} running={false} c={c} /> : x.type === "quiz" ? <QuizCard key={x.key} q={x.quiz!} x={x} can={mine && !closed} c={c} onAnswer={answer} />
+    : x.type === "notice" ? (/^[\d.,\s]+token$/.test(x.text) ? null : <p key={x.key} className="small">{x.text}</p>)
     : <div key={x.key} className={"r-ask" + (x.value ? " done" : "")}><strong>{x.kind === "run" ? c.q_run : x.kind === "browser" ? c.q_browser : x.kind?.startsWith("ssh") ? c.q_ssh : x.kind === "mcp-config" ? c.q_mcpFile : x.kind?.startsWith("mcp") ? c.q_mcp : c.q_files}</strong><code>{x.title}</code><Diff text={x.text} />{risky(x, c) && <p className="risk-strip">{risky(x, c)}</p>}
       {x.value ? <p className={"small " + (x.value === "no" ? "" : "ok-note")}>{c[("a_" + x.value) as "a_yes" | "a_no" | "a_always" | "a_auto"]}</p> : closed ? null : !mine ? <p className="small">{c.ownerAsks}</p> : <>{(x.kind === "run" || x.kind?.startsWith("ssh")) && <p className="small">{c.warn}</p>}<input value={reason} onChange={e => setReason(e.target.value)} placeholder={c.reason} aria-label={c.reason} />
         <div className="acts"><button className="btn primary" onClick={() => answer(x.id!, "yes")}>{c.yes}</button><button className="btn" onClick={() => answer(x.id!, "no")}>{c.no}</button>{x.always && !x.risk && <><button className="btn" onClick={() => answer(x.id!, "always")}>{c.always}</button><button className="btn" onClick={() => { if (confirm(c.autoAsk)) answer(x.id!, "auto"); }}>{c.m_auto}</button></>}</div></>}</div>;
   // Çalışırken hep bir gösterge durur: ne yaptığı ve kaç saniyedir sürdüğü. Onay beklerken soru kartı yeter.
   const said = items.filter(x => x.type !== "notice" && x.type !== "plan").pop();
-  const tail = items[items.length - 1], asking = phase === "ask" || (tail?.type === "ask" && !tail.value), live = busy && !closed && !asking;
+  const tail = items[items.length - 1], asking = phase === "ask" || ((tail?.type === "ask" || tail?.type === "quiz") && !tail.value), live = busy && !closed && !asking;
   // Görev listesi yalnızca son istekten sonra geldiyse ve bitmediyse (ya da iş sürüyorsa) gösterilir.
   const wrapAt = items.map(x => x.type).lastIndexOf("wrap"), wrap = wrapAt > items.map(x => x.type).lastIndexOf("user") ? items[wrapAt].wrap : undefined;
   // Kutudaki düğme: hazır eylemler işi başlatır, düz yanıt ise düğmenin yazısını kullanıcının yanıtı olarak gönderir.

@@ -50,6 +50,16 @@ type args struct {
 	Recap      string   `json:"recap"`
 	Ask        string   `json:"ask"`
 	Actions    []action `json:"actions"`
+	Header     string   `json:"header"`
+	Question   string   `json:"question"`
+	Multi      bool     `json:"multi"`
+	Options    []option `json:"options"`
+}
+
+// Soru kartındaki seçenek.
+type option struct {
+	Label string `json:"label"`
+	Note  string `json:"note"`
 }
 
 // İş sonu kutusundaki düğme. kind: commit, pr, verify ya da reply (düz yanıt).
@@ -88,6 +98,87 @@ func (s *session) updatePlan(a args) (string, error) {
 	}
 	s.emit("plan", "text", string(b))
 	return "Plan shown to the user. Continue with the work; call update_plan again when a step's state changes.", nil
+}
+
+// Soru kartı: modelin kullanıcıya sorduğu tek karar. Yanıt gelene kadar bekler; kullanıcı seçenek seçebilir ya da kendi yanıtını yazabilir.
+func (s *session) askUser(a args) (string, error) {
+	q := strings.TrimSpace(a.Question)
+	if q == "" || len(a.Options) < 2 || len(a.Options) > 4 {
+		return "", errors.New("question and 2 to 4 options are required")
+	}
+	head := strings.TrimSpace(a.Header)
+	id := newID()
+	var site chan answer
+	if s.remote != nil {
+		b, err := json.Marshal(map[string]any{"header": head, "question": q, "multi": a.Multi, "options": a.Options})
+		if err != nil {
+			return "", err
+		}
+		s.emitEvent(map[string]any{"type": "quiz", "id": id, "text": string(b)})
+		site = s.remote.answers
+	}
+	s.setState("ask")
+	fmt.Println()
+	if head != "" {
+		fmt.Println(accent("● ") + bold(head))
+	}
+	fmt.Println(bold(q))
+	for i, o := range a.Options {
+		line := fmt.Sprintf("  %d) ", i+1) + o.Label
+		if n := strings.TrimSpace(o.Note); n != "" {
+			line += dim("  " + n)
+		}
+		fmt.Println(line)
+	}
+	if s.lines == nil {
+		fmt.Println(dim(msg("quizWait")))
+	} else {
+		fmt.Print(fmt.Sprintf(msg("quizPick"), len(a.Options)))
+	}
+	done := func(text string) (string, error) {
+		s.setState("run")
+		s.emit("answered", "id", id, "value", "yes", "text", text)
+		return "The user answered: " + text, nil
+	}
+	// Seçenek numarası varsa onun etiketi, yoksa kullanıcının kendi yazdığı yanıt.
+	pick := func(text string) string {
+		if n, err := strconv.Atoi(strings.TrimSpace(text)); err == nil && n >= 1 && n <= len(a.Options) {
+			return a.Options[n-1].Label
+		}
+		return strings.TrimSpace(text)
+	}
+	for {
+		select {
+		case l := <-s.lines:
+			if l.err != nil {
+				fmt.Println()
+				return done(a.Options[0].Label)
+			}
+			if t := pick(l.text); t != "" {
+				return done(t)
+			}
+			return done(a.Options[0].Label) // boş satır: ilk (önerilen) seçenek
+		case an := <-site:
+			if an.Ask != id {
+				continue
+			}
+			t := pick(an.Value)
+			if an.Value == "other" || t == "" {
+				t = strings.TrimSpace(an.Text)
+			}
+			if t == "" {
+				continue
+			}
+			if s.lines != nil {
+				fmt.Print("\r")
+			}
+			fmt.Println(dim("  → " + t + " (" + msg("fromSite") + ")"))
+			return done(t)
+		case <-s.ctx.Done():
+			s.setState("run")
+			return "", errors.New("the user stopped before answering")
+		}
+	}
 }
 
 // İş sonu özeti: terminalde yazılır, sitede yazı kutusunun üstündeki kutuda gösterilir. Bilgisayarda hiçbir şey yapmaz.
@@ -213,6 +304,8 @@ func (s *session) runTool(ctx context.Context, c call) string {
 		out, err = s.updatePlan(a)
 	case "wrap_up":
 		out, err = s.wrapUp(a)
+	case "ask_user":
+		out, err = s.askUser(a)
 	case "run_command":
 		out, err = s.runCommand(ctx, a)
 	case "ssh":
