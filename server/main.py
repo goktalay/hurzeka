@@ -2092,6 +2092,7 @@ class CodeEnv(BaseModel):
     browser: bool = False
     ssh: bool = False
     plan: bool = False
+    wrap: bool = False  # program iş sonu kutusunu gösterebiliyor
     mode: Literal["ask", "edits", "plan", "auto"] = "ask"
     notes: str = Field(default="", max_length=40_000)  # proje klasöründeki HURZEKA.md
     extra: bool = False  # program arama, hafıza, arka plan komutu ve yardımcı araçlarını biliyor
@@ -2364,7 +2365,7 @@ async def code_chat(b: CodeChat, u=Depends(code_user)):
     clean = lambda v: "".join(c for c in v if c.isprintable())
     today = (datetime.now(timezone.utc) + timedelta(hours=3)).strftime("%Y-%m-%d")
     memory = (await db.fetchval("SELECT text FROM code_memory WHERE user_id=$1", uid) or "") if b.env.extra and not b.env.sub else ""
-    system = SYSTEM + "\n\n" + codeagent.PROMPT.format(os=clean(b.env.os) or "?", shell=clean(b.env.shell) or "?", cwd=clean(b.env.cwd) or "?", today=today) + (codeagent.PLAN_NOTE if b.env.plan else "") + (codeagent.PLAN_MODE if b.env.mode == "plan" else "") + (codeagent.NOTES.format(notes=b.env.notes.replace("\x00", "")) if b.env.notes.strip() else codeagent.NO_NOTES) + (codeagent.MCP if extra else "")
+    system = SYSTEM + "\n\n" + codeagent.PROMPT.format(os=clean(b.env.os) or "?", shell=clean(b.env.shell) or "?", cwd=clean(b.env.cwd) or "?", today=today) + (codeagent.PLAN_NOTE if b.env.plan else "") + (codeagent.WRAP_NOTE if b.env.wrap else "") + (codeagent.PLAN_MODE if b.env.mode == "plan" else "") + (codeagent.NOTES.format(notes=b.env.notes.replace("\x00", "")) if b.env.notes.strip() else codeagent.NO_NOTES) + (codeagent.MCP if extra else "")
     if b.env.extra and not b.env.sub:
         system += codeagent.EXTRA_NOTE.format(memory=memory or "(henüz not yok)")
     if b.env.sub:
@@ -2380,7 +2381,7 @@ async def code_chat(b: CodeChat, u=Depends(code_user)):
         if not await guard.allowed(llm, asked):
             st["blocked"] = True
             return
-        tools = codeagent.READ_ONLY if b.env.sub else (codeagent.with_background(codeagent.TOOLS) + codeagent.EXTRA if b.env.extra else codeagent.TOOLS) + ([codeagent.PLAN] if b.env.plan else []) + ([codeagent.BROWSER] if b.env.browser else []) + ([codeagent.SSH] if b.env.ssh else []) + extra
+        tools = codeagent.READ_ONLY if b.env.sub else (codeagent.with_background(codeagent.TOOLS) + codeagent.EXTRA if b.env.extra else codeagent.TOOLS) + ([codeagent.PLAN] if b.env.plan else []) + ([codeagent.WRAP] if b.env.wrap else []) + ([codeagent.BROWSER] if b.env.browser else []) + ([codeagent.SSH] if b.env.ssh else []) + extra
         body = {"model": cfg.llm_model, "messages": [{"role": "system", "content": system}, *msgs], "tools": tools, "stream": True,
                 **({"max_tokens": cfg.max_tokens} if cfg.max_tokens else {}), "temperature": 0.4, "top_p": 0.9, "stream_options": {"include_usage": True, "continuous_usage_stats": True},
                 "chat_template_kwargs": {"enable_thinking": b.think}}
@@ -2486,7 +2487,7 @@ async def code_chat(b: CodeChat, u=Depends(code_user)):
 REMOTE: dict[str, dict] = {}  # bağlı (program açık) oturumlar; geçmişleri code_sessions / code_events tablolarında kalır
 HOSTS: dict[str, dict] = {}  # pencereli uygulaması açık bilgisayarlar: siteden klasör seçtirip oturum başlatılabilir
 GONE: set[str] = set()  # siteden silinen oturumlar: program yeniden açmaya çalışmasın diye 410 döner
-REMOTE_EVENTS = {"user", "think", "delta", "tool", "ask", "answered", "result", "notice", "busy", "idle", "mode", "usage", "progress", "plan", "jobs", "undone"}
+REMOTE_EVENTS = {"user", "think", "delta", "tool", "ask", "answered", "result", "notice", "busy", "idle", "mode", "usage", "progress", "plan", "wrap", "jobs", "undone"}
 CODE_SESSIONS_MAX = 50
 clean = lambda v: "".join(c for c in v if c.isprintable())
 

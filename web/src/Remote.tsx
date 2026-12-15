@@ -36,6 +36,9 @@ const tr = {
   m_edits: "Düzenlemeleri kabul et", m_plan: "Plan modu", d_ask: "Her dosya değişikliği ve komut için onay ister", d_edits: "Dosya değişiklikleri sorulmaz, komutlar sorulur", d_plan: "Yalnızca okur ve plan sunar, hiçbir şeyi değiştirmez", d_auto: "Hiçbir şey sorulmaz (dikkatli kullan)", modePick: "İzin modu", ef_label: "Düşünme", ef_fast: "Hızlı", ef_deep: "Derin", ef_fastNote: "Düşünme kapalı, yanıtlar daha çabuk", ef_deepNote: "Düşünme açık, zor işlerde daha iyi",
   planReady: "Plan modundasın: hiçbir şey değiştirilmedi.", planGo: "Planı onayla ve başla", planGoMsg: "Planı onaylıyorum; uygulamaya başla.", tabChanges: "Değişiklikler", tabTerm: "Terminal", noChanges: "Bu oturumda henüz dosya değişikliği yok.", noCmds: "Bu oturumda henüz komut çalıştırılmadı.", termNote: "Hürzeka'nın bu oturumda çalıştırdığı komutlar", c_wait: "onay bekliyor", c_no: "reddedildi", oldClient: "Düzenleme ve plan modları programın 0.11 ve sonraki sürümlerinde çalışır.",
   at_label: "Dosyalar", at_dir: "klasör", at_root: "proje klasörü",
+  w_commit: "Commit et", w_pr: "PR aç", w_verify: "Doğrula",
+  prMsg: "Bu oturumdaki değişiklikler için bir dal aç, commit'le, uzağa gönder ve pull request aç. Depo ya da uzak yoksa bunu söyle.",
+  verifyMsg: "Yaptığın değişikliği doğrula: varsa testleri ve derlemeyi çalıştır, sonucu kısaca yaz. Çalışmayan bir şey varsa düzelt.",
   r_delete: "Bu komut dosya ya da kayıt siliyor. Geri alınamaz.", r_force: "Bu komut zorla yazıyor; yapılmış işi geri alınamaz biçimde değiştirebilir.", r_system: "Bu komut bilgisayarın ayarlarını ya da servislerini değiştiriyor.", r_outside: "Bu komut proje klasörünün dışına uzanıyor.",
   cmd_label: "Komutlar", cmd_custom: "Proje komutu", cmd_customNote: "Projenin .hurzeka/commands klasöründeki hazır istek", cmd_undo: "Son isteğin dosya değişikliklerini geri alır", cmd_commit: "Değişiklikleri kısa bir iletiyle işler", cmd_project: "Projeyi inceleyip HURZEKA.md dosyasını yazar ya da günceller",
   q_files: "Dosya değişikliği onayı", q_run: "Komut onayı", q_browser: "Tarayıcı onayı", q_ssh: "Uzak bilgisayarda komut onayı", warn: "Onayladığın komut o bilgisayarda senin yetkinle çalışır. Tanımadığın komutu onaylama.",
@@ -66,6 +69,9 @@ const en: typeof tr = {
   m_edits: "Accept edits", m_plan: "Plan mode", d_ask: "Asks before every file change and command", d_edits: "File changes are not asked; commands are", d_plan: "Reads and proposes a plan, changes nothing", d_auto: "Nothing is asked (use with care)", modePick: "Permission mode", ef_label: "Thinking", ef_fast: "Fast", ef_deep: "Deep", ef_fastNote: "Thinking off, quicker replies", ef_deepNote: "Thinking on, better on hard tasks",
   planReady: "You are in plan mode: nothing was changed.", planGo: "Approve the plan and start", planGoMsg: "I approve the plan; start working.", tabChanges: "Changes", tabTerm: "Terminal", noChanges: "No file changes in this session yet.", noCmds: "No commands have run in this session yet.", termNote: "Commands Hürzeka ran in this session", c_wait: "waiting for approval", c_no: "declined", oldClient: "Edit and plan modes need program version 0.11 or later.",
   at_label: "Files", at_dir: "folder", at_root: "project folder",
+  w_commit: "Commit", w_pr: "Open PR", w_verify: "Verify",
+  prMsg: "Open a branch for this session's changes, commit them, push and open a pull request. If there is no repository or remote, say so.",
+  verifyMsg: "Verify the change you made: run the tests and the build if there are any, and say briefly what came out. Fix anything that does not work.",
   r_delete: "This command deletes files or records. It cannot be undone.", r_force: "This command forces a change; it can overwrite work in a way that cannot be undone.", r_system: "This command changes the computer's settings or services.", r_outside: "This command reaches outside the project folder.",
   cmd_label: "Commands", cmd_custom: "Project command", cmd_customNote: "A ready-made request from the project's .hurzeka/commands folder", cmd_undo: "Undoes the file changes of the last request", cmd_commit: "Commits the changes with a short message", cmd_project: "Reads the project and writes or updates HURZEKA.md",
   q_files: "File change approval", q_run: "Command approval", q_browser: "Browser approval", q_ssh: "Remote command approval", warn: "A command you approve runs on that computer with your rights. Do not approve a command you do not recognise.",
@@ -113,8 +119,9 @@ export type Mode = "ask" | "edits" | "plan" | "auto";
 /** Düzenleme ve plan modlarını programın 0.11 ve sonrası bilir. */
 const modern = (v?: string) => { const [a, b] = (v ?? "").split(".").map(Number); return a > 0 || b >= 11; };
 type Plan = { intro?: string; steps: { text: string; state: "todo" | "doing" | "done" }[] };
+type Wrap = { recap: string; ask?: string; actions?: { label: string; kind?: string }[] };
 type Ev = { n: number; type: string; in?: number; out?: number; text?: string; id?: string; kind?: string; title?: string; value?: string; always?: boolean; risk?: string; by?: string };
-export type Item = { by?: string; key: number; type: "user" | "text" | "tool" | "ask" | "result" | "notice" | "plan" | "jobs" | "undone"; text: string; id?: string; kind?: string; title?: string; always?: boolean; risk?: string; value?: string; detail?: string; plan?: Plan };
+export type Item = { by?: string; key: number; type: "user" | "text" | "tool" | "ask" | "result" | "notice" | "plan" | "wrap" | "jobs" | "undone"; text: string; id?: string; kind?: string; title?: string; always?: boolean; risk?: string; value?: string; detail?: string; plan?: Plan; wrap?: Wrap };
 
 /** Olay akışını ekrandaki satırlara çevirir: art arda gelen metin parçaları tek yanıtta birleşir. */
 function fold(items: Item[], evs: Ev[]) {
@@ -128,6 +135,8 @@ function fold(items: Item[], evs: Ev[]) {
     // Görev listesi yazışmada satır değildir; yazı kutusunun üstündeki kutuda en son hâli gösterilir.
     else if (e.type === "plan") { try { const p = JSON.parse(e.text ?? "") as Plan; if (Array.isArray(p.steps)) out.push({ key: e.n, type: "plan", text: "", plan: p }); } catch { /* bozuk liste gösterilmez */ } }
     // Çalışan arka plan komutlarının listesi ve geri alma işareti yazışmada satır değildir; kartlarda kullanılır.
+    // İş sonu kutusu da yazışmada satır değildir; son hâli yazı kutusunun üstünde durur.
+    else if (e.type === "wrap") { try { const w = JSON.parse(e.text ?? "") as Wrap; if (w.recap) out.push({ key: e.n, type: "wrap", text: "", wrap: w }); } catch { /* bozuk özet gösterilmez */ } }
     else if (e.type === "jobs" || e.type === "undone") out.push({ key: e.n, type: e.type, text: e.text ?? "" });
     else if (e.type === "user" || e.type === "tool" || e.type === "notice") out.push({ key: e.n, type: e.type, text: e.text ?? "", by: e.by });
     else if (e.type === "ask") out.push({ key: e.n, type: "ask", text: e.text ?? "", id: e.id, kind: e.kind, title: e.title, always: e.always, risk: e.risk });
@@ -254,6 +263,14 @@ function PlanBox({ plan, state, c }: { plan: Plan; state: "run" | "ask" | "stop"
     {open ? <span className="plan-intro">{state === "ask" ? c.planWait : state === "stop" && now ? c.planStopped : plan.intro || now?.text || c.working}</span> : <span className="plan-intro now">{now ? mark("doing") : null}{now?.text ?? plan.intro}</span>}
     <span className="plan-count">{done} / {plan.steps.length}</span><svg className="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></button>
     {open && <ul>{plan.steps.map((x, i) => <li key={i + x.text} className={x.state}>{mark(x.state)}<span>{x.text}</span></li>)}</ul>}</div>;
+}
+
+/** İş sonu kutusu: iş bitince görev listesinin yerini alır. Özet, varsa tek soru ve yanıt düğmeleri. */
+function WrapBox({ w, mine, c, onPick }: { w: Wrap; mine: boolean; c: typeof tr; onPick(a: { label: string; kind?: string }): void }) {
+  const acts = (w.actions ?? []).filter(a => a.label?.trim()).slice(0, 3);
+  return <div className="wrap-box" aria-live="polite"><p className="wrap-recap">{w.recap}</p>
+    {w.ask && <p className="wrap-ask">{w.ask}</p>}
+    {mine && !!acts.length && <div className="acts">{acts.map((a, i) => <button type="button" key={i + a.label} className={"btn" + (i ? "" : " primary")} onClick={() => onPick(a)}>{a.label}</button>)}</div>}</div>;
 }
 
 /** Yazı kutusundaki izin modu seçici: hap düğme, her seçeneğin altında tek satır açıklama. */
@@ -386,6 +403,9 @@ export function View({ s, c, onBack, onMode, onResume, onUsage, onItems, onOpenW
   const said = items.filter(x => x.type !== "notice" && x.type !== "plan").pop();
   const tail = items[items.length - 1], asking = phase === "ask" || (tail?.type === "ask" && !tail.value), live = busy && !closed && !asking;
   // Görev listesi yalnızca son istekten sonra geldiyse ve bitmediyse (ya da iş sürüyorsa) gösterilir.
+  const wrapAt = items.map(x => x.type).lastIndexOf("wrap"), wrap = wrapAt > items.map(x => x.type).lastIndexOf("user") ? items[wrapAt].wrap : undefined;
+  // Kutudaki düğme: hazır eylemler işi başlatır, düz yanıt ise düğmenin yazısını kullanıcının yanıtı olarak gönderir.
+  const wrapPick = (a: { label: string; kind?: string }) => say(a.kind === "commit" ? c.commitMsg : a.kind === "pr" ? c.prMsg : a.kind === "verify" ? c.verifyMsg : a.label);
   const planAt = items.map(x => x.type).lastIndexOf("plan"), plan = planAt > items.map(x => x.type).lastIndexOf("user") ? items[planAt].plan : undefined, planOn = plan && (busy || plan.steps.some(x => x.state !== "done"));
   const doing = phase === "think" ? c.thinking : phase === "write" ? c.s_write : phase === "call" ? c.s_call : phase === "run" ? c.s_run : thinking ? c.thinking : c.s_work;
   if (!onBack) {
@@ -416,7 +436,7 @@ export function View({ s, c, onBack, onMode, onResume, onUsage, onItems, onOpenW
       <form className={"composer mode-" + mode} onSubmit={submit}>{error && <p className="error" role="alert">{error}</p>}
         {closed && <p className="code-off" role="status"><Offline label={c.offline} /><span>{gone ? c.deleted : s.host ? c.offHost : c.offNote}</span>{!gone && s.host && onResume && <button type="button" className="btn primary" onClick={onResume}>{c.resume}</button>}</p>}
         {s.shared && <p className="small" role="status">{c.sharedBy.replace("{n}", s.shared.by).replace("{t}", s.shared.team)}{role === "read" && " " + c.readOnly}</p>}
-        {planOn && <PlanBox plan={plan} state={asking ? "ask" : busy && !closed ? "run" : "stop"} c={c} />}
+        {planOn ? <PlanBox plan={plan} state={asking ? "ask" : busy && !closed ? "run" : "stop"} c={c} /> : wrap && !busy && !closed ? <WrapBox w={wrap} mine={mine} c={c} onPick={wrapPick} /> : null}
         {mode === "plan" && mine && !busy && !closed && said?.type === "text" && <div className="plan-ok" role="status"><span>{c.planReady}</span><button type="button" className="btn primary" onClick={() => { setMode("ask"); void send({ type: "mode", value: "ask" }).then(ok => { if (ok) { setBusy(true); setPhase("think"); void send({ type: "message", text: c.planGoMsg }); } }); }}>{c.planGo}</button></div>}
         {!!jobs.length && <Jobs list={jobs} c={c} />}{queued}{!!pics.length && <div className="pics">{pics.map((u, i) => <span key={i}><img src={u} alt="" /><button type="button" aria-label={c.img_remove} title={c.img_remove} onClick={() => setPics(p => p.filter((_, k) => k !== i))}>×</button></span>)}</div>}
         {!!files.length && <div className="cmd-menu" ref={atBox} role="listbox" aria-label={c.at_label}>{files.map((f, i) => <button type="button" key={f.name} role="option" aria-selected={i === atNow} className={i === atNow ? "on" : undefined} onMouseEnter={() => setAtAt(i)} onClick={() => pickFile(f)}><code>{f.name}{f.dir ? "/" : ""}</code><small>{atPath || c.at_root}{f.dir ? " · " + c.at_dir : ""}</small></button>)}</div>}
@@ -433,7 +453,7 @@ export function View({ s, c, onBack, onMode, onResume, onUsage, onItems, onOpenW
       {items.map(x => x.type === "user" ? <p key={x.key} className="r-user">{who(x)}{x.text}</p> : part(x))}
       {live && <p className="small">{doing}</p>}{closed && <p className="error" role="alert">{c.closed}</p>}<div ref={end} /></div>
     {error && <p className="error" role="alert">{error}</p>}
-    {planOn && <PlanBox plan={plan} state={asking ? "ask" : busy && !closed ? "run" : "stop"} c={c} />}
+    {planOn ? <PlanBox plan={plan} state={asking ? "ask" : busy && !closed ? "run" : "stop"} c={c} /> : wrap && !busy && !closed ? <WrapBox w={wrap} mine={mine} c={c} onPick={wrapPick} /> : null}
     {queued}{!closed && role !== "read" && <form className="remote-form" onSubmit={submit}><textarea rows={2} value={text} onChange={e => setText(e.target.value)} placeholder={c.ph} aria-label={c.ph} onKeyDown={enter} />
       {busy && <button type="button" className="btn" onClick={() => void send({ type: "stop" })}>{c.stop}</button>}{(!busy || !!text.trim()) && <button className="btn primary" disabled={!text.trim()}>{busy ? tt("queueSend") : c.send}</button>}</form>}
   </div>;

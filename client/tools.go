@@ -47,6 +47,15 @@ type args struct {
 	Task       string   `json:"task"`
 	Background bool     `json:"background"`
 	Tasks      taskList `json:"tasks"`
+	Recap      string   `json:"recap"`
+	Ask        string   `json:"ask"`
+	Actions    []action `json:"actions"`
+}
+
+// İş sonu kutusundaki düğme. kind: commit, pr, verify ya da reply (düz yanıt).
+type action struct {
+	Label string `json:"label"`
+	Kind  string `json:"kind"`
 }
 
 // Görev listesinin bir adımı. state: todo, doing, done.
@@ -79,6 +88,33 @@ func (s *session) updatePlan(a args) (string, error) {
 	}
 	s.emit("plan", "text", string(b))
 	return "Plan shown to the user. Continue with the work; call update_plan again when a step's state changes.", nil
+}
+
+// İş sonu özeti: terminalde yazılır, sitede yazı kutusunun üstündeki kutuda gösterilir. Bilgisayarda hiçbir şey yapmaz.
+func (s *session) wrapUp(a args) (string, error) {
+	recap := strings.TrimSpace(a.Recap)
+	if recap == "" {
+		return "", errors.New("recap is required")
+	}
+	ask := strings.TrimSpace(a.Ask)
+	if len(a.Actions) > 3 {
+		a.Actions = a.Actions[:3]
+	}
+	fmt.Println("\n" + accent("● ") + recap)
+	if ask != "" {
+		fmt.Println(bold(ask))
+		for _, x := range a.Actions {
+			if strings.TrimSpace(x.Label) != "" {
+				fmt.Println(dim("  · " + x.Label))
+			}
+		}
+	}
+	b, err := json.Marshal(map[string]any{"recap": recap, "ask": ask, "actions": a.Actions})
+	if err != nil {
+		return "", err
+	}
+	s.emit("wrap", "text", string(b))
+	return "The end-of-work box is shown to the user. Write your closing message now; do not repeat the recap in it.", nil
 }
 
 // Yolu proje klasörüne göre çözer; bağlantılar izlendikten sonra da klasörün dışına çıkamaz.
@@ -175,6 +211,8 @@ func (s *session) runTool(ctx context.Context, c call) string {
 		out, err = s.editFile(a)
 	case "update_plan":
 		out, err = s.updatePlan(a)
+	case "wrap_up":
+		out, err = s.wrapUp(a)
 	case "run_command":
 		out, err = s.runCommand(ctx, a)
 	case "ssh":

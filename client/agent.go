@@ -787,7 +787,7 @@ func (s *session) compact(ctx context.Context) {
 func (s *session) step(ctx context.Context, sub []map[string]any) (string, []call, string) {
 	msgs, quiet := s.msgs, sub != nil
 	// Proje dosyası görevinde ek araçlar ve kalıcı hafıza verilmez: başka işlerden kalan notlar dosyaya karışmasın.
-	env := map[string]any{"os": osName(), "shell": shellName(), "cwd": s.root, "browser": browserPath() != "", "ssh": hasSSH(), "plan": true, "mode": s.mode(), "notes": s.notes(), "extra": !s.initing}
+	env := map[string]any{"os": osName(), "shell": shellName(), "cwd": s.root, "browser": browserPath() != "", "ssh": hasSSH(), "plan": true, "wrap": true, "mode": s.mode(), "notes": s.notes(), "extra": !s.initing}
 	if quiet {
 		msgs = sub
 		env = map[string]any{"os": osName(), "shell": shellName(), "cwd": s.root, "sub": true, "extra": true}
