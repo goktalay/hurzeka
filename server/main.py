@@ -2528,7 +2528,7 @@ async def remote_load(row, key):
     # Sunucu yeniden başladıysa program hâlâ çalışıyor olabilir: son durum olayı neyse o geçerlidir, program ilk yoklamada düzeltir.
     busy = next((e["type"] == "busy" for e in reversed(events) if e["type"] in ("busy", "idle")), False)
     s = {"user": row["user_id"], "key": key, "events": events, "seq": events[-1]["n"] if events else 0, "size": sum(len(e.get("text", "")) for e in events),
-         "busy": busy, "state": "work" if busy else "", "title": row["title"], "mode": "ask", "seen": time.monotonic(), "inbox": asyncio.Queue(maxsize=50), "new": asyncio.Event(), "closed": False, "by": []}
+         "busy": busy, "state": "work" if busy else "", "title": row["title"], "mode": "ask", "fast": None, "seen": time.monotonic(), "inbox": asyncio.Queue(maxsize=50), "new": asyncio.Event(), "closed": False, "by": []}
     REMOTE[row["id"]] = s
     return s
 
@@ -2590,6 +2590,7 @@ RemoteState = Literal["", "think", "write", "call", "run", "ask"]  # programın 
 class RemoteEvents(BaseModel):
     events: list[dict] = Field(max_length=300)
     state: RemoteState | None = None
+    fast: bool | None = None  # hızlı mod; 0.19.1 öncesi programlar bildirmez
 
 
 def remote_wake(s):
@@ -2606,6 +2607,13 @@ def remote_state(s, v):
     s["state"], s["busy"] = v, bool(v)
     remote_wake(s)
     remote_next(s)
+
+
+def remote_fast(s, v):
+    """Programın bildirdiği düşünme derinliği. Durum gibi saklanmaz; sitedeki düğme bunu gösterir."""
+    if v is not None and v != s["fast"]:
+        s["fast"] = v
+        remote_wake(s)
 
 
 def remote_hand(s, text, by="", images=()):
@@ -2631,6 +2639,7 @@ def remote_next(s):
 @app.post("/api/code/agent/{sid}/events")
 async def agent_events(sid: str, b: RemoteEvents, u=Depends(code_user)):
     s = await agent_session(sid, u)
+    remote_fast(s, b.fast)
     fresh = []
     for e in b.events:
         if e.get("type") not in REMOTE_EVENTS:
@@ -2695,10 +2704,11 @@ async def agent_events(sid: str, b: RemoteEvents, u=Depends(code_user)):
 
 
 @app.get("/api/code/agent/{sid}/inbox")
-async def agent_inbox(sid: str, state: RemoteState | None = None, u=Depends(code_user)):
+async def agent_inbox(sid: str, state: RemoteState | None = None, fast: bool | None = None, u=Depends(code_user)):
     """Program bekler: siteden gelen mesaj, onay yanıtı ya da durdurma."""
     s = await agent_session(sid, u)
     remote_state(s, state)
+    remote_fast(s, fast)
     items = []
     try:
         items.append(await asyncio.wait_for(s["inbox"].get(), 25))
@@ -2843,7 +2853,7 @@ async def remote_events(sid: str, after: int = 0, u=Depends(current_user)):
                 await asyncio.wait_for(s["new"].wait(), 25)
             except asyncio.TimeoutError:
                 pass
-        return {"events": [e for e in s["events"] if e["n"] > after], "busy": s["busy"] and not s["closed"], "state": s["state"], "online": not s["closed"], "mode": s["mode"], "role": role,
+        return {"events": [e for e in s["events"] if e["n"] > after], "busy": s["busy"] and not s["closed"], "state": s["state"], "online": not s["closed"], "mode": s["mode"], "fast": s["fast"], "role": role,
                 "queue": [{"id": q["id"], "text": q["text"][:300], "by": q["by"]} for q in s.get("queue", [])]}
     rows = await app.state.db.fetch("SELECT event FROM code_events WHERE session_id=$1 AND n>$2 ORDER BY n LIMIT 3000", sid, after)
     if not rows:

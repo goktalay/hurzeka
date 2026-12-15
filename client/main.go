@@ -17,7 +17,7 @@ import (
 	"time"
 )
 
-var version = "0.19.0"
+var version = "0.19.1"
 
 type config struct {
 	Server string `json:"server"`
@@ -230,6 +230,9 @@ parsed:
 	if cont {
 		if s.load("") {
 			fmt.Println(dim(fmt.Sprintf(msg("resumed"), len(s.msgs))))
+			if s.fast.Load() {
+				fmt.Println(dim(msg("fast")))
+			}
 		} else {
 			fmt.Println(dim(msg("noSaved")))
 		}

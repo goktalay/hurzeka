@@ -93,6 +93,7 @@ type saved struct {
 	ID   string           `json:"id"`
 	Root string           `json:"root"`
 	Msgs []map[string]any `json:"msgs"`
+	Fast bool             `json:"fast,omitempty"` // hızlı mod oturumla birlikte hatırlanır
 }
 
 func statePath(root string) string {
@@ -109,7 +110,7 @@ func (s *session) save() {
 		return
 	}
 	s.mu.Lock()
-	b, _ := json.Marshal(saved{ID: s.resume, Root: s.root, Msgs: s.msgs})
+	b, _ := json.Marshal(saved{ID: s.resume, Root: s.root, Msgs: s.msgs, Fast: s.fast.Load()})
 	s.mu.Unlock()
 	_ = os.WriteFile(p, b, 0o600)
 }
@@ -122,6 +123,7 @@ func (s *session) load(only string) bool {
 		return false
 	}
 	s.msgs, s.resume = v.Msgs, v.ID
+	s.fast.Store(v.Fast)
 	return len(v.Msgs) > 0 || v.ID != ""
 }
 
@@ -155,6 +157,20 @@ func (s *session) notes() string {
 		out += "\n\nProjects in subfolders that have their own " + notesFile + ": " + strings.Join(subs, ", ")
 	}
 	return out
+}
+
+// Düşünme derinliğini değiştirir; siteye anlık durumla birlikte bildirilir, oturum sürdürülünce hatırlanır.
+func (s *session) setFast(on bool) {
+	s.fast.Store(on)
+	s.dirty.Store(true)
+	if s.nowState() == "" { // istek sürerken yazışma değişiyor; o zaman istek bitince saklanır
+		s.save()
+	}
+	if on {
+		fmt.Println(dim(msg("fast")))
+	} else {
+		fmt.Println(dim(msg("deep")))
+	}
 }
 
 // Onay modunu değiştirir ve siteye bildirir.
@@ -352,12 +368,10 @@ func (s *session) repl() {
 				}
 				continue
 			case "/hizli", "/fast":
-				s.fast.Store(true)
-				fmt.Println(dim(msg("fast")))
+				s.setFast(true)
 				continue
 			case "/derin", "/deep":
-				s.fast.Store(false)
-				fmt.Println(dim(msg("deep")))
+				s.setFast(false)
 				continue
 			case "/remote", "/uzaktan":
 				s.toggleRemote()
