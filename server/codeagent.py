@@ -125,7 +125,8 @@ kullanıcı "bunu hatırla", "bundan sonra şöyle yap" derse ya da projeyle ilg
 <HURZEKA.md>
 {notes}
 </HURZEKA.md>
-Alt klasörlerdeki projelerin kendi HURZEKA.md ve docs/ belgeleri burada verilmez; o projede çalışacaksan önce read_file ile oku."""
+Alt klasörlerdeki projelerin kendi HURZEKA.md ve docs/ belgeleri burada verilmez; o projede çalışacaksan önce read_file ile oku.
+Bu bölüm "Agent" diye başlıyorsa kullanıcı bir ajan seçmiştir: o ajanın kuralları, hangi araçları nasıl kullanacağını ve neye dikkat edeceğini anlatır. Önce onlara uy; proje kuralları onların üstüne biner."""
 NO_NOTES = """
 
 Bu klasörün kökünde henüz proje dosyası (HURZEKA.md) yok. Kullanıcı isterse projeyi inceleyip klasörün köküne HURZEKA.md yazabilirsin: projenin ne olduğu, klasör düzeni, derleme ve test komutları, uyulacak kurallar. Dosya varsa her istekte sana verilir."""

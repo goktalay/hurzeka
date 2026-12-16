@@ -73,6 +73,7 @@ type session struct {
 	fullCode string          // son adımın hata kodu
 	mendFull bool            // bağlam dolarsa kullanıcıya sormadan özetleyip yeniden dene
 	fast     atomic.Bool     // hızlı mod: düşünme kapalı (think=false); site ya da /hizli ile açılır
+	agent    string          // seçili ajan: kuralları, hazır komutları ve MCP sunucuları bu klasörden gelir
 	once     sync.Once
 }
 
@@ -90,10 +91,11 @@ func (s *session) quit() {
 
 // Klasörün son oturumu: konuşma ve sitedeki oturum kimliği. "hurzeka -c" bununla kaldığı yerden sürer.
 type saved struct {
-	ID   string           `json:"id"`
-	Root string           `json:"root"`
-	Msgs []map[string]any `json:"msgs"`
-	Fast bool             `json:"fast,omitempty"` // hızlı mod oturumla birlikte hatırlanır
+	ID    string           `json:"id"`
+	Root  string           `json:"root"`
+	Msgs  []map[string]any `json:"msgs"`
+	Fast  bool             `json:"fast,omitempty"`  // hızlı mod oturumla birlikte hatırlanır
+	Agent string           `json:"agent,omitempty"` // seçili ajan da hatırlanır
 }
 
 func statePath(root string) string {
@@ -110,7 +112,7 @@ func (s *session) save() {
 		return
 	}
 	s.mu.Lock()
-	b, _ := json.Marshal(saved{ID: s.resume, Root: s.root, Msgs: s.msgs, Fast: s.fast.Load()})
+	b, _ := json.Marshal(saved{ID: s.resume, Root: s.root, Msgs: s.msgs, Fast: s.fast.Load(), Agent: s.agent})
 	s.mu.Unlock()
 	_ = os.WriteFile(p, b, 0o600)
 }
@@ -124,6 +126,9 @@ func (s *session) load(only string) bool {
 	}
 	s.msgs, s.resume = v.Msgs, v.ID
 	s.fast.Store(v.Fast)
+	if isDir(agentDir(v.Agent)) { // ajan silinmişse oturum ajansız sürer
+		s.agent = v.Agent
+	}
 	return len(v.Msgs) > 0 || v.ID != ""
 }
 
@@ -134,6 +139,11 @@ const maxBrowses = 20
 const notesFile = "HURZEKA.md"
 
 func (s *session) notes() string {
+	// Ajanın kuralları önce gelir: proje kuralları onun üstüne biner.
+	head := ""
+	if r := strings.TrimSpace(agentRules(s.agent)); r != "" {
+		head = "Agent \"" + s.agent + "\", as the user set it up:\n" + r + "\n\n"
+	}
 	b, _ := os.ReadFile(filepath.Join(s.root, notesFile))
 	if len(b) > 24_000 {
 		b = b[:24_000]
@@ -156,7 +166,7 @@ func (s *session) notes() string {
 	if len(subs) > 0 {
 		out += "\n\nProjects in subfolders that have their own " + notesFile + ": " + strings.Join(subs, ", ")
 	}
-	return out
+	return head + out
 }
 
 // Düşünme derinliğini değiştirir; siteye anlık durumla birlikte bildirilir, oturum sürdürülünce hatırlanır.
@@ -376,6 +386,11 @@ func (s *session) repl() {
 				continue
 			case "/remote", "/uzaktan":
 				s.toggleRemote()
+				continue
+			}
+			if low := strings.ToLower(text); low == "/ajan" || low == "/agent" || strings.HasPrefix(low, "/ajan ") || strings.HasPrefix(low, "/agent ") {
+				_, rest, _ := strings.Cut(text, " ")
+				s.pickAgent(strings.TrimSpace(rest))
 				continue
 			}
 			text = s.expand(text)
@@ -680,6 +695,11 @@ func (s *session) expand(text string) string {
 		return text
 	}
 	b, err := os.ReadFile(filepath.Join(s.root, ".hurzeka", "commands", name+".md"))
+	if err != nil { // projede yoksa ajanın hazır komutlarına bakılır
+		if p := agentCommand(s.agent, name); p != "" {
+			b, err = os.ReadFile(p)
+		}
+	}
 	if err != nil || len(b) > 20_000 {
 		return text
 	}
@@ -787,7 +807,8 @@ func (s *session) compact(ctx context.Context) {
 func (s *session) step(ctx context.Context, sub []map[string]any) (string, []call, string) {
 	msgs, quiet := s.msgs, sub != nil
 	// Proje dosyası görevinde ek araçlar ve kalıcı hafıza verilmez: başka işlerden kalan notlar dosyaya karışmasın.
-	env := map[string]any{"os": osName(), "shell": shellName(), "cwd": s.root, "browser": browserPath() != "", "ssh": hasSSH(), "plan": true, "wrap": true, "quiz": true, "mode": s.mode(), "notes": s.notes(), "extra": !s.initing}
+	env := map[string]any{"os": osName(), "shell": shellName(), "cwd": s.root, "browser": browserPath() != "", "ssh": hasSSH(), "plan": true, "wrap": true, "quiz": true, "mode": s.mode(), "notes": s.notes(), "extra": !s.initing,
+		"agent": s.agent, "agents": agentNames()}
 	if quiet {
 		msgs = sub
 		env = map[string]any{"os": osName(), "shell": shellName(), "cwd": s.root, "sub": true, "extra": true}

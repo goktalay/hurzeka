@@ -2095,7 +2095,9 @@ class CodeEnv(BaseModel):
     wrap: bool = False  # program iş sonu kutusunu gösterebiliyor
     quiz: bool = False  # program soru kartını gösterebiliyor
     mode: Literal["ask", "edits", "plan", "auto"] = "ask"
-    notes: str = Field(default="", max_length=40_000)  # proje klasöründeki HURZEKA.md
+    notes: str = Field(default="", max_length=40_000)  # proje klasöründeki HURZEKA.md ve seçili ajanın kuralları
+    agent: str = Field(default="", max_length=40)  # seçili ajan
+    agents: list[str] = Field(default=[], max_length=40)  # bilgisayarda kurulu ajanlar
     extra: bool = False  # program arama, hafıza, arka plan komutu ve yardımcı araçlarını biliyor
     sub: bool = False  # yardımcı araştırmacının adımı: yalnızca okuma araçları
 
@@ -2530,7 +2532,7 @@ async def remote_load(row, key):
     # Sunucu yeniden başladıysa program hâlâ çalışıyor olabilir: son durum olayı neyse o geçerlidir, program ilk yoklamada düzeltir.
     busy = next((e["type"] == "busy" for e in reversed(events) if e["type"] in ("busy", "idle")), False)
     s = {"user": row["user_id"], "key": key, "events": events, "seq": events[-1]["n"] if events else 0, "size": sum(len(e.get("text", "")) for e in events),
-         "busy": busy, "state": "work" if busy else "", "title": row["title"], "mode": "ask", "fast": None, "seen": time.monotonic(), "inbox": asyncio.Queue(maxsize=50), "new": asyncio.Event(), "closed": False, "by": []}
+         "busy": busy, "state": "work" if busy else "", "title": row["title"], "mode": "ask", "fast": None, "agent": "", "agents": [], "cmds": [], "seen": time.monotonic(), "inbox": asyncio.Queue(maxsize=50), "new": asyncio.Event(), "closed": False, "by": []}
     REMOTE[row["id"]] = s
     return s
 
@@ -2615,9 +2617,10 @@ def remote_state(s, v):
     remote_next(s)
 
 
-def remote_modes(s, fast, mode):
-    """Programın bildirdiği düşünme derinliği ve onay modu. Durum gibi saklanmaz: sunucu yeniden başlayınca program yeniden bildirir."""
-    for k, v in (("fast", fast), ("mode", mode)):
+def remote_modes(s, fast, mode, agent=None, agents=None, cmds=None):
+    """Programın bildirdiği düşünme derinliği, onay modu ve ajan. Durum gibi saklanmaz: sunucu yeniden başlayınca program yeniden bildirir."""
+    for k, v in (("fast", fast), ("mode", mode), ("agent", agent), ("agents", None if agents is None else [a for a in agents.split(",") if a][:40]),
+                    ("cmds", None if cmds is None else [a for a in cmds.split(",") if a][:40])):
         if v is not None and v != s[k]:
             s[k] = v
             remote_wake(s)
@@ -2711,11 +2714,12 @@ async def agent_events(sid: str, b: RemoteEvents, u=Depends(code_user)):
 
 
 @app.get("/api/code/agent/{sid}/inbox")
-async def agent_inbox(sid: str, state: RemoteState | None = None, fast: bool | None = None, mode: RemoteMode | None = None, u=Depends(code_user)):
+async def agent_inbox(sid: str, state: RemoteState | None = None, fast: bool | None = None, mode: RemoteMode | None = None,
+                      agent: str = Query(default=None, max_length=40), agents: str = Query(default=None, max_length=1_600), cmds: str = Query(default=None, max_length=1_600), u=Depends(code_user)):
     """Program bekler: siteden gelen mesaj, onay yanıtı ya da durdurma."""
     s = await agent_session(sid, u)
     remote_state(s, state)
-    remote_modes(s, fast, mode)
+    remote_modes(s, fast, mode, agent, agents, cmds)
     items = []
     try:
         items.append(await asyncio.wait_for(s["inbox"].get(), 25))
@@ -2860,7 +2864,7 @@ async def remote_events(sid: str, after: int = 0, u=Depends(current_user)):
                 await asyncio.wait_for(s["new"].wait(), 25)
             except asyncio.TimeoutError:
                 pass
-        return {"events": [e for e in s["events"] if e["n"] > after], "busy": s["busy"] and not s["closed"], "state": s["state"], "online": not s["closed"], "mode": s["mode"], "fast": s["fast"], "role": role,
+        return {"events": [e for e in s["events"] if e["n"] > after], "busy": s["busy"] and not s["closed"], "state": s["state"], "online": not s["closed"], "mode": s["mode"], "fast": s["fast"], "agent": s["agent"], "agents": s["agents"], "cmds": s["cmds"], "role": role,
                 "queue": [{"id": q["id"], "text": q["text"][:300], "by": q["by"]} for q in s.get("queue", [])]}
     rows = await app.state.db.fetch("SELECT event FROM code_events WHERE session_id=$1 AND n>$2 ORDER BY n LIMIT 3000", sid, after)
     if not rows:
@@ -2869,7 +2873,7 @@ async def remote_events(sid: str, after: int = 0, u=Depends(current_user)):
 
 
 class RemoteSend(BaseModel):
-    type: Literal["message", "answer", "stop", "mode", "effort", "close", "undo"]  # mode: onay modu; effort: düşünme derinliği (hızlı/derin); close: uzaktan kontrolü kapatır; undo: son isteğin dosya değişikliklerini geri alır
+    type: Literal["message", "answer", "stop", "mode", "effort", "close", "undo", "agent"]  # mode: onay modu; effort: düşünme derinliği (hızlı/derin); close: uzaktan kontrolü kapatır; undo: son isteğin dosya değişikliklerini geri alır; agent: ajan seçer (ad text ile, boş ad kapatır)
     images: list[str] = Field(default=[], max_length=4)  # mesaja eklenen görseller (data:image/...;base64)
     text: str = Field(default="", max_length=20_000)
     ask: str = Field(default="", max_length=40)

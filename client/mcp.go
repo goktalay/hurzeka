@@ -108,6 +108,9 @@ func (s *session) startMCP() {
 	for k, v := range global.Servers {
 		confs[k] = v
 	}
+	for k, v := range agentMCP(s.agent) { // seçili ajanın araçları; kullanıcının kendi klasöründe olduğu için sorulmaz
+		confs[k] = v
+	}
 	if local, raw := readMCP(filepath.Join(s.root, ".mcp.json")); len(local.Servers) > 0 && s.trustMCP(raw, local) {
 		for k, v := range local.Servers {
 			confs[k] = v

@@ -9,9 +9,11 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/user"
 	"runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -238,7 +240,8 @@ func (r *remote) poll() {
 			Items []answer `json:"items"`
 		}
 		id := r.sid()
-		st := r.call("GET", fmt.Sprintf("%s/inbox?state=%s&fast=%t&mode=%s", id, r.s.nowState(), r.s.fast.Load(), r.s.mode()), nil, &in, 40*time.Second)
+		st := r.call("GET", fmt.Sprintf("%s/inbox?state=%s&fast=%t&mode=%s&agent=%s&agents=%s&cmds=%s", id, r.s.nowState(), r.s.fast.Load(), r.s.mode(),
+			url.QueryEscape(r.s.agent), url.QueryEscape(strings.Join(agentNames(), ",")), url.QueryEscape(strings.Join(agentCommandNames(r.s.agent), ","))), nil, &in, 40*time.Second)
 		if st != 200 {
 			if refused(st) {
 				r.lost(id, st)
@@ -270,6 +273,11 @@ func (r *remote) poll() {
 				r.s.interrupt()
 			case "mode":
 				r.s.setMode(it.Value)
+			case "agent": // sitedeki ajan seçimi; ad text ile gelir, boş ad ajanı kapatır
+				if it.Text == "" || isDir(agentDir(it.Text)) {
+					fmt.Println()
+					r.s.pickAgent(map[bool]string{true: "yok", false: it.Text}[it.Text == ""])
+				}
 			case "effort":
 				fmt.Println()
 				r.s.setFast(it.Value == "fast")
