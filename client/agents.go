@@ -127,17 +127,23 @@ func (s *session) pickAgent(name string) {
 		} else {
 			fmt.Println(dim(fmt.Sprintf(msg("agentNow"), s.agent)))
 		}
+		fmt.Println(dim(msg(map[bool]string{true: "agentPinned", false: "agentAutoOn"}[s.pinned])))
 		if list := agentNames(); len(list) > 0 {
 			fmt.Println(dim(fmt.Sprintf(msg("agentList"), strings.Join(list, ", "))))
 		} else {
 			fmt.Println(dim(fmt.Sprintf(msg("agentEmpty"), agentsDir())))
 		}
+	case name == "oto" || name == "auto":
+		s.pinned = false
+		fmt.Println(dim(msg("agentAutoOn")))
 	case name == "yok" || name == "none" || name == "kapat":
+		s.pinned = true
 		s.setAgent("")
 		fmt.Println(dim(msg("agentOff")))
 	case agentDir(name) == "" || !isDir(agentDir(name)):
 		fmt.Println(red(fmt.Sprintf(msg("agentUnknown"), name)))
 	default:
+		s.pinned = true
 		s.setAgent(name)
 		fmt.Println(dim(fmt.Sprintf(msg("agentNow"), name)))
 		if agentRules(name) == "" {
@@ -165,4 +171,82 @@ func (s *session) setAgent(name string) {
 	s.dirty.Store(true)
 	s.save()
 	s.emit("notice", "text", strings.TrimSpace(fmt.Sprintf(msg("agentNow"), name)))
+}
+
+// --- Ajanı kendi seçmesi ---------------------------------------------------
+//
+// Kullanıcı ajan seçmez: her isteğin başında istek metni kurulu ajanların anahtar
+// kelimeleriyle karşılaştırılır, en çok tutan ajan kendiliğinden devreye girer.
+// Anahtar kelimeler agent.md içindeki "Ne zaman:" (ya da "When:") satırından gelir;
+// o satır yoksa ajanın adı, hazır komutları ve MCP sunucularının adları kullanılır.
+// /ajan ile elle seçilirse o oturumda otomatik seçim durur.
+
+// Türkçe büyük harfleri de doğru küçültür: İ→i, I→ı.
+func foldTR(s string) string {
+	r := strings.NewReplacer("İ", "i", "I", "ı", "Ş", "ş", "Ğ", "ğ", "Ü", "ü", "Ö", "ö", "Ç", "ç")
+	return strings.ToLower(r.Replace(s))
+}
+
+// Ajanın anahtar kelimeleri, hepsi küçük harf.
+func agentKeys(name string) []string {
+	seen := map[string]bool{}
+	var out []string
+	add := func(k string) {
+		k = strings.TrimSpace(foldTR(k))
+		if len([]rune(k)) >= 3 && !seen[k] {
+			seen[k] = true
+			out = append(out, k)
+		}
+	}
+	add(name)
+	for _, line := range strings.Split(agentRules(name), "\n") {
+		l := strings.TrimSpace(strings.TrimLeft(line, "#*- "))
+		for _, p := range []string{"ne zaman:", "when:"} {
+			if rest, ok := strings.CutPrefix(foldTR(l), p); ok {
+				for _, k := range strings.Split(rest, ",") {
+					add(k)
+				}
+			}
+		}
+	}
+	for _, c := range agentCommandNames(name) {
+		add(c)
+	}
+	for k := range agentMCP(name) {
+		add(k)
+	}
+	return out
+}
+
+// İstek metnine en çok uyan ajan; hiçbiri tutmazsa boş. Ajanın kendi adı daha ağır sayılır.
+func autoAgent(text string) string {
+	low := foldTR(text)
+	best, score := "", 0
+	for _, name := range agentNames() {
+		n := 0
+		for _, k := range agentKeys(name) {
+			if strings.Contains(low, k) {
+				if k == foldTR(name) {
+					n += 3
+				} else {
+					n++
+				}
+			}
+		}
+		if n > score {
+			best, score = name, n
+		}
+	}
+	return best
+}
+
+// Her isteğin başında çağrılır: uygun ajan varsa ona geçilir. Elle seçim yapılmışsa dokunulmaz.
+func (s *session) autoPick(text string) {
+	if s.pinned || strings.TrimSpace(text) == "" {
+		return
+	}
+	if a := autoAgent(text); a != "" && a != s.agent {
+		s.setAgent(a)
+		fmt.Println(dim(fmt.Sprintf(msg("agentAuto"), a)))
+	}
 }

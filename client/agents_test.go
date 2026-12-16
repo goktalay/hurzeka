@@ -100,3 +100,59 @@ func TestExpandAgentCommand(t *testing.T) {
 		t.Errorf("ajan seçili değilken komut çalışmamalı: %q", got)
 	}
 }
+
+// Ajanı istekten kendi seçmesi: anahtar kelimeler agent.md'deki "Ne zaman:" satırından,
+// o yoksa addan, komutlardan ve MCP sunucularının adlarından gelir.
+func TestAutoAgent(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HURZEKA_CONFIG_DIR", dir)
+	write := func(p, body string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(filepath.Join(dir, "agents", "solidcraft", "agent.md"),
+		"# SolidCraft\n\nNe zaman: parça, 3b, baskı, parametrik, step\n\nÖlçüler parametre olsun.\n")
+	write(filepath.Join(dir, "agents", "fusion", "agent.md"),
+		"# Fusion\n- When: fusion, montaj, bileşen\n")
+	write(filepath.Join(dir, "agents", "kodlama", "commands", "testler.md"), "testleri çalıştır")
+
+	for _, c := range []struct{ text, want string }{
+		{"şu kutuya 3B baskı için delik aç", "solidcraft"},
+		{"PARÇANIN ölçüsünü büyüt", "solidcraft"},
+		{"montajdaki bileşeni yerinden oynat", "fusion"},
+		{"Fusion'da ölçüyü değiştir", "fusion"},
+		{"testler çalışsın", "kodlama"},
+		{"bugün hava nasıl", ""},
+		{"", ""},
+	} {
+		if got := autoAgent(c.text); got != c.want {
+			t.Errorf("autoAgent(%q) = %q, beklenen %q", c.text, got, c.want)
+		}
+	}
+
+	// Elle seçim otomatiği durdurur; /ajan oto geri açar.
+	s := &session{root: t.TempDir()}
+	s.autoPick("parça tasarla")
+	if s.agent != "solidcraft" {
+		t.Fatalf("otomatik seçim olmadı: %q", s.agent)
+	}
+	s.pinned = true
+	s.autoPick("montajdaki bileşeni oynat")
+	if s.agent != "solidcraft" {
+		t.Errorf("elle seçim bozuldu: %q", s.agent)
+	}
+	s.pinned = false
+	s.autoPick("montajdaki bileşeni oynat")
+	if s.agent != "fusion" {
+		t.Errorf("otomatik seçim geri açılmadı: %q", s.agent)
+	}
+	s.autoPick("bugün hava nasıl")
+	if s.agent != "fusion" {
+		t.Errorf("hiçbiri tutmayınca ajan değişmemeli: %q", s.agent)
+	}
+}

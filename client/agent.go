@@ -73,7 +73,8 @@ type session struct {
 	fullCode string          // son adımın hata kodu
 	mendFull bool            // bağlam dolarsa kullanıcıya sormadan özetleyip yeniden dene
 	fast     atomic.Bool     // hızlı mod: düşünme kapalı (think=false); site ya da /hizli ile açılır
-	agent    string          // seçili ajan: kuralları, hazır komutları ve MCP sunucuları bu klasörden gelir
+	agent    string          // o anki ajan: kuralları, hazır komutları ve MCP sunucuları bu klasörden gelir
+	pinned   bool            // ajan /ajan ile elle seçildi: otomatik seçim bu oturumda durur
 	once     sync.Once
 }
 
@@ -393,11 +394,13 @@ func (s *session) repl() {
 				s.pickAgent(strings.TrimSpace(rest))
 				continue
 			}
+			s.autoPick(text)
 			text = s.expand(text)
 		case <-s.done:
 			return
 		case it := <-first:
 			text = it.Text
+			s.autoPick(text)
 			fmt.Println(accent("› ") + text)
 		case it := <-remote:
 			if it.Type == "undo" {
@@ -405,6 +408,7 @@ func (s *session) repl() {
 				s.save()
 				continue
 			}
+			s.autoPick(it.Text)
 			text, images = s.expand(it.Text), it.Images
 			if isInit(text) {
 				images = nil
