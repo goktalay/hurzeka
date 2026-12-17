@@ -126,6 +126,8 @@ File changes and commands need your approval; you can allow them for the session
 	"agentNoRules":       {"Bu ajanın %s dosyası yok: yalnızca hazır komutları ve araçları kullanılır.", "This agent has no %s file: only its ready-made commands and tools are used."},
 	"deep":               {"Derin mod: düşünme açık, zor işlerde daha iyi.", "Deep mode: thinking on, better on hard tasks."},
 	"stopped":            {"Durduruldu.", "Stopped."},
+	"mcpAgain":           {"MCP sunucusu kapanmıştı, yeniden başlatıldı.", "The MCP server had stopped; it was restarted."},
+	"loopStop":           {"Aynı çağrı aynı hatayı veriyor; başka bir yol denenecek.", "The same call keeps failing the same way; trying another way."},
 	"blocked":            {"Bu istek içerik kurallarına takıldı.", "This request was stopped by the content rules."},
 	"cut":                {"Yanıt modelin bağlam sınırında kesildi; sürdürmek için \"devam et\" yaz.", "The answer was cut at the model's context limit; type \"continue\" to carry on."},
 	"looping":            {"Aynı adım art arda yinelendi; durduruldu. Ne yapılacağını yazarsan sürdürürüm.", "The same step kept repeating, so I stopped. Tell me what to do and I will continue."},

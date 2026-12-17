@@ -60,6 +60,9 @@ type mcpServer struct {
 	err   error
 	tools int
 
+	root string     // yerel sunucunun çalışma klasörü: süreç ölürse aynı yerde yeniden başlatılır
+	rv   sync.Mutex // aynı anda tek yeniden başlatma
+
 	mu      sync.Mutex
 	next    int
 	waiting map[int]chan rpcReply
@@ -273,7 +276,17 @@ func (s *session) runMCP(ctx context.Context, c call) string {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
-	raw, err := t.server.request(ctx, "tools/call", map[string]any{"name": t.name, "arguments": a})
+	args := map[string]any{"name": t.name, "arguments": a}
+	raw, err := t.server.request(ctx, "tools/call", args)
+	if err != nil && t.server.down() { // süreç kapanmış: ayağa kaldırıp bir kez daha dene
+		if rerr := t.server.revive(); rerr != nil {
+			err = fmt.Errorf("the MCP server %q has stopped and could not be restarted: %v", t.server.name, rerr)
+		} else {
+			fmt.Println(dim("  " + msg("mcpAgain")))
+			s.emit("notice", "text", msg("mcpAgain"))
+			raw, err = t.server.request(ctx, "tools/call", args)
+		}
+	}
 	if err != nil {
 		fmt.Println(dim("  " + err.Error()))
 		s.emit("result", "text", err.Error())
@@ -331,32 +344,11 @@ func (s *session) runMCP(ctx context.Context, c call) string {
 
 // Bağlanır, tanışır ve araç listesini alır.
 func (m *mcpServer) connect(root string) ([]mcpTool, error) {
-	expand := func(v string) string { return os.Expand(v, os.Getenv) }
 	if m.conf.Command != "" {
-		args := make([]string, len(m.conf.Args))
-		for i, a := range m.conf.Args {
-			args[i] = expand(a)
-		}
-		cmd := exec.Command(expand(m.conf.Command), args...)
-		cmd.Dir = root
-		cmd.Env = os.Environ()
-		for k, v := range m.conf.Env {
-			cmd.Env = append(cmd.Env, k+"="+expand(v))
-		}
-		hide(cmd)
-		in, err := cmd.StdinPipe()
-		if err != nil {
+		m.root = root
+		if err := m.spawn(); err != nil {
 			return nil, err
 		}
-		out, err := cmd.StdoutPipe()
-		if err != nil {
-			return nil, err
-		}
-		if err := cmd.Start(); err != nil {
-			return nil, err
-		}
-		m.cmd, m.in = cmd, in
-		go m.read(out)
 	} else if m.conf.URL == "" {
 		return nil, errors.New("command or url is required")
 	} else if m.conf.Type == "sse" {
@@ -364,17 +356,7 @@ func (m *mcpServer) connect(root string) ([]mcpTool, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	raw, err := m.request(ctx, "initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{},
-		"clientInfo": map[string]string{"name": "hurzeka-code", "version": version}})
-	if err != nil {
-		return nil, err
-	}
-	var init struct {
-		ProtocolVersion string `json:"protocolVersion"`
-	}
-	_ = json.Unmarshal(raw, &init)
-	m.proto = init.ProtocolVersion
-	if err := m.send(ctx, map[string]any{"jsonrpc": "2.0", "method": "notifications/initialized"}, 0); err != nil {
+	if err := m.hello(ctx); err != nil {
 		return nil, err
 	}
 	var tools []mcpTool
@@ -422,10 +404,95 @@ func (m *mcpServer) connect(root string) ([]mcpTool, error) {
 	return tools, nil
 }
 
+// Yerel sunucunun sürecini başlatır. Çıktısını okuyan iş parçacığı, süreç bitince kendi dead kanalını kapatır.
+func (m *mcpServer) spawn() error {
+	expand := func(v string) string { return os.Expand(v, os.Getenv) }
+	args := make([]string, len(m.conf.Args))
+	for i, a := range m.conf.Args {
+		args[i] = expand(a)
+	}
+	cmd := exec.Command(expand(m.conf.Command), args...)
+	cmd.Dir = m.root
+	cmd.Env = os.Environ()
+	for k, v := range m.conf.Env {
+		cmd.Env = append(cmd.Env, k+"="+expand(v))
+	}
+	hide(cmd)
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		return err
+	}
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	dead := make(chan struct{})
+	m.mu.Lock()
+	m.cmd, m.in, m.dead = cmd, in, dead
+	m.mu.Unlock()
+	go m.read(out, dead)
+	return nil
+}
+
+// Tanışma: sürüm bildirilir ve sunucu hazır sayılır.
+func (m *mcpServer) hello(ctx context.Context) error {
+	raw, err := m.request(ctx, "initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{},
+		"clientInfo": map[string]string{"name": "hurzeka-code", "version": version}})
+	if err != nil {
+		return err
+	}
+	var init struct {
+		ProtocolVersion string `json:"protocolVersion"`
+	}
+	_ = json.Unmarshal(raw, &init)
+	m.mu.Lock()
+	m.proto = init.ProtocolVersion
+	m.mu.Unlock()
+	return m.send(ctx, map[string]any{"jsonrpc": "2.0", "method": "notifications/initialized"}, 0)
+}
+
+// Yerel sunucunun süreci bitmiş mi: kullanıcı ya da başka bir komut kapatmış olabilir.
+func (m *mcpServer) down() bool {
+	if m.conf.Command == "" {
+		return false
+	}
+	m.mu.Lock()
+	dead := m.dead
+	m.mu.Unlock()
+	select {
+	case <-dead:
+		return true
+	default:
+		return false
+	}
+}
+
+// Ölen yerel sunucuyu yeniden başlatır: oturumun geri kalanı bozulmasın, araçlar yeniden çalışsın.
+func (m *mcpServer) revive() error {
+	if m.conf.Command == "" {
+		return errors.New("this MCP server is not a local process")
+	}
+	m.rv.Lock()
+	defer m.rv.Unlock()
+	if !m.down() { // başka bir çağrı bizden önce ayağa kaldırmış
+		return nil
+	}
+	m.close()
+	if err := m.spawn(); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	return m.hello(ctx)
+}
+
 func (m *mcpServer) close() {
 	m.mu.Lock()
 	cmd, in := m.cmd, m.in
-	m.cmd = nil
+	m.cmd, m.in = nil, nil
 	m.mu.Unlock()
 	if cmd == nil {
 		return
@@ -441,8 +508,8 @@ func (m *mcpServer) close() {
 }
 
 // Yerel sunucunun çıktısını okur: yanıtları bekleyene verir, sunucunun kendi isteklerini yanıtlar.
-func (m *mcpServer) read(out io.Reader) {
-	defer close(m.dead)
+func (m *mcpServer) read(out io.Reader, dead chan struct{}) {
+	defer close(dead)
 	sc := bufio.NewScanner(out)
 	sc.Buffer(make([]byte, 1<<16), 16<<20)
 	for sc.Scan() {
@@ -493,6 +560,7 @@ func (m *mcpServer) request(ctx context.Context, method string, params any) (jso
 	id := m.next
 	ch := make(chan rpcReply, 1)
 	m.waiting[id] = ch
+	dead := m.dead
 	m.mu.Unlock()
 	defer func() {
 		m.mu.Lock()
@@ -508,7 +576,7 @@ func (m *mcpServer) request(ctx context.Context, method string, params any) (jso
 			return nil, fmt.Errorf("%s (%d)", r.Error.Message, r.Error.Code)
 		}
 		return r.Result, nil
-	case <-m.dead:
+	case <-dead:
 		return nil, errors.New("the MCP server exited")
 	case <-ctx.Done():
 		if method != "initialize" { // sunucu boşuna çalışmasın

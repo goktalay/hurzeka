@@ -75,6 +75,8 @@ type session struct {
 	fast     atomic.Bool     // hızlı mod: düşünme kapalı (think=false); site ya da /hizli ile açılır
 	agent    string          // o anki ajan: kuralları, hazır komutları ve MCP sunucuları bu klasörden gelir
 	pinned   bool            // ajan /ajan ile elle seçildi: otomatik seçim bu oturumda durur
+	failSig  string          // üst üste aynı hatayı veren araç çağrısı
+	failN    int             // kaç kez
 	once     sync.Once
 }
 
@@ -547,7 +549,7 @@ func (s *session) turn(text string, images []string) {
 				s.emit("notice", "text", msg("stopped"))
 				return
 			}
-			out := s.runTool(ctx, c)
+			out := s.loopGuard(c, s.runTool(ctx, c))
 			s.msgs = append(s.msgs, map[string]any{"role": "tool", "tool_call_id": c.ID, "content": out})
 			stepOut += c.Name + "\n" + out + "\n"
 		}
@@ -804,6 +806,26 @@ func (s *session) compact(ctx context.Context) {
 	if cut {
 		fmt.Println(dim(msg("trimmed")))
 	}
+}
+
+// Aynı araç, aynı argümanlarla, aynı hatayı üst üste verirse model döngüye girmiştir: sonuca bir uyarı
+// eklenir, böylece ya başka bir yol dener ya da durup kullanıcıya söyler.
+func (s *session) loopGuard(c call, out string) string {
+	if !strings.HasPrefix(out, "Error:") {
+		s.failSig, s.failN = "", 0
+		return out
+	}
+	if sig := c.Name + "\x00" + c.Arguments + "\x00" + out; sig != s.failSig {
+		s.failSig, s.failN = sig, 1
+		return out
+	}
+	s.failN++
+	if s.failN < 3 {
+		return out
+	}
+	fmt.Println(dim("  " + msg("loopStop")))
+	return out + fmt.Sprintf("\n\n[This exact call has now failed %d times in a row with the same error. Do not repeat it. "+
+		"Either take a different approach, or stop and tell the user plainly what is blocking you and what they can do about it.]", s.failN)
 }
 
 // Bir model adımı: metni ekrana akıtır, araç çağrılarını döndürür.
