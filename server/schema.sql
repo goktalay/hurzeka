@@ -237,7 +237,8 @@ DO $$ BEGIN
   END IF;
 END $$;
 
--- Hürzeka Code oturumları: program kapansa da yazışma sitede okunabilir ve aynı klasörde sürdürülebilir.
+-- Hürzeka Code oturumları: yalnızca uzaktan kontrol açıkken burada durur. Kontrol kapanınca kayıt ve
+-- olayları silinir; yazışmanın asıl kopyası kullanıcının bilgisayarındadır.
 CREATE TABLE IF NOT EXISTS code_sessions (
   id text PRIMARY KEY,
   user_id uuid NOT NULL REFERENCES users ON DELETE CASCADE,

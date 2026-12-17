@@ -2503,12 +2503,25 @@ def remote_sweep():
         HOSTS.pop(hid, None)
 
 
-def remote_drop(sid):
-    """Bağlantı biter; yazışma veritabanında kalır."""
+def remote_drop(sid, purge=True):
+    """Bağlantı biter. Uzaktan kontrol kapalıyken oturumun sunucuda izi kalmaz: kayıt ve olaylar
+    silinir, yazışma yalnızca kullanıcının bilgisayarında durur (program kendi kopyasını saklar ve
+    aynı klasörde yeniden bağlanınca konuşmayı yeniden gönderir). purge=False yalnızca oturum hemen
+    yeniden kurulurken kullanılır."""
     s = REMOTE.pop(sid, None)
     if s:
         s["closed"] = True
         s["new"].set()
+    if purge:
+        asyncio.create_task(remote_purge(sid))
+
+
+async def remote_purge(sid):
+    """Oturumu veritabanından siler; olayları code_events üzerinden birlikte gider (ON DELETE CASCADE)."""
+    try:
+        await app.state.db.execute("DELETE FROM code_sessions WHERE id=$1", sid)
+    except Exception as e:  # sunucu kapanıyor olabilir; bir dahaki temizlikte gider
+        log.warning("oturum silinemedi %s: %s", sid, e)
 
 
 async def remote_row(sid: str, uid):
@@ -2560,7 +2573,7 @@ async def agent_open(b: RemoteOpen, request: Request, u=Depends(code_user)):
     if not row and sum(1 for v in REMOTE.values() if v["user"] == u["id"]) >= 5:
         raise fail(429, "rate_limited")
     if row:
-        remote_drop(row["id"])
+        remote_drop(row["id"], purge=False)  # aynı oturum hemen yeniden kuruluyor
         await db.execute("UPDATE code_sessions SET key_id=$2,name=$3,os=$4,info=$5,seen_at=now() WHERE id=$1", row["id"], u["key_id"], clean(b.name) or "?", clean(b.os), remote_info(b, request))
         await remote_load(row, u["key_id"])
         return {"id": row["id"], "resumed": True}
@@ -2705,11 +2718,14 @@ async def agent_events(sid: str, b: RemoteEvents, u=Depends(code_user)):
     remote_next(s)
     if not fresh:
         return {}
-    async with app.state.db.acquire() as c, c.transaction():
-        await c.executemany("INSERT INTO code_events(session_id,n,event) VALUES($1,$2,$3) ON CONFLICT DO NOTHING", [(sid, e["n"], json.dumps(e, ensure_ascii=False)) for e in fresh])
-        await c.execute("UPDATE code_sessions SET title=$2,seen_at=now() WHERE id=$1", sid, s["title"])
-        if cut:
-            await c.execute("DELETE FROM code_events WHERE session_id=$1 AND n<$2", sid, cut)
+    try:
+        async with app.state.db.acquire() as c, c.transaction():
+            await c.executemany("INSERT INTO code_events(session_id,n,event) VALUES($1,$2,$3) ON CONFLICT DO NOTHING", [(sid, e["n"], json.dumps(e, ensure_ascii=False)) for e in fresh])
+            await c.execute("UPDATE code_sessions SET title=$2,seen_at=now() WHERE id=$1", sid, s["title"])
+            if cut:
+                await c.execute("DELETE FROM code_events WHERE session_id=$1 AND n<$2", sid, cut)
+    except asyncpg.ForeignKeyViolationError:  # oturum bu arada kapandı ve silindi
+        pass
     return {}
 
 
