@@ -237,8 +237,9 @@ DO $$ BEGIN
   END IF;
 END $$;
 
--- Hürzeka Code oturumları: yalnızca uzaktan kontrol açıkken burada durur. Kontrol kapanınca kayıt ve
--- olayları silinir; yazışmanın asıl kopyası kullanıcının bilgisayarındadır.
+-- Hürzeka Code oturumları: yalnızca uzaktan kontrol açıkken siteden görünür. Kontrol kapatılınca kayıt
+-- ve olayları hemen, bağlantı koparsa kısa bir bekleme sonunda silinir (program o sürede dönerse oturum
+-- kaldığı yerden sürer); yazışmanın asıl kopyası kullanıcının bilgisayarındadır.
 CREATE TABLE IF NOT EXISTS code_sessions (
   id text PRIMARY KEY,
   user_id uuid NOT NULL REFERENCES users ON DELETE CASCADE,

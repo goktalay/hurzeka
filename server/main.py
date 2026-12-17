@@ -2496,24 +2496,46 @@ clean = lambda v: "".join(c for c in v if c.isprintable())
 
 
 def remote_sweep():
+    """Sessiz kalan bağlantıları bırakır ve ara ara eski oturumların izini siler."""
+    global SWEPT
     now = time.monotonic()
     for sid in [k for k, v in REMOTE.items() if now - v["seen"] > 90]:
-        remote_drop(sid)
+        remote_drop(sid, purge=False)  # bağlantı koptu: ağ ya da sunucu olabilir, program dönerse kaldığı yerden sürsün
     for hid in [k for k, v in HOSTS.items() if now - v["seen"] > 90]:
         HOSTS.pop(hid, None)
+    if now - SWEPT > 60:
+        SWEPT = now
+        asyncio.create_task(remote_clean())
 
 
 def remote_drop(sid, purge=True):
-    """Bağlantı biter. Uzaktan kontrol kapalıyken oturumun sunucuda izi kalmaz: kayıt ve olaylar
-    silinir, yazışma yalnızca kullanıcının bilgisayarında durur (program kendi kopyasını saklar ve
-    aynı klasörde yeniden bağlanınca konuşmayı yeniden gönderir). purge=False yalnızca oturum hemen
-    yeniden kurulurken kullanılır."""
+    """Bağlantı biter. purge=True (uzaktan kontrolü kapatan /close ve oturumu silen istek) oturumun
+    izini hemen siler. purge=False bağlantı koptuğunda kullanılır: kayıt bir süre durur ki program
+    geri döndüğünde oturum kaldığı yerden sürsün; dönmezse remote_clean siler. Uzaktan kontrol kapalı
+    oturum siteden ve telefondan görünmez, yazışmanın asıl kopyası kullanıcının bilgisayarındadır."""
     s = REMOTE.pop(sid, None)
     if s:
         s["closed"] = True
         s["new"].set()
     if purge:
         asyncio.create_task(remote_purge(sid))
+
+
+REMOTE_KEEP = "20 minutes"  # bağlantı koptuktan sonra oturumun sunucuda bekleme süresi: program bu sürede dönerse sürdürür
+SWEPT = 0.0  # son temizlik (time.monotonic)
+
+
+async def remote_clean():
+    """Bağlantısı kopmuş oturumların izini siler: önce yazışma, sonra kaydın kendisi.
+    "Uygulamayla birlikte başlat" seçili oturumların kaydı kalır (liste oradan okunur), yazışması yine silinir."""
+    live = list(REMOTE)
+    try:
+        await app.state.db.execute(
+            "DELETE FROM code_events WHERE session_id IN (SELECT id FROM code_sessions WHERE seen_at < now() - $1::interval AND NOT (id = ANY($2::text[])))", REMOTE_KEEP, live)
+        await app.state.db.execute(
+            "DELETE FROM code_sessions WHERE seen_at < now() - $1::interval AND NOT autostart AND NOT (id = ANY($2::text[]))", REMOTE_KEEP, live)
+    except Exception as e:  # sunucu kapanıyor olabilir; bir dahaki temizlikte gider
+        log.warning("eski oturumlar silinemedi: %s", e)
 
 
 async def remote_purge(sid):
@@ -2838,6 +2860,8 @@ async def remote_list(u=Depends(current_user)):
     out = []
     for r in rows:
         live = REMOTE.get(r["id"])
+        if not live:  # uzaktan kontrol kapalı: oturum yalnızca kullanıcının bilgisayarında durur
+            continue
         out.append({"id": r["id"], "name": r["name"], "cwd": r["cwd"], "os": r["os"], "since": r["created_at"].timestamp(), "seen": r["seen_at"].timestamp(), "title": r["title"],
                     "online": bool(live), "busy": bool(live and live["busy"]), "mode": live["mode"] if live else "ask", "host": hosts.get(r["key_id"]), "color": r["color"], "pinned": r["pinned"], "group": r["grp"], "unread": r["unread"], "archived": r["archived"], "wait": bool(live and live.get("state") == "ask"),
                     "auto": r["autostart"], "team": r["team_id"] and str(r["team_id"]), "write": r["team_write"], **json.loads(r["info"])})
@@ -2846,6 +2870,8 @@ async def remote_list(u=Depends(current_user)):
             "SELECT s.*, o.name AS owner, t.name AS team FROM code_sessions s JOIN team_members m ON m.team_id=s.team_id AND m.user_id=$1 AND m.state='active' "
             "JOIN users o ON o.id=s.user_id JOIN teams t ON t.id=s.team_id WHERE s.user_id<>$1 ORDER BY s.seen_at DESC LIMIT $2", u["id"], CODE_SESSIONS_MAX):
         live = REMOTE.get(r["id"])
+        if not live:
+            continue
         out.append({"id": r["id"], "name": r["name"], "cwd": r["cwd"], "os": r["os"], "since": r["created_at"].timestamp(), "seen": r["seen_at"].timestamp(), "title": r["title"],
                     "online": bool(live), "busy": bool(live and live["busy"]), "mode": live["mode"] if live else "ask", "host": None,
                     "shared": {"by": r["owner"], "team": r["team"], "tid": str(r["team_id"]), "write": r["team_write"]}})
@@ -2882,10 +2908,9 @@ async def remote_events(sid: str, after: int = 0, u=Depends(current_user)):
                 pass
         return {"events": [e for e in s["events"] if e["n"] > after], "busy": s["busy"] and not s["closed"], "state": s["state"], "online": not s["closed"], "mode": s["mode"], "fast": s["fast"], "agent": s["agent"], "agents": s["agents"], "cmds": s["cmds"], "role": role,
                 "queue": [{"id": q["id"], "text": q["text"][:300], "by": q["by"]} for q in s.get("queue", [])]}
-    rows = await app.state.db.fetch("SELECT event FROM code_events WHERE session_id=$1 AND n>$2 ORDER BY n LIMIT 3000", sid, after)
-    if not rows:
-        await asyncio.sleep(3)  # bağlı değil: site seyrek sorar
-    return {"events": [json.loads(r["event"]) for r in rows], "busy": False, "online": False, "mode": "ask", "role": role}
+    # Bağlı değil: yazışma gösterilmez. Uzaktan kontrol kapalıyken konuşma yalnızca kullanıcının bilgisayarındadır.
+    await asyncio.sleep(3)  # site seyrek sorar
+    return {"events": [], "busy": False, "online": False, "mode": "ask", "role": role}
 
 
 class RemoteSend(BaseModel):
