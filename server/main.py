@@ -2097,7 +2097,7 @@ class CodeEnv(BaseModel):
     mode: Literal["ask", "edits", "plan", "auto"] = "ask"
     notes: str = Field(default="", max_length=40_000)  # proje klasöründeki HURZEKA.md ve seçili ajanın kuralları
     agent: str = Field(default="", max_length=40)  # seçili ajan
-    agents: list[str] = Field(default=[], max_length=40)  # bilgisayarda kurulu ajanlar
+    agents: list[str] | None = Field(default=None, max_length=40)  # bilgisayarda kurulu ajanlar; eski programlar boş bırakır
     extra: bool = False  # program arama, hafıza, arka plan komutu ve yardımcı araçlarını biliyor
     sub: bool = False  # yardımcı araştırmacının adımı: yalnızca okuma araçları
 

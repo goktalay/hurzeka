@@ -42,11 +42,11 @@ func agentDir(name string) string {
 
 // Kurulu ajanlar, ada göre sıralı.
 func agentNames() []string {
+	out := []string{} // ajan klasörü yoksa da boş liste: sunucuya null gitmemeli
 	list, err := os.ReadDir(agentsDir())
 	if err != nil {
-		return nil
+		return out
 	}
-	out := []string{}
 	for _, e := range list {
 		if e.IsDir() && validAgent(e.Name()) {
 			out = append(out, e.Name())

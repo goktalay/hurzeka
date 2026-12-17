@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -22,8 +23,13 @@ func TestAgents(t *testing.T) {
 		}
 	}
 
-	if got := agentNames(); len(got) != 0 {
+	// Klasör yokken de boş liste dönmeli: nil, sunucuya "agents": null olarak gider ve istek reddedilir.
+	got := agentNames()
+	if len(got) != 0 {
 		t.Fatalf("ajan klasörü yokken liste boş olmalı, %v geldi", got)
+	}
+	if b, err := json.Marshal(map[string]any{"agents": got}); err != nil || string(b) != `{"agents":[]}` {
+		t.Fatalf("boş liste JSON'da [] olmalı: %s %v", b, err)
 	}
 
 	mk := func(name string, files map[string]string) {
