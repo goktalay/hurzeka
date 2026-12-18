@@ -435,6 +435,10 @@ func hint(text string) {
 
 // Başka bir açılış denemesinde (kısayola yeniden tıklandı) pencere öne gelir.
 func showWindow() {
+	if raiseUI != nil { // programın kendi penceresi
+		raiseUI()
+		return
+	}
 	if mainHwnd != 0 {
 		postMessage.Call(mainHwnd, wmShow, 0, 0)
 	}

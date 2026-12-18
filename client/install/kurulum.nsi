@@ -8,6 +8,7 @@ SetCompressor /SOLID lzma
 RequestExecutionLevel user
 !include "MUI2.nsh"
 !include "FileFunc.nsh"
+!include "x64.nsh" ; ARM64 Windows ayrımı için
 
 !define APP "Hürzeka Code"
 !define REG "Software\Microsoft\Windows\CurrentVersion\Uninstall\HurzekaCode"
@@ -61,8 +62,13 @@ LangString Running ${LANG_ENGLISH} "Hürzeka Code is running. Quit it first (not
 Section "Hürzeka Code"
   !insertmacro CheckRunning
   SetOutPath "$INSTDIR"
-  File "/oname=Hurzeka-Code.exe" "${SRC}\hurzeka-code-windows-amd64.exe"
-  File "/oname=hurzeka.exe" "${SRC}\hurzeka-windows-amd64.exe"
+  ${If} ${IsNativeARM64} ; ARM işlemcili Windows: öykünme olmadan kendi dosyaları kurulur
+    File "/oname=Hurzeka-Code.exe" "${SRC}\hurzeka-code-windows-arm64.exe"
+    File "/oname=hurzeka.exe" "${SRC}\hurzeka-windows-arm64.exe"
+  ${Else}
+    File "/oname=Hurzeka-Code.exe" "${SRC}\hurzeka-code-windows-amd64.exe"
+    File "/oname=hurzeka.exe" "${SRC}\hurzeka-windows-amd64.exe"
+  ${EndIf}
   File "..\hurzeka.ico"
   WriteUninstaller "$INSTDIR\Kaldir.exe"
   ; Eski sürümlerin noktasız adlı kısayolları kaldırılır; Başlat menüsünde ve masaüstünde tek kısayol kalır.

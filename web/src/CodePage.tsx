@@ -61,7 +61,15 @@ export default function CodePage() {
   const load = () => api<Info>("/code/devices").then(setInfo, say);
   const look = async (value: string) => { setBusy(true); setError(""); setLinked(false); try { setDevice((await api<{ name: string }>("/code/pending?code=" + encodeURIComponent(value))).name); } catch (e) { setDevice(""); say(e); } setBusy(false); };
   const [sum, setSum] = useState(""), [setup, setSetup] = useState("");
-  useEffect(() => { void fetch("/indir/SHA256SUMS").then(r => r.ok ? r.text() : "").then(x => { setSum(/^(\w+)\s+hurzeka-code-windows-amd64\.exe$/m.exec(x)?.[1] ?? ""); setSetup(/^(\w+)\s+hurzeka-kurulum-windows\.exe$/m.exec(x)?.[1] ?? ""); }, () => {}); }, []);
+  // Windows'ta işlemci: ARM makineler öykünme yerine kendi dosyalarını indirir.
+  const [arch, setArch] = useState("amd64");
+  useEffect(() => {
+    type UAD = { getHighEntropyValues(h: string[]): Promise<{ architecture?: string }> };
+    const uad = (navigator as Navigator & { userAgentData?: UAD }).userAgentData;
+    if (!uad) { if (/aarch64|arm64/i.test(navigator.userAgent)) setArch("arm64"); return; }
+    void uad.getHighEntropyValues(["architecture"]).then(v => { if (v.architecture === "arm") setArch("arm64"); }, () => {});
+  }, []);
+  useEffect(() => { void fetch("/indir/SHA256SUMS").then(r => r.ok ? r.text() : "").then(x => { setSum(new RegExp("^(\\w+)\\s+hurzeka-code-windows-" + arch + "\\.exe$", "m").exec(x)?.[1] ?? ""); setSetup(/^(\w+)\s+hurzeka-kurulum-windows\.exe$/m.exec(x)?.[1] ?? ""); }, () => {}); }, [arch]);
   useEffect(() => { void load(); if (params.get("kod")) { void look(params.get("kod")!); setParams({}, { replace: true }); } }, []);
   const when = (d: string) => new Date(d).toLocaleString(lang, { dateStyle: "medium", timeStyle: "short" });
   async function approve() { setBusy(true); setError(""); try { await api("/code/approve", "POST", { code }); setLinked(true); setDevice(""); setCode(""); [4000, 9000].forEach(ms => setTimeout(load, ms)); } catch (e) { say(e); } setBusy(false); }
@@ -80,7 +88,7 @@ export default function CodePage() {
       <details className="box fold"><summary><h2>{c.termTitle}</h2></summary><p>{c.termLead}</p>
         <Command text={CMD[os]} c={c} /><p className="small">{os === "windows" ? c.winNote : c.linNote}</p>
         <Command text={os === "windows" ? "cd C:\\projelerim\\sitem; hurzeka" : "cd ~/projelerim/sitem && hurzeka"} c={c} />
-        <p className="small">{c.direct} {os === "windows" ? <a href="/indir/hurzeka-windows-amd64.exe" download>hurzeka-windows-amd64.exe</a> : <><a href="/indir/hurzeka-linux-amd64" download>hurzeka-linux-amd64</a>, <a href="/indir/hurzeka-linux-arm64" download>hurzeka-linux-arm64</a></>}</p>
+        <p className="small">{c.direct} {os === "windows" ? <a href={"/indir/hurzeka-windows-" + arch + ".exe"} download>{"hurzeka-windows-" + arch + ".exe"}</a> : <><a href="/indir/hurzeka-linux-amd64" download>hurzeka-linux-amd64</a>, <a href="/indir/hurzeka-linux-arm64" download>hurzeka-linux-arm64</a></>}</p>
         <details><summary>{c.manual}</summary><form className="link-form" onSubmit={(e: FormEvent) => { e.preventDefault(); void look(code); }}><label>{c.code}<input value={code} onChange={e => setCode(e.target.value.toUpperCase())} placeholder="ABCD-2345" autoComplete="off" spellCheck={false} maxLength={12} required /></label><button className="btn primary" disabled={busy || code.replace(/[^A-Za-z0-9]/g, "").length !== 8}>{c.check}</button></form></details></details>
       <details className="box fold"><summary><h2>{c.srvTitle}</h2></summary><p>{c.srvLead}</p>
         <p className="small">{c.srvAsk}</p><Command text={CMD.linux + " && ~/.local/bin/hurzeka server install"} c={c} />
@@ -89,7 +97,7 @@ export default function CodePage() {
       <section className="box"><h2>{c.devices}</h2>{!info ? null : !info.devices.length ? <p className="small">{c.none}</p> : <ul className="devices">{info.devices.map(d => <li key={d.id}><span><strong>{d.name}</strong><small>{c.added.replace("{d}", when(d.created_at))} · {d.last_used ? c.last.replace("{d}", when(d.last_used)) : c.never}</small></span><button className="btn" onClick={() => remove(d)}>{c.remove}</button></li>)}</ul>}
         {info && <p className="small">{c.usage.replace("{a}", info.usage.answers.toLocaleString(lang)).replace("{t}", info.usage.tokens.toLocaleString(lang))}</p>}</section>
       <details className="box fold"><summary><h2>{c.details}</h2></summary>
-        {os === "windows" ? <><p className="small">{c.appSetupNote}</p><p className="small">{c.appNote}</p><p className="small">{c.appPlain} <a href={"/indir/hurzeka-code-windows-amd64.exe" + (sum ? "?v=" + sum : "")} download="Hurzeka-Code.exe">Hurzeka-Code.exe</a></p></> : <p className="small">{c.linAppNote}</p>}
+        {os === "windows" ? <><p className="small">{c.appSetupNote}</p><p className="small">{c.appNote}</p><p className="small">{c.appPlain} <a href={"/indir/hurzeka-code-windows-" + arch + ".exe" + (sum ? "?v=" + sum : "")} download="Hurzeka-Code.exe">Hurzeka-Code.exe</a></p></> : <p className="small">{c.linAppNote}</p>}
         <h3>{c.how}</h3><ul className="plain">{[c.h1, c.h2, c.h3, c.h4, c.h5].map(x => <li key={x}>{x}</li>)}</ul></details>
     </main>
   </div>;

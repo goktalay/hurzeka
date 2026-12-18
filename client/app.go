@@ -255,6 +255,10 @@ func runApp() {
 		defer l.close()
 	}
 	go watchUpdates()
+	if haveUI { // programın kendi penceresi: siteye bağlı tarayıcı bileşeni kullanılmaz
+		runUI(h)
+		return
+	}
 	// Pencere önce açılış ekranını gösterir; bu sırada gidilecek adres belirlenir.
 	openWindow(func() string {
 		if h.cfg.Token != "" {
@@ -302,6 +306,9 @@ func runApp() {
 }
 
 var theHost *host
+
+// Programın kendi penceresi varsa, pencereyi öne getiren kanca; ikinci kez çalıştırıldığında kullanılır.
+var raiseUI func()
 
 // Açık oturumların uzaktan bağlantısını kapatır (uygulama kapanırken ya da güncellenirken).
 func (h *host) stopAll() {

@@ -89,9 +89,9 @@ func watchUpdates() {
 func buildName() string {
 	if runtime.GOOS == "windows" {
 		if gui != "" {
-			return "hurzeka-code-windows-amd64.exe"
+			return "hurzeka-code-windows-" + runtime.GOARCH + ".exe"
 		}
-		return "hurzeka-windows-amd64.exe"
+		return "hurzeka-windows-" + runtime.GOARCH + ".exe"
 	}
 	return "hurzeka-" + runtime.GOOS + "-" + runtime.GOARCH
 }
@@ -166,7 +166,7 @@ func selfUpdate(stop func()) {
 		// Windows'ta aynı klasördeki terminal programı da yenilenir (kurulum ikisini birlikte koyar).
 		if side := filepath.Join(filepath.Dir(exe), "hurzeka.exe"); runtime.GOOS == "windows" && gui != "" {
 			if _, err := os.Stat(side); err == nil {
-				if t, err := download("hurzeka-windows-amd64.exe", string(sums)); err == nil {
+				if t, err := download("hurzeka-windows-"+runtime.GOARCH+".exe", string(sums)); err == nil {
 					_ = replaceFile(side, t)
 				}
 			}
