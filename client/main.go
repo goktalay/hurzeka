@@ -207,7 +207,7 @@ parsed:
 	if r, err := filepath.EvalSymlinks(root); err == nil {
 		root = r
 	}
-	s := &session{cfg: c, root: root, feed: newFeed(), inbox: make(chan answer, 20), asked: make(chan answer, 20), in: bufio.NewReader(os.Stdin), always: map[string]bool{}, jobWake: make(chan struct{}, 1)}
+	s := &session{cfg: c, root: root, in: bufio.NewReader(os.Stdin), always: map[string]bool{}, jobWake: make(chan struct{}, 1)}
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, os.Interrupt)
 	go func() {

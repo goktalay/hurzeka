@@ -49,9 +49,6 @@ type session struct {
 	cancel   context.CancelFunc
 	ctx      context.Context
 	remote   *remote
-	feed     *feed           // ekran akışı: uzaktan kontrol ve bilgisayardaki arayüz buradan okur
-	inbox    chan answer     // dışarıdan gelen istekler (site ya da bilgisayardaki arayüz)
-	asked    chan answer     // bekleyen onay sorusunun yanıtı
 	lines    chan input      // terminalden okunan satırlar; ekransız uzaktan oturumda nil
 	auto     atomic.Bool     // tamamen otomatik: dosya değişiklikleri ve komutlar onay sorulmadan yapılır
 	edits    atomic.Bool     // dosya değişiklikleri sorulmaz, komutlar sorulur
@@ -318,7 +315,9 @@ func (s *session) repl() {
 			first <- *s.first
 			s.first = nil
 		}
-		remote = s.inbox
+		if s.remote != nil {
+			remote = s.remote.msgs
+		}
 		var text string
 		var images []string
 		woke := false

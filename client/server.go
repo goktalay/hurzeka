@@ -61,11 +61,6 @@ func serverRun(auto bool, dir string) {
 		home = abs
 	}
 	h := &host{cfg: c, live: map[string]*session{}, headless: true, auto: auto, home: home}
-	if l, err := startLocal(h); err != nil {
-		fmt.Fprintln(os.Stderr, "yerel sunucu açılamadı:", err)
-	} else {
-		defer l.close()
-	}
 	theHost = h
 	mode := msg("serverAsk")
 	if auto {

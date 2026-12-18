@@ -9,9 +9,9 @@ for t in linux/amd64 linux/arm64 windows/amd64 windows/arm64; do
   [ "${t%/*}" = windows ] && name="$name.exe"
   CGO_ENABLED=0 GOOS="${t%/*}" GOARCH="${t#*/}" GOFLAGS=-trimpath go build -ldflags "-s -w" -o "$out/$name" .
 done
-# Windows için konsolsuz, pencereli uygulama: arayüzü programın kendisi çizer (ui etiketi), tarayıcı bileşeni kullanmaz.
+# Windows için konsolsuz, pencereli uygulama: aynı program, farklı bağlama seçeneği.
 for a in amd64 arm64; do
-  CGO_ENABLED=0 GOOS=windows GOARCH="$a" GOFLAGS=-trimpath go build -tags ui -ldflags "-s -w -H=windowsgui -X main.gui=1" -o "$out/hurzeka-code-windows-$a.exe" .
+  CGO_ENABLED=0 GOOS=windows GOARCH="$a" GOFLAGS=-trimpath go build -ldflags "-s -w -H=windowsgui -X main.gui=1" -o "$out/hurzeka-code-windows-$a.exe" .
 done
 # Windows kurulum sihirbazı (NSIS). makensis yoksa atlanır; kur.ps1 ile kurulum yine çalışır.
 if command -v makensis >/dev/null 2>&1; then

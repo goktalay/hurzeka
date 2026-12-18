@@ -109,13 +109,13 @@ func (s *session) askUser(a args) (string, error) {
 	head := strings.TrimSpace(a.Header)
 	id := newID()
 	var site chan answer
-	if s.feed != nil {
+	if s.remote != nil {
 		b, err := json.Marshal(map[string]any{"header": head, "question": q, "multi": a.Multi, "options": a.Options})
 		if err != nil {
 			return "", err
 		}
 		s.emitEvent(map[string]any{"type": "quiz", "id": id, "text": string(b)})
-		site = s.asked
+		site = s.remote.answers
 	}
 	s.setState("ask")
 	fmt.Println()
@@ -523,7 +523,7 @@ func (s *session) approve(kind, question string, allowAlways bool, title, detail
 			e["always"] = true
 		}
 		s.emitEvent(e)
-		site = s.asked
+		site = s.remote.answers
 	}
 	s.setState("ask")
 	if risk != "" {
