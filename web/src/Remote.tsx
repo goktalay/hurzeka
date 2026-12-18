@@ -82,7 +82,7 @@ const en: typeof tr = {
 };
 export type Session = { id: string; name: string; cwd: string; os: string; since: number; busy: boolean; online?: boolean; seen?: number; host?: string | null; title?: string; color?: string; pinned?: boolean; group?: string; unread?: boolean; archived?: boolean; wait?: boolean; mode?: Mode; ip?: string; user?: string; version?: string; nets?: string[]; auto?: boolean; team?: string | null; write?: boolean; shared?: { by: string; team: string; tid: string; write: boolean } };
 /** Açık Code oturumları; görünür sayfada birkaç saniyede bir yenilenir. on: false iken sorulmaz. */
-export type Host = { headless?: boolean; home?: string; auto?: boolean; error?: string; errn?: number; id: string; name: string; os: string; version: string; autostart?: boolean | null; mcp?: string[]; has?: string[]; latest?: string; update?: boolean; self?: boolean };
+export type Host = { headless?: boolean; home?: string; dir?: string; auto?: boolean; error?: string; errn?: number; id: string; name: string; os: string; version: string; autostart?: boolean | null; mcp?: string[]; has?: string[]; latest?: string; update?: boolean; self?: boolean };
 /** Bilgisayardaki uygulamanın yeni sürümü çıktıysa haber verir; "Güncelle" uygulamaya indirip kurdurur. Eski sürümler kendini güncelleyemez: kurulum sayfasına yönlendirilir. */
 export function UpdateNote({ h }: { h: Host }) {
   const { lang, err } = usePrefs(), [sent, setSent] = useState(false);

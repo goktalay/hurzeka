@@ -17,12 +17,13 @@ import (
 	"time"
 )
 
-var version = "0.21.2"
+var version = "0.22.0"
 
 type config struct {
 	Server string `json:"server"`
 	Token  string `json:"token"`
 	Name   string `json:"name"`
+	Dir    string `json:"dir,omitempty"` // yeni oturumların açılacağı çalışma klasörü: bir kez seçilir, değiştirilene kadar kalır
 }
 
 func serverURL() string {

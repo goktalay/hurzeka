@@ -178,6 +178,24 @@ type host struct {
 	failed   string // siteye bildirilecek son hata (klasör yok gibi)
 }
 
+// Yeni oturumların açılacağı çalışma klasörü. Bir kez seçilir; kullanıcı siteden "başka klasör" demedikçe
+// bütün yeni oturumlar orada açılır, yeni projeler de onun altına kurulur.
+func (h *host) dir() string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.cfg.Dir
+}
+
+func (h *host) setDir(dir string) {
+	h.mu.Lock()
+	h.cfg.Dir = dir
+	c := h.cfg
+	h.mu.Unlock()
+	if err := saveConfig(c); err != nil {
+		fmt.Fprintln(os.Stderr, "çalışma klasörü kaydedilemedi:", err)
+	}
+}
+
 func (h *host) setErr(text string) {
 	h.mu.Lock()
 	h.failed = text
@@ -302,7 +320,7 @@ func (h *host) poll() {
 			ID    string     `json:"id"`
 			Items []hostItem `json:"items"`
 		}
-		body := map[string]any{"id": id, "name": name, "os": osName(), "version": version, "mcp": mcpNames(), "has": runners(), "headless": h.headless, "home": h.home, "auto": h.auto, "error": h.takeErr()}
+		body := map[string]any{"id": id, "name": name, "os": osName(), "version": version, "mcp": mcpNames(), "has": runners(), "headless": h.headless, "home": h.home, "dir": h.dir(), "auto": h.auto, "error": h.takeErr()}
 		if on, ok := autostartGet(); ok {
 			body["autostart"] = on
 		}
@@ -320,16 +338,23 @@ func (h *host) poll() {
 		h.id = id
 		for _, it := range out.Items {
 			switch it.Type {
-			case "start":
+			case "start", "pick":
+				ask := it.Type == "pick"
 				go func() {
 					defer crashed()
 					if h.headless {
 						h.start(h.home, "", nil, "")
 						return
 					}
-					if dir := pickFolder(msg("pickTitle")); dir != "" {
-						h.start(dir, "", nil, "")
+					dir := h.dir()
+					if ask || !isDir(dir) { // ilk oturum ya da kullanıcı başka klasör istedi
+						dir = pickFolder(msg("pickTitle"), dir)
+						if dir == "" {
+							return
+						}
+						h.setDir(dir)
 					}
+					h.start(dir, "", nil, "")
 				}()
 			case "resume":
 				go func() {

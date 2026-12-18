@@ -2788,6 +2788,7 @@ class HostPoll(BaseModel):
     has: list[str] = Field(default=[], max_length=10)  # bulunan çalıştırıcılar: npx, uvx
     headless: bool = False  # ekransız sunucu kipi: klasör seçtirilemez, yolu site yazar
     home: str = Field(default="", max_length=300)
+    dir: str = Field(default="", max_length=300)  # yeni oturumların açılacağı çalışma klasörü (pencereli uygulama)
     auto: bool = False  # oturumlar tamamen otomatik modda başlar
     error: str = Field(default="", max_length=400)  # oturum başlatılamadıysa nedeni (klasör yok gibi)
 
@@ -2814,7 +2815,7 @@ async def agent_host(b: HostPoll, u=Depends(code_user)):
                 h["inbox"].put_nowait({"type": "resume", "sid": r["id"], "cwd": r["cwd"]})
     h["version"] = clean(b.version)
     h["autostart"], h["mcp"], h["has"] = b.autostart, [clean(x)[:60] for x in b.mcp], [x for x in b.has if x in ("npx", "uvx")]
-    h["headless"], h["home"], h["auto"] = b.headless, clean(b.home), b.auto
+    h["headless"], h["home"], h["dir"], h["auto"] = b.headless, clean(b.home), clean(b.dir), b.auto
     if b.error:
         h["error"], h["errn"] = clean(b.error), h.get("errn", 0) + 1
     h["seen"] = time.monotonic()
@@ -2876,7 +2877,7 @@ async def remote_list(u=Depends(current_user)):
                     "online": bool(live), "busy": bool(live and live["busy"]), "mode": live["mode"] if live else "ask", "host": None,
                     "shared": {"by": r["owner"], "team": r["team"], "tid": str(r["team_id"]), "write": r["team_write"]}})
     return {"context": cfg.context_tokens, "sessions": out,
-            "hosts": [{"id": k, "name": v["name"], "os": v["os"], "version": v["version"], "autostart": v["autostart"], "mcp": v["mcp"], "has": v["has"], "headless": v.get("headless", False), "home": v.get("home", ""), "auto": v.get("auto", False), "error": v.get("error", ""), "errn": v.get("errn", 0),
+            "hosts": [{"id": k, "name": v["name"], "os": v["os"], "version": v["version"], "autostart": v["autostart"], "mcp": v["mcp"], "has": v["has"], "headless": v.get("headless", False), "home": v.get("home", ""), "dir": v.get("dir", ""), "auto": v.get("auto", False), "error": v.get("error", ""), "errn": v.get("errn", 0),
                        "latest": latest, "update": ver(latest) > ver(v["version"]), "self": ver(v["version"]) >= (0, 8)} for k, v in HOSTS.items() if v["user"] == u["id"]]}
 
 
@@ -3208,6 +3209,7 @@ async def remote_title(sid: str, b: RemoteTitle, u=Depends(current_user)):
 
 
 class HostStart(BaseModel):
+    pick: bool = False  # çalışma klasörünü yeniden seçtir (yoksa oturum kayıtlı klasörde açılır)
     resume: str = Field(default="", max_length=40)
     like: str = Field(default="", max_length=40)  # bu oturumun klasöründe yeni oturum
     cwd: str = Field(default="", max_length=300)  # ekransız sunucuda: oturumun açılacağı klasör
@@ -3242,7 +3244,7 @@ async def host_start(hid: str, b: HostStart, u=Depends(current_user)):
     if not h or h["user"] != u["id"]:
         raise fail(409, "offline")
     await limit(f"host:{u['id']}", 120, "1 hour")
-    item = {"type": "start"}
+    item = {"type": "pick" if b.pick else "start"}
     if b.resume:
         row = await remote_row(b.resume, u["id"])
         item = {"type": "resume", "sid": row["id"], "cwd": row["cwd"]}

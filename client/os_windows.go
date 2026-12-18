@@ -112,12 +112,14 @@ $f.TopMost = $true; $f.ShowInTaskbar = $false; $f.Opacity = 0; $f.StartPosition 
 $f.Show(); $f.Activate()
 $d = New-Object System.Windows.Forms.FolderBrowserDialog
 $d.Description = $env:HURZEKA_TITLE; $d.ShowNewFolderButton = $true
+if ($env:HURZEKA_DIR) { $d.SelectedPath = $env:HURZEKA_DIR }
 if ($d.ShowDialog($f) -eq [System.Windows.Forms.DialogResult]::OK) { [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($d.SelectedPath)) }
 $f.Close()`
 
-func pickFolder(title string) string {
+// start boşsa pencere sistemin seçtiği yerde, doluysa çalışma klasöründe açılır.
+func pickFolder(title, start string) string {
 	c := exec.Command("powershell", "-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-Command", pickScript)
-	c.Env = append(os.Environ(), "HURZEKA_TITLE="+title)
+	c.Env = append(os.Environ(), "HURZEKA_TITLE="+title, "HURZEKA_DIR="+start)
 	hide(c)
 	out, err := c.Output()
 	fmt.Fprintf(os.Stderr, "klasör seçimi: %q %v\n", strings.TrimSpace(string(out)), err)

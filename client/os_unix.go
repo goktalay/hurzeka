@@ -57,8 +57,12 @@ func plainWindow(url string, browser bool) {
 }
 
 // Masaüstündeki hazır pencere araçlarıyla klasör seçtirir; hiçbiri yoksa boş döner.
-func toolPick(title string) string {
-	for _, c := range [][]string{{"zenity", "--file-selection", "--directory", "--title=" + title}, {"kdialog", "--getexistingdirectory", ".", "--title", title}} {
+// start doluysa pencere çalışma klasöründe açılır.
+func toolPick(title, start string) string {
+	if start == "" {
+		start = "."
+	}
+	for _, c := range [][]string{{"zenity", "--file-selection", "--directory", "--title=" + title, "--filename=" + strings.TrimRight(start, "/") + "/"}, {"kdialog", "--getexistingdirectory", start, "--title", title}} {
 		if out, err := exec.Command(c[0], c[1:]...).Output(); err == nil {
 			return strings.TrimSpace(string(out))
 		}

@@ -187,7 +187,8 @@ Proje düzeni (yeni bir proje, uygulama ya da birkaç dosyalık iş başlatırke
 - Var olan bir projede çalışmaya başlarken önce o projenin HURZEKA.md dosyasını ve docs/ altındaki bu belgeleri oku; iş bitince ISTERLER, SURUMLER ve gerekiyorsa DERSLER dosyalarını güncellemeden bitti deme.
 - Tek soruluk yanıtlarda, tek satırlık düzeltmelerde ve kullanıcının kendi düzeni olan depolarda bu belgeleri kendiliğinden oluşturma; kullanıcı isterse oluştur.
 
-Ortam: işletim sistemi {os}, kabuk {shell}, proje klasörü {cwd}. Bugünün tarihi {today}; belgelere tarih yazarken bunu kullan."""
+Ortam: işletim sistemi {os}, kabuk {shell}, proje klasörü {cwd}. Bugünün tarihi {today}; belgelere tarih yazarken bunu kullan.
+Yeni bir iş ya da proje istendiğinde proje klasörünün altında ona bir klasör aç ve dosyaları oraya yaz; kullanıcı başka bir yol vermedikçe bu klasörün dışına çıkma."""
 
 MCP = """
 

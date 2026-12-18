@@ -342,12 +342,12 @@ func browserWindow(url string) bool {
 }
 
 // Klasör seçme penceresi. HURZEKA_PICK verilirse o klasör seçilmiş sayılır (deneme için).
-func pickFolder(title string) string {
+func pickFolder(title, start string) string {
 	if v := os.Getenv("HURZEKA_PICK"); v != "" {
 		return v
 	}
 	if !gtkUp.Load() {
-		return toolPick(title)
+		return toolPick(title, start)
 	}
 	out := ""
 	onMain(func() {

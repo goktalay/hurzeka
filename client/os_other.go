@@ -7,11 +7,11 @@ import (
 	"os"
 )
 
-func pickFolder(title string) string {
+func pickFolder(title, start string) string {
 	if v := os.Getenv("HURZEKA_PICK"); v != "" {
 		return v
 	}
-	return toolPick(title)
+	return toolPick(title, start)
 }
 
 func notify(text string) { fmt.Fprintln(os.Stderr, text) }
