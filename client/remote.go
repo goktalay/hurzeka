@@ -25,14 +25,10 @@ type remote struct {
 	token   string
 	mu      sync.Mutex
 	id      string
-	pending []map[string]any // gönderilmeyi bekleyen olaylar
-	log     []map[string]any // oturumun ekran akışı; sunucu oturumu yitirirse baştan gönderilir
-	size    int
+	sent    int // akıştan siteye gönderilmiş son olayın numarası
 	re      sync.Mutex
 	resumed bool // sunucu saklanan oturumu sürdürdü
 	off     atomic.Bool
-	msgs    chan answer
-	answers chan answer
 }
 
 type answer struct {
@@ -70,26 +66,12 @@ func (s *session) nowState() string {
 	return v
 }
 
+// Olay akışa yazılır: uzaktan kontrol açıksa oradan siteye gider, bilgisayardaki arayüz de aynı akışı okur.
 func (s *session) emitEvent(e map[string]any) {
-	r := s.remote
-	if r == nil || r.off.Load() {
+	if s.feed == nil { // oturum kurulurken ya da denemelerde
 		return
 	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	text, _ := e["text"].(string)
-	r.size += len(text)
-	if n := len(r.pending); e["type"] == "delta" && n > 0 && r.pending[n-1]["type"] == "delta" {
-		r.pending[n-1]["text"] = r.pending[n-1]["text"].(string) + text
-		return
-	}
-	r.pending = append(r.pending, e)
-	r.log = append(r.log, e)
-	for len(r.log) > 2500 || (r.size > 2_500_000 && len(r.log) > 50) {
-		old, _ := r.log[0]["text"].(string)
-		r.size -= len(old)
-		r.log = r.log[1:]
-	}
+	s.feed.add(e)
 }
 
 func (r *remote) call(method, path string, body any, out any, timeout time.Duration) int {
@@ -178,7 +160,7 @@ func (r *remote) lost(id string, status int) {
 		if status == 200 {
 			if !r.resumed { // sunucuda yazışma yok: ekran akışı baştan gönderilir
 				r.mu.Lock()
-				r.pending = append([]map[string]any{}, r.log...)
+				r.sent = 0
 				r.mu.Unlock()
 			}
 			return
@@ -208,15 +190,25 @@ func (r *remote) flush() {
 	for !r.off.Load() {
 		time.Sleep(200 * time.Millisecond)
 		r.mu.Lock()
-		batch, id := r.pending, r.id
-		r.pending = nil
+		from, id := r.sent, r.id
 		r.mu.Unlock()
+		batch := r.s.feed.sinceN(from)
 		alone := r.s.dirty.Swap(false) // olay yokken de durum değişikliği gider
 		for (len(batch) > 0 || alone) && !r.off.Load() {
 			n := min(len(batch), 200)
-			part := append([]map[string]any{}, batch[:n]...)
+			part := make([]map[string]any, n)
+			for i, x := range batch[:n] {
+				part[i] = x.e
+			}
 			st := r.call("POST", id+"/events", map[string]any{"events": part, "state": r.s.nowState(), "fast": r.s.fast.Load(), "mode": r.s.mode()}, nil, 30*time.Second)
 			if st == 200 {
+				if n > 0 {
+					r.mu.Lock()
+					if batch[n-1].n > r.sent {
+						r.sent = batch[n-1].n
+					}
+					r.mu.Unlock()
+				}
 				batch, alone = batch[n:], false
 			} else if refused(st) {
 				r.lost(id, st) // yeniden açıldıysa akışın tamamı sıraya kondu; bu parça ayrıca gönderilmez
@@ -253,18 +245,18 @@ func (r *remote) poll() {
 			switch it.Type {
 			case "message":
 				select {
-				case r.msgs <- it:
+				case r.s.inbox <- it:
 					r.s.setState("think") // sıradaki yoklama siteye "boşta" demesin
 				default:
 				}
 			case "answer":
 				select {
-				case r.answers <- it:
+				case r.s.asked <- it:
 				default:
 				}
 			case "undo": // son isteğin dosya değişikliklerini geri al; sıraya girer, istek sürerken çalışmaz
 				select {
-				case r.msgs <- it:
+				case r.s.inbox <- it:
 				default:
 				}
 			case "rpc": // yan panelin isteği: modelin işinden bağımsız yanıtlanır
@@ -296,15 +288,20 @@ func (r *remote) poll() {
 
 // Uzaktan kontrolü açar. O ana kadarki konuşma da gönderilir ki sitede oturum baştan görünsün.
 func (s *session) openRemote() bool {
-	r := &remote{s: s, token: s.cfg.Token, msgs: make(chan answer, 20), answers: make(chan answer, 20)}
+	r := &remote{s: s, token: s.cfg.Token}
 	if st := r.open(); st != 200 {
 		code := map[int]string{401: "unauthorized", 403: "forbidden", 429: "rate_limited"}[st]
 		fmt.Println(red(msg("e_" + code)))
 		return false
 	}
 	s.remote = r
+	if r.resumed { // yazışma sunucuda duruyor: akışın o ana kadarki kısmı yeniden gönderilmez
+		r.mu.Lock()
+		r.sent = s.feed.head()
+		r.mu.Unlock()
+	}
 	for _, m := range s.msgs {
-		if r.resumed { // yazışma sunucuda duruyor
+		if r.resumed || s.feed.head() > 0 { // sunucuda duruyor ya da akışta zaten var
 			break
 		}
 		text, _ := m["content"].(string)

@@ -249,6 +249,11 @@ func runApp() {
 	}
 	h := &host{cfg: loadConfig(), live: map[string]*session{}}
 	theHost = h
+	if l, err := startLocal(h); err != nil { // bilgisayardaki arayüzün bağlanacağı yerel sunucu
+		fmt.Fprintln(os.Stderr, "yerel sunucu açılamadı:", err)
+	} else {
+		defer l.close()
+	}
 	go watchUpdates()
 	// Pencere önce açılış ekranını gösterir; bu sırada gidilecek adres belirlenir.
 	openWindow(func() string {
@@ -462,13 +467,13 @@ func (h *host) start(root, sid string, first *answer, mode string) {
 		notify(fmt.Sprintf(msg("noFolder"), root))
 		return
 	}
-	s := &session{cfg: h.cfg, root: root, always: map[string]bool{}, done: make(chan struct{}), jobWake: make(chan struct{}, 1)}
+	s := &session{cfg: h.cfg, root: root, feed: newFeed(), inbox: make(chan answer, 20), asked: make(chan answer, 20), always: map[string]bool{}, done: make(chan struct{}), jobWake: make(chan struct{}, 1)}
 	h.mu.Lock()
 	if old := h.live[root]; old != nil { // bu klasörde açık oturum var
 		h.mu.Unlock()
-		if first != nil && old.remote != nil {
+		if first != nil && old.inbox != nil { // klasörde oturum zaten açık: istek ona gider
 			select {
-			case old.remote.msgs <- *first:
+			case old.inbox <- *first:
 			default:
 			}
 		}
